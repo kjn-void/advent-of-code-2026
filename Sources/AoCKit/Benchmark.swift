@@ -5,8 +5,9 @@ import Foundation
 /// (parse + both parts on a fresh instance).
 ///
 /// Each phase gets one untimed warm-up run (pipeline compilation, page faults), then repeats
-/// until `budget` is spent (bounded by `minIterations`...`maxIterations`). For parts we also
-/// record the GPU execution time reported by Metal for the command buffers they submitted.
+/// until `budget` is spent (bounded by `minIterations`...`maxIterations`). Every phase also
+/// records the GPU execution time reported by Metal for the command buffers it submitted, which
+/// matters for parse too: a solution may do all its GPU work in `init`.
 public enum Benchmark {
     public struct Stats: Sendable {
         public let iterations: Int
@@ -80,10 +81,13 @@ public enum Benchmark {
 
     /// Terminal table: median wall-clock times and mean GPU times, as a bordered ASCII table.
     public static func table(_ results: [Result]) -> String {
-        var rows = [["Puzzle", "Parse", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Full", "Iterations"]]
+        var rows = [
+            ["Puzzle", "Parse", "Parse GPU", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Full", "Iterations"]
+        ]
         for r in results {
             rows.append([
-                r.id.description, format(r.parse.median),
+                r.id.description,
+                format(r.parse.median), format(r.parse.gpuMean),
                 format(r.part1.median), format(r.part1.gpuMean),
                 format(r.part2.median), format(r.part2.gpuMean),
                 format(r.full.median), "\(r.full.iterations)",
@@ -121,7 +125,7 @@ public enum Benchmark {
         out += "| Puzzle | Parse (µs) | Part 1 (µs) | Part 2 (µs) | Full pipeline (µs) |\n"
         out += "|--------|-----------:|------------:|------------:|-------------------:|\n"
         for r in results {
-            out += "| \(r.id) | \(micros(r.parse.median)) "
+            out += "| \(r.id) | \(micros(r.parse.median)) (\(micros(r.parse.gpuMean))) "
             out += "| \(micros(r.part1.median)) (\(micros(r.part1.gpuMean))) "
             out += "| \(micros(r.part2.median)) (\(micros(r.part2.gpuMean))) "
             out += "| \(micros(r.full.median)) |\n"

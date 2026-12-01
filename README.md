@@ -309,7 +309,10 @@ measures
 | Phase | Measures |
 |-------|----------|
 | Parse | `init(input:gpu:)` |
-| Part 1 / Part 2 | each part on an already-parsed instance; GPU execution time (from Metal's command-buffer timestamps) shown alongside |
+| Part 1 / Part 2 | each part on an already-parsed instance |
+
+Parse and both parts also show their GPU execution time (from Metal's command-buffer timestamps).
+A solution that does all its GPU work in `init` shows it under Parse GPU only.
 | Full | parse + both parts on a fresh instance |
 
 Each phase gets an untimed warm-up and then repeats until its time budget (default 500 ms) is
@@ -320,14 +323,15 @@ make bench P=all                 # table on stdout
 make bench-md P=all              # also writes BENCHMARKS.md
 ```
 
-Median wall-clock time per phase, plus the mean GPU execution time of each part:
+Median wall-clock time per phase, plus the mean GPU execution time of parse and each part:
 
 ```text
-+-----------+----------+----------+------------+----------+------------+----------+------------+
-| Puzzle    |    Parse |   Part 1 | Part 1 GPU |   Part 2 | Part 2 GPU |     Full | Iterations |
-+-----------+----------+----------+------------+----------+------------+----------+------------+
-| Example 1 | 513.8 µs | 206.4 µs |     9.0 µs | 223.4 µs |    16.8 µs | 941.4 µs |        207 |
-+-----------+----------+----------+------------+----------+------------+----------+------------+
++-----------+----------+-----------+----------+------------+----------+------------+----------+------------+
+| Puzzle    |    Parse | Parse GPU |   Part 1 | Part 1 GPU |   Part 2 | Part 2 GPU |     Full | Iterations |
++-----------+----------+-----------+----------+------------+----------+------------+----------+------------+
+| Example 1 | 513.9 µs |         - | 227.0 µs |    33.4 µs | 222.5 µs |    16.7 µs | 960.2 µs |        505 |
+| Day 01    | 311.0 µs |    6.0 µs |   1.2 µs |          - |   1.2 µs |          - | 308.5 µs |       1562 |
++-----------+----------+-----------+----------+------------+----------+------------+----------+------------+
 ```
 
 Always benchmark release builds (`-c release`); the CLI warns otherwise.
