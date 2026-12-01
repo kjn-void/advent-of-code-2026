@@ -310,10 +310,10 @@ measures
 |-------|----------|
 | Parse | `init(input:gpu:)` |
 | Part 1 / Part 2 | each part on an already-parsed instance |
+| Full | parse + both parts on a fresh instance |
 
 Parse and both parts also show their GPU execution time (from Metal's command-buffer timestamps).
 A solution that does all its GPU work in `init` shows it under Parse GPU only.
-| Full | parse + both parts on a fresh instance |
 
 Each phase gets an untimed warm-up and then repeats until its time budget (default 500 ms) is
 spent, at least 5 times. Medians are reported.
@@ -370,3 +370,26 @@ above. Get `clang-format` and SwiftLint from Homebrew (`brew install clang-forma
 
 The code is released under the [MIT License](LICENSE). Advent of Code puzzle texts and inputs belong
 to their creator and are not covered: `input/` is gitignored and must not be committed.
+
+## Benchmark results
+
+Release builds (`swift run -c release aoc2026 --bench all`), median wall-clock time per phase and
+mean GPU execution time on personal inputs.
+
+### Apple M3 Max (macOS 27.2)
+
+| Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
+|--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
+| Example 1 | 507.9 µs | - | 173.1 µs | 13.1 µs | 192.5 µs | 19.3 µs | 895.7 µs | 549 |
+| Example 2 | 528.4 µs | - | 34.6 µs | - | 529.4 µs | 270.5 µs | 1.06 ms | 462 |
+| Example 3 | 35.2 µs | - | 787.8 µs | - | 889.3 µs | - | 1.71 ms | 292 |
+| Day 01 | 287.5 µs | 11.0 µs | 1.1 µs | - | 1.2 µs | - | 288.5 µs | 1607 |
+
+### Apple M6 (macOS 27.2)
+
+| Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
+|--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
+| Example 1 | 360.6 µs | - | 136.6 µs | 6.7 µs | 116.1 µs | 10.1 µs | 613.4 µs | 814 |
+| Example 2 | 338.7 µs | - | 26.3 µs | - | 356.9 µs | 156.3 µs | 712.5 µs | 702 |
+| Example 3 | 25.7 µs | - | 396.8 µs | - | 450.5 µs | - | 878.8 µs | 552 |
+| Day 01 | 206.6 µs | 2.1 µs | 833 ns | - | 833 ns | - | 213.2 µs | 2348 |
