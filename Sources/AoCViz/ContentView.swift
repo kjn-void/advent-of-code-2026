@@ -223,7 +223,8 @@ private struct TimelineBar: View {
                 .focused($focusedSlider, equals: .speed)
                 .frame(width: 110)
                 Image(systemName: "hare").foregroundStyle(.secondary)
-                Text(String(format: "%.2g/s", playback.stepsPerSecond))
+                // %g alone switches to exponents at 100 ("1e+02/s").
+                Text(String(format: playback.stepsPerSecond >= 10 ? "%.0f/s" : "%.2g/s", playback.stepsPerSecond))
                     .font(.caption.monospacedDigit())
                     .frame(width: 48, alignment: .leading)
             }
