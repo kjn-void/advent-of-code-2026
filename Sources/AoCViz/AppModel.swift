@@ -1,5 +1,6 @@
 import AoCKit
 import AoCRender
+import AppKit
 import Foundation
 import Observation
 import Solutions
@@ -48,8 +49,13 @@ final class AppModel {
     var playback: Playback { renderer?.playback ?? fallbackPlayback }
     private let fallbackPlayback = Playback()
 
-    init(initialSelection: String?, example: Bool = false) {
-        defaultSource = example ? .example : .puzzle
+    /// Command-line options; part, hold and quit-at-end apply to the first scene only.
+    private let launch: LaunchOptions
+    private var isFirstScene = true
+
+    init(launch: LaunchOptions) {
+        self.launch = launch
+        defaultSource = launch.example ? .example : .puzzle
         do {
             renderer = try Renderer(gpu: gpu)
             rendererError = nil
@@ -57,7 +63,7 @@ final class AppModel {
             renderer = nil
             rendererError = "Renderer unavailable: \(error)"
         }
-        let initial = initialSelection.flatMap(Registry.solution(named:)) ?? Registry.all.first
+        let initial = launch.puzzle.flatMap(Registry.solution(named:)) ?? Registry.all.first
         selection = initial?.id
         login.onSession = { [weak self] cookie in self?.sessionFound(cookie) }
         Task { await load() }
@@ -211,11 +217,37 @@ final class AppModel {
             let scene = try built.get()
             renderer.scene = scene
             renderer.onError = { [weak self] error in self?.sceneError = "\(error)" }
+            renderer.playback.speedOverrides = launch.speeds
+            if isFirstScene { renderer.playback.part = launch.part }
             renderer.playback.reset(for: scene)
             hasScene = true
+            if isFirstScene {
+                isFirstScene = false
+                startFirstScene(renderer.playback)
+            }
         } catch {
             sceneError = "Scene: \(error)"
             clearScene()
+        }
+    }
+
+    /// Applies `--hold` and `--quit-at-end` to the first scene.
+    private func startFirstScene(_ playback: Playback) {
+        guard launch.hold > 0 || launch.quitAtEnd else { return }
+        playback.isPlaying = launch.hold == 0
+        let hold = launch.hold
+        let quitAtEnd = launch.quitAtEnd
+        Task {
+            if hold > 0 {
+                try? await Task.sleep(for: .seconds(hold))
+                playback.isPlaying = true
+            }
+            guard quitAtEnd else { return }
+            while playback.isPlaying || playback.position < Double(playback.stepCount) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            try? await Task.sleep(for: .seconds(1))  // let the last frame be seen (and recorded)
+            NSApp.terminate(nil)
         }
     }
 

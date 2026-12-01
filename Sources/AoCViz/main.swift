@@ -9,8 +9,14 @@ import UniformTypeIdentifiers
 
 /// Visualizer entry point.
 ///
-///     swift run aoc2026-viz [puzzle] [--example]      open the window (optionally preselecting e.g. e1;
-///                                                     --example starts on the puzzle's example input)
+///     swift run aoc2026-viz [puzzle] [options]       open the window (optionally preselecting e.g. e1)
+///         --example         start on the puzzle's worked example input
+///         --part <1|2>      part to show first
+///         --speed <spec>    replace the scene's chapter speeds: "200" for all of them, or e.g.
+///                           "intro=30,main=200,ending=30" (chapters: intro, main, ending)
+///         --window <WxH>    window size in points, title bar included (e.g. 1280x720)
+///         --hold <seconds>  show the first frame this long before playing (e.g. for recording)
+///         --quit-at-end     quit once the scene has played to the end
 ///     swift run aoc2026-viz --snapshot e1 [options]   render one frame offscreen to a PNG and exit
 ///         --at <position>   timeline position in steps, e.g. 3.45 = line 4 at 45 % (default 0.5)
 ///         --part <1|2>      default 1
@@ -21,9 +27,7 @@ import UniformTypeIdentifiers
 ///     swift run aoc2026-viz --icon icon.png [--size N]  write the app icon as an N x N PNG (default 1024)
 struct AoCVizApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel(
-        initialSelection: CommandLine.arguments.dropFirst().first { !$0.hasPrefix("-") },
-        example: CommandLine.arguments.contains("--example"))
+    @State private var model = AppModel(launch: .current)
 
     var body: some Scene {
         WindowGroup("Advent of Code — Metal") {
@@ -37,6 +41,7 @@ struct AoCVizApp: App {
 /// A bare SwiftPM executable is not an .app bundle, so AppKit does not give it a regular
 /// activation policy. Set it in `willFinishLaunching`: by `didFinishLaunching` SwiftUI has already
 /// skipped opening the WindowGroup, leaving a process with a menu bar and no window.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -46,6 +51,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.activate()
+        guard LaunchOptions.current.windowSize != nil else { return }
+        // SwiftUI creates (and may restore the frame of) its window after launch: size the window
+        // once it first becomes key.
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let window = notification.object as? NSWindow
+            MainActor.assumeIsolated { self?.sizeOnce(window) }
+        }
+    }
+
+    private var isSized = false
+
+    private func sizeOnce(_ window: NSWindow?) {
+        guard !isSized, let window, let size = LaunchOptions.current.windowSize else { return }
+        isSized = true
+        window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
+        window.center()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
@@ -193,6 +216,12 @@ if let index = arguments.firstIndex(of: "--snapshot") {
         }
     }
     dispatchMain()
+}
+do {
+    _ = try LaunchOptions(arguments)
+} catch {
+    FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+    exit(2)
 }
 // AppKit treats bare arguments ("e1") as files to open; that "open" fails silently and SwiftUI
 // then skips the default WindowGroup window, leaving a running app with no window at all.
