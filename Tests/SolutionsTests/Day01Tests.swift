@@ -32,6 +32,8 @@ struct Day01Tests {
         let tooFew = try Day01(input: "", gpu: .shared)
         #expect(throws: SolutionError.self) { try tooFew.part1() }
         #expect(throws: SolutionError.self) { try Day01(input: Input("\(Day01.maxID + 1)"), gpu: .shared) }
+        #expect(throws: SolutionError.self) { try Day01(input: "-5\n", gpu: .shared) }
+        #expect(throws: SolutionError.self) { try Day01(input: "12\nabc\n", gpu: .shared) }
     }
 
     /// The GPU histogram must match a plain CPU count on the real input.

@@ -52,10 +52,34 @@ public final class Day01: Solution, Sendable {
         // Parse directly into a .storageModeShared GPU buffer (no intermediate Swift array copy).
         values = try gpu.buffer(capacity: input.text.utf8.count / 2 + 1, of: UInt32.self, label: "ids") { dst in
             var count = 0
-            try Parse.forEachInteger(in: input.text, signed: false) { id in
-                guard id <= Self.maxID else { throw SolutionError.malformedInput("ID \(id) exceeds \(Self.maxID)") }
-                largest = max(largest, id)
-                dst[count] = UInt32(id)
+            var value = 0
+            var inNumber = false
+            for byte in input.text.utf8 {
+                if Parse.isDigit(byte) {
+                    if !inNumber {
+                        inNumber = true
+                        value = 0
+                    }
+                    value = value &* 10 &+ Int(byte &- UInt8(ascii: "0"))
+                    guard value <= Self.maxID else {
+                        throw SolutionError.malformedInput("ID \(value) exceeds \(Self.maxID)")
+                    }
+                } else if byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\t")
+                    || byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r")
+                {
+                    if inNumber {
+                        largest = max(largest, value)
+                        dst[count] = UInt32(value)
+                        count += 1
+                        inNumber = false
+                    }
+                } else {
+                    throw SolutionError.malformedInput("unexpected '\(Character(Unicode.Scalar(byte)))' in input")
+                }
+            }
+            if inNumber {
+                largest = max(largest, value)
+                dst[count] = UInt32(value)
                 count += 1
             }
             return count
@@ -151,6 +175,8 @@ final class Day01Scene: VisualizationScene {
 
     private let pipeline: any MTLComputePipelineState
     private let lines: Int
+    /// Slot drawn on each input line (for O(1) caption lookups).
+    private let lineSlots: [Int]
     /// Distinct IDs ("slots") in order of first appearance.
     private let slotIDs: [UInt32]
     /// Lines on which each slot is drawn, ascending.
@@ -237,6 +263,7 @@ final class Day01Scene: VisualizationScene {
             occurrences[slot].append(line)
             return slot
         }
+        self.lineSlots = lineSlots
         self.slotIDs = slotIDs
         self.occurrences = occurrences
 
@@ -451,13 +478,9 @@ final class Day01Scene: VisualizationScene {
             return step < tour.panEnd ? "down the field: \(shown)" : "the end of the line: \(shown)"
         }
         guard step < lines else { return "front three (most common): \(answers[0])" }
-        let slot = slotIndex(drawnOn: step)
+        let slot = lineSlots[step]
         let count = occurrences[slot].partitioningIndex { $0 > step }
         return "line \(step + 1)/\(lines): ID \(slotIDs[slot]) drawn, now \(count)× · \(field[step]) IDs in the race"
-    }
-
-    private func slotIndex(drawnOn line: Int) -> Int {
-        occurrences.firstIndex { $0.contains(line) } ?? 0
     }
 }
 
