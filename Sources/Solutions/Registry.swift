@@ -7,6 +7,7 @@ public enum Registry {
         Example01.self,
         Example02.self,
         Example03.self,
+        Day01.self,
             // new-day: insert above
     ].sorted { $0.id < $1.id }
 

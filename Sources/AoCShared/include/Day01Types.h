@@ -1,0 +1,89 @@
+// Day 1 — structs shared between Day01.swift and Day01.metal.
+#ifndef DAY01_TYPES_H
+#define DAY01_TYPES_H
+
+#include <simd/simd.h>
+
+typedef struct Day01Params {
+    uint32_t count;
+} Day01Params;
+
+// Visualisation: a leaderboard race. Each row is an ID, a bar as long as its count, and the count.
+
+#define DAY01_ID_DIGITS    7   ///< Glyph slots for an ID (IDs are at most 2^21).
+#define DAY01_COUNT_DIGITS 5   ///< Glyph slots for a count.
+#define DAY01_SPARKS       12  ///< Confetti cubes per count increment.
+#define DAY01_GLYPH_PIXELS 35  ///< 5 x 7 font.
+/// Instances per row: ID glyphs, new count glyphs, old count glyphs (burst away), bar, sparks,
+/// place glyphs (part 2).
+/// A literal so Swift imports it; Day01.metal static_asserts the sum.
+#define DAY01_ROW_ELEMENTS        853
+#define DAY01_MAX_ROWS            32   ///< Rows drawn at once (on the board plus those entering or leaving).
+#define DAY01_PLACE_DIGITS        7    ///< Glyph slots for a place number beside each board row.
+#define DAY01_RANK_LABEL_ELEMENTS 245  ///< DAY01_PLACE_DIGITS * DAY01_GLYPH_PIXELS
+
+/// One row as drawn this frame (filled on the CPU from the precomputed boards).
+typedef struct Day01Row {
+    uint32_t id;
+    uint32_t count;
+    float rank;       ///< Eased board row: 0 = top; -1 (above) and boardSize (below) are off the board.
+    float velocity;   ///< Rate of rank change, in ranks per overtake; negative while climbing.
+    float pop;        ///< 0..1 through the latest count increment's animation; >= 1 once settled.
+    uint32_t winner;  ///< 1 if this ID is one of the part's three answer IDs.
+    uint32_t place;   ///< Place in the race now (0 = off the board); part 2 draws it with the row.
+} Day01Row;
+
+typedef struct Day01VizParams {
+    uint32_t rowCount;
+    uint32_t boardSize;
+    uint32_t places;      ///< Board rows with a place (fewer than boardSize early in the race).
+    uint32_t firstPlace;  ///< Place number of the top board row (1 for the front of the race).
+    uint32_t idDigits;    ///< Digits of the largest ID, so IDs line up.
+    uint32_t maxCount;    ///< Final top count: the longest bar.
+    uint32_t part;        ///< 1: the front of the race, 2: the tail.
+    float highlight;      ///< 0 while racing, fades to 1 once every line is counted.
+    uint32_t liftOff;     ///< 1 once the finale has taken the answer IDs off their rows.
+    float viewTop;        ///< Place at the top of the view (part 2 pans down the field; 0 in part 1).
+    uint32_t racers;      ///< IDs in the race.
+} Day01VizParams;
+
+/// Mini-map: one thin bar per racer in the whole field, sorted by place, beside the board.
+typedef struct Day01MinimapParams {
+    uint32_t line;      ///< Latest line counted.
+    uint32_t racers;    ///< IDs drawn so far.
+    uint32_t maxField;  ///< IDs drawn by the end (fixes the row height, so the map fills up).
+    uint32_t maxCount;  ///< Final top count: the longest bar.
+    uint32_t boardSize;
+    float windowTop;  ///< Place (0-based) at the top of the board's view, for the bracket.
+    uint32_t part;
+    float time;           ///< step + progress
+    float overtakeSteps;  ///< Steps a place change eases over.
+    float popSteps;       ///< Steps a draw's flash lasts.
+    float highlight;      ///< 0 while racing, 1 once the result is in.
+    simd_float2 origin;   ///< Top-left corner.
+    simd_float2 size;     ///< Bar length of maxCount, height of the whole field.
+} Day01MinimapParams;
+
+/// Finale: the three answer IDs fly to the top as "a x b x c", smash together and become the
+/// product.
+#define DAY01_PRODUCT_DIGITS 20  ///< Up to 2^64.
+#define DAY01_FINALE_SPARKS  40
+/// (3 IDs + 2 "x" + product) glyphs, a flash, sparks. A literal so Swift imports it; Day01.metal
+/// static_asserts the sum.
+#define DAY01_FINALE_ELEMENTS 1546
+
+typedef struct Day01FinaleParams {
+    float progress;      ///< 0..1 through the finale.
+    uint32_t ids[3];     ///< Answer IDs in board order, top to bottom.
+    float rows[3];       ///< Their board rows (where they lift off from).
+    float medals[3];     ///< Their medal positions (0 = gold), for colour.
+    uint32_t idDigits;   ///< As on the board, to start from the exact glyph positions.
+    uint32_t productHi;  ///< The answer, high and low 32 bits.
+    uint32_t productLo;
+    float centerX;  ///< Where the equation is centred.
+    float topY;     ///< Baseline of the equation.
+    float rowHeight;
+    uint32_t part;
+} Day01FinaleParams;
+
+#endif  // DAY01_TYPES_H
