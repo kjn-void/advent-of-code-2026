@@ -7,6 +7,15 @@ public enum Parse {
     /// Pass `signed: false` to ignore `-` entirely.
     public static func integers(in text: some StringProtocol, signed: Bool = true) -> [Int] {
         var result: [Int] = []
+        forEachInteger(in: text, signed: signed) { result.append($0) }
+        return result
+    }
+
+    /// Streams every integer in `text` to `body` with zero intermediate array allocations,
+    /// e.g. for parsing directly into a `.storageModeShared` `GPUBuffer`.
+    public static func forEachInteger(
+        in text: some StringProtocol, signed: Bool = true, _ body: (Int) throws -> Void
+    ) rethrows {
         var value = 0
         var inNumber = false
         var negative = false
@@ -23,14 +32,13 @@ public enum Parse {
                 let digit = Int(byte &- UInt8(ascii: "0"))
                 value = negative ? (value &* 10 &- digit) : (value &* 10 &+ digit)
             } else if inNumber {
-                result.append(value)
+                try body(value)
                 inNumber = false
             }
             beforePrevious = previous
             previous = byte
         }
-        if inNumber { result.append(value) }
-        return result
+        if inNumber { try body(value) }
     }
 
     /// Parses a single decimal integer (surrounding whitespace allowed).

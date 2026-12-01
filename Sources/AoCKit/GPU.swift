@@ -88,6 +88,37 @@ public final class GPU: @unchecked Sendable {
         return GPUBuffer(raw: raw, count: count, label: label)
     }
 
+    /// Shared, uninitialized buffer of `count` elements. Use when every element will be written
+    /// before the GPU reads it, to skip the zero-fill `memset`.
+    public func buffer<T: BitwiseCopyable>(
+        uninitializedCount count: Int, of _: T.Type = T.self, label: String? = nil
+    ) -> GPUBuffer<T> {
+        let length = max(count, 1) * MemoryLayout<T>.stride
+        let raw = device.makeBuffer(length: length, options: .storageModeShared).require()
+        if count == 0 { memset(raw.contents(), 0, length) }
+        return GPUBuffer(raw: raw, count: count, label: label)
+    }
+
+    /// Allocates a shared buffer for up to `capacity` elements and lets `fill` write parsed data
+    /// directly into GPU memory without an intermediate Swift array or copy. `fill` returns the
+    /// number of elements written (`0...capacity`).
+    public func buffer<T: BitwiseCopyable>(
+        capacity: Int,
+        of _: T.Type = T.self,
+        label: String? = nil,
+        _ fill: (UnsafeMutableBufferPointer<T>) throws -> Int
+    ) rethrows -> GPUBuffer<T> {
+        precondition(capacity >= 0, "capacity must be non-negative")
+        let length = max(capacity, 1) * MemoryLayout<T>.stride
+        let raw = device.makeBuffer(length: length, options: .storageModeShared).require()
+        let pointer = UnsafeMutableBufferPointer(
+            start: raw.contents().bindMemory(to: T.self, capacity: capacity), count: capacity)
+        let written = try fill(pointer)
+        precondition(written >= 0 && written <= capacity, "written count \(written) exceeds capacity \(capacity)")
+        if written == 0 { memset(raw.contents(), 0, length) }
+        return GPUBuffer(raw: raw, count: written, label: label)
+    }
+
     // MARK: Dispatch
 
     /// Encodes `body` into one command buffer, commits it and blocks until it finishes.
@@ -182,6 +213,8 @@ public struct ComputeEncoder {
 public struct GPUBuffer<Element: BitwiseCopyable>: @unchecked Sendable {
     public let raw: any MTLBuffer
     public let count: Int
+    // swiftlint:disable:next empty_count
+    public var isEmpty: Bool { count == 0 }
 
     init(raw: any MTLBuffer, count: Int, label: String?) {
         self.raw = raw
@@ -201,8 +234,11 @@ public struct GPUBuffer<Element: BitwiseCopyable>: @unchecked Sendable {
 
     public var array: [Element] { Array(contents) }
 
-    /// Zero-fills the buffer (CPU side).
-    public func clear() { memset(raw.contents(), 0, raw.length) }
+    /// Zero-fills the active elements of the buffer (CPU side).
+    public func clear() {
+        let bytes = count * MemoryLayout<Element>.stride
+        if bytes > 0 { memset(raw.contents(), 0, bytes) }
+    }
 }
 
 public extension GPUBuffer where Element == UInt32 {

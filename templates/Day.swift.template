@@ -13,17 +13,27 @@ public final class Day__NN__: Solution, Sendable {
 
     let gpu: GPU
     let values: GPUBuffer<UInt32>
+    private let total: GPUBuffer<UInt32>
     private let sum: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
-        // Parse on the CPU into flat, GPU-friendly buffers (see Input / Grid / Parse helpers).
-        values = gpu.buffer(input.integers.map { UInt32(clamping: $0) }, label: "values")
+        // Parse directly into a .storageModeShared GPU buffer (no intermediate Swift array copy).
+        values = gpu.buffer(capacity: input.text.utf8.count / 2 + 1, of: UInt32.self, label: "values") { dst in
+            var count = 0
+            Parse.forEachInteger(in: input.text) {
+                dst[count] = UInt32(clamping: $0)
+                count += 1
+            }
+            return count
+        }
+        // Pre-allocate reusable output/scratch buffers here so part1()/part2() avoid per-call allocations.
+        total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
         sum = try gpu.kernel("day__NN___sum")
     }
 
     public func part1() throws -> String {
-        let total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
+        total.clear()
         let params = Day__NN__Params(count: UInt32(values.count))
         try gpu.run("Day__NN__ part 1") { encoder in
             encoder.dispatch(sum, count: values.count, .buffer(values), .buffer(total), .value(params))

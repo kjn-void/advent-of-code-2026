@@ -267,15 +267,21 @@ using namespace metal;
 
 Guidelines:
 
-* **Parse into flat arrays** (`Grid`, `[SIMD2<Int32>]`, structs from `DayNNTypes.h`). Shared structs
-  must live in `AoCShared/include` so Swift and Metal agree on the layout.
+* **Parse directly into `.storageModeShared` buffers** with `gpu.buffer(capacity:of:label:) { dst in … }`
+  (plus `Parse.forEachInteger`) to skip intermediate Swift arrays and copies, or upload flat arrays
+  (`Grid`, `[SIMD2<Int32>]`, structs from `DayNNTypes.h`). Shared structs must live in
+  `AoCShared/include` so Swift and Metal agree on the layout.
+* **Pre-allocate output and scratch buffers in `init`** and reset them with `.clear()` before
+  dispatching in `part1()` / `part2()`. Avoiding per-call `makeBuffer` allocations keeps fast GPU
+  solves close to the ~100 µs command-buffer floor.
 * **Kernel arguments** bind to `[[buffer(0)]]`, `[[buffer(1)]]`, … in the order passed to
   `dispatch`. Use `.value(x)` for small constants (≤ 4 KB).
 * **64-bit answers:** Apple GPUs only have 32-bit atomic add. `aoc::atomicAdd64` and
   `aoc::reduceAdd64` emulate it with a `{lo, hi}` pair; read it back with `buffer.uint64()`.
 * **Iterate until stable** with a `changed` flag (`aoc::markChanged`) and loop `gpu.run` on the CPU.
-* Dispatches inside one `gpu.run` execute in order (serial encoder), so later kernels see earlier
-  writes.
+* **Batch dispatches in one command buffer:** dispatches inside one `gpu.run` execute in order on
+  a single persistent queue (serial encoder), so later kernels see earlier writes without paying for
+  extra `commit` / `waitUntilCompleted` round trips.
 * **Don't force the GPU onto tiny problems.** A `gpu.run` round trip costs about 100–200 µs no
   matter how little work it does (Example 1: ~15 µs of kernel time inside ~200 µs of wall time).
   Plain Swift is fine where it wins, and the benchmark table shows which one does.

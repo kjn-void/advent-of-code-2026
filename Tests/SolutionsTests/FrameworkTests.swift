@@ -97,6 +97,33 @@ struct FrameworkTests {
 
 @Suite("Framework GPU & rendering", .requiresGPU)
 struct FrameworkGPUTests {
+    @Test func directFillSharedBufferAvoidsCopiesAndClearsActiveCount() {
+        let gpu = GPU.shared
+        let input = "10, -20, 30-40"
+        let buffer = gpu.buffer(capacity: 16, of: Int32.self, label: "parsed") { dst in
+            var count = 0
+            Parse.forEachInteger(in: input) {
+                dst[count] = Int32($0)
+                count += 1
+            }
+            return count
+        }
+        #expect(buffer.count == 4)
+        #expect(buffer.array == [10, -20, 30, 40])
+        buffer.clear()
+        #expect(buffer.array == [0, 0, 0, 0])
+
+        let empty = gpu.buffer(capacity: 4, of: UInt32.self) { _ in 0 }
+        #expect(empty.isEmpty)
+        empty.clear()
+
+        let uninit = gpu.buffer(uninitializedCount: 3, of: UInt32.self)
+        uninit[0] = 7
+        uninit[1] = 8
+        uninit[2] = 9
+        #expect(uninit.array == [7, 8, 9])
+    }
+
     @Test func runnerAndBenchmarkWorkOnExample() throws {
         let input = Input(try #require(Example01.exampleInput))
         let report = try Runner.solve(Example01.self, input: input, gpu: .shared, stableBelow: .milliseconds(5))
