@@ -20,8 +20,8 @@ using namespace metal;
 /// GPU computation:
 ///   One thread per instruction `i` reads the color it leaves from (`0` = red for `i == 0`,
 ///   otherwise `program[i - 1]`) and its target color `program[i]`, computes the distance
-///   `(to + 5 - from) % 6 + 1` (in 1..6), and reduces per SIMD-group into `total` via
-///   `aoc::reduceAdd64`.
+///   `(to + DAY02_COLORS - 1 - from) % DAY02_COLORS + 1` (in 1..DAY02_COLORS), and reduces
+///   per SIMD-group into `total` via `aoc::reduceAdd64`.
 ///
 /// Output -> Final answer (`Day02.part1`):
 ///   CPU reads `total.uint64()` (`lo | (hi << 32)`) directly as the Part 1 answer.
@@ -30,31 +30,32 @@ using namespace metal;
     uint distance = 0;
     if (i < params.count) {
         const uint from = i == 0 ? 0u : uint(program[i - 1]);
-        distance = (uint(program[i]) + 5u - from) % 6u + 1u;
+        distance = (uint(program[i]) + DAY02_COLORS - 1u - from) % DAY02_COLORS + 1u;
     }
     aoc::reduceAdd64(distance, total);
 }
 
-/// Part 2: counts how many instructions target each of the 6 colors.
+/// Part 2: counts how many instructions target each of the `DAY02_COLORS` colors.
 ///
 /// Inputs (from `Day02.colorCounts`):
 ///   program [buffer(0)]  `params.count` color indices 0..5 (`r, o, y, g, b, v`).
-///   counts  [buffer(1)]  Zeroed 6-element atomic histogram, one slot per color.
+///   counts  [buffer(1)]  Zeroed `DAY02_COLORS`-element atomic histogram, one slot per color.
 ///   params  [buffer(2)]  `Day02Params { count }` = number of instructions in `program`.
 ///
 /// GPU computation:
-///   Every lane joins all six SIMD-group reductions (`c = 0..5`, with out-of-range lanes
-///   contributing 0) so `aoc::reduceAdd` executes in uniform control flow and accumulates each
+///   Every lane joins all `DAY02_COLORS` SIMD-group reductions (`c = 0..<DAY02_COLORS`, with
+///   out-of-range lanes contributing 0) so `aoc::reduceAdd` executes in uniform control flow and accumulates each
 ///   color's frequency into `counts[c]`.
 ///
 /// Output -> Final answer (`Day02.part2` -> `Day02.rearrangedDistance`):
 ///   CPU reads `counts[0..5]` and evaluates the greedy closed form in reverse-cycle order
 ///   `[r(0), v(5), b(4), g(3), y(2), o(1)]`: starting at `at = 0` (red), for each color with
-///   `counts[c] > 0`, add `distance(from: at, to: c) + 6 * (counts[c] - 1)` and set `at = c`.
+///   `counts[c] > 0`, add `distance(from: at, to: c) + DAY02_COLORS * (counts[c] - 1)` and set
+///   `at = c`.
 [[kernel]] void day02_counts(const device uchar* program [[buffer(0)]], device atomic_uint* counts [[buffer(1)]],
                              constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
-    const uint color = i < params.count ? uint(program[i]) : 6u;
-    for (uint c = 0; c < 6; ++c) {
+    const uint color = i < params.count ? uint(program[i]) : DAY02_COLORS;  // out of range: counts nowhere
+    for (uint c = 0; c < DAY02_COLORS; ++c) {
         aoc::reduceAdd(color == c ? 1u : 0u, &counts[c]);
     }
 }

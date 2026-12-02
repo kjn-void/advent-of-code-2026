@@ -28,7 +28,7 @@ constant float kFlagSide = 3.9f;  // poles stand this far right of the road's ce
 constant float kPole = 7.0f;      // pole height
 constant float3 kScoreAnchor = float3(0.0f, 15.0f, -60.0f);
 
-constant float3 kWaypoint[6] = {
+constant float3 kWaypoint[DAY02_COLORS] = {
     float3(0.92f, 0.16f, 0.13f),  // red
     float3(1.00f, 0.52f, 0.08f),  // orange
     float3(1.00f, 0.86f, 0.16f),  // yellow
@@ -82,7 +82,7 @@ float pop(float age) {
 }
 
 float3 waypointColor(int k) {
-    return kWaypoint[uint(k) % 6];
+    return kWaypoint[uint(k) % DAY02_COLORS];
 }
 
 /// The color a flag (or its road marker) is shown in: lit for the target, muted otherwise;
@@ -367,7 +367,8 @@ Box confetti(uint i, constant Day02VizParams& p) {
     const float3 position =
         float3((rx - 0.5f) * 60.0f + 1.5f * sin(t * 9.0f + float(i)), 34.0f - 40.0f * t * speed, -14.0f - rz * 40.0f);
     const float flip = abs(sin(t * 14.0f + float(i)));
-    return box(position, float3(0.9f, 0.9f * flip + 0.1f, 0.15f), kWaypoint[i % 6], 1.0f - saturate((t - 0.8f) / 0.2f));
+    return box(position, float3(0.9f, 0.9f * flip + 0.1f, 0.15f), kWaypoint[i % DAY02_COLORS],
+               1.0f - saturate((t - 0.8f) / 0.2f));
 }
 
 }  // namespace

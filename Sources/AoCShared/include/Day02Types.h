@@ -4,6 +4,9 @@
 
 #include <simd/simd.h>
 
+/// Number of waypoint colors (`r, o, y, g, b, v`); program entries are indices 0..<DAY02_COLORS.
+#define DAY02_COLORS 6u
+
 typedef struct Day02Params {
     uint32_t count;
 } Day02Params;
