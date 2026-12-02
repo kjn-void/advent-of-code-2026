@@ -232,45 +232,59 @@ Box ringCube(uint i, constant Day02VizParams& p) {
     return box(at + offset, float3(0.42f), flagColor(p.target, p), viewFade(float(p.target), p));
 }
 
-Box robotPart(uint i, constant Day02VizParams& p) {
-    // Bobs while driving; hops for joy in the finale.
-    const float driving = p.target >= 0 ? abs(sin(p.robot * 2.0f * M_PI_F)) : 0.0f;
-    const float hop = p.finale > 0.0f ? 2.2f * abs(sin(p.finale * 3.0f * M_PI_F)) * (1.0f - p.finale) : 0.0f;
-    const float3 lift = float3(0.0f, 0.14f * driving + hop, 0.0f);
+/// Car part `i` around its own centre on the ground, before the pop.
+Box carPart(uint i, constant Day02VizParams& p) {
     const float3 silver = float3(0.80f, 0.83f, 0.88f);
     const float3 dark = float3(0.09f, 0.09f, 0.11f);
     const float3 tip = p.target >= 0 ? flagColor(p.target, p) : kGold;
     switch (i) {
         case 0:
-            return box(lift + float3(0.0f, 1.35f, 0.0f), float3(2.2f, 1.3f, 2.8f), silver);
+            return box(float3(0.0f, 1.35f, 0.0f), float3(2.2f, 1.3f, 2.8f), silver);
         case 1:
-            return box(lift + float3(0.0f, 2.3f, 0.55f), float3(1.6f, 0.7f, 1.4f), float3(0.2f, 0.5f, 0.85f));
+            return box(float3(0.0f, 2.3f, 0.55f), float3(1.6f, 0.7f, 1.4f), float3(0.2f, 0.5f, 0.85f));
         case 2:
-            return box(lift + float3(0.0f, 2.45f, -0.75f), float3(1.2f, 0.9f, 1.0f), kWhite);
+            return box(float3(0.0f, 2.45f, -0.75f), float3(1.2f, 0.9f, 1.0f), kWhite);
         case 3:
-            return box(lift + float3(0.0f, 1.55f, 1.42f), float3(1.5f, 0.3f, 0.08f), float3(1.0f, 0.22f, 0.18f));
+            return box(float3(0.0f, 1.55f, 1.42f), float3(1.5f, 0.3f, 0.08f), float3(1.0f, 0.22f, 0.18f));
         case 4:
         case 5:
         case 6:
         case 7: {
             const float x = (i & 1u) != 0 ? 1.25f : -1.25f;
             const float z = (i & 2u) != 0 ? 0.85f : -0.85f;
-            return box(float3(x, 0.5f + hop, z), float3(0.45f, 1.0f, 1.0f), dark);
+            return box(float3(x, 0.5f, z), float3(0.45f, 1.0f, 1.0f), dark);
         }
         case 8:
-            return box(lift + float3(0.6f, 3.3f, -0.6f), float3(0.12f, 1.4f, 0.12f), float3(0.6f));
+            return box(float3(0.6f, 3.3f, -0.6f), float3(0.12f, 1.4f, 0.12f), float3(0.6f));
         case 9:
-            return box(lift + float3(0.6f, 4.1f, -0.6f), float3(0.48f), tip);
+            return box(float3(0.6f, 4.1f, -0.6f), float3(0.48f), tip);
         case 10:
-            return box(lift + float3(0.0f, 0.85f, -1.65f), float3(2.6f, 0.18f, 0.3f), float3(0.55f));
+            return box(float3(0.0f, 0.85f, -1.65f), float3(2.6f, 0.18f, 0.3f), float3(0.55f));
         case 11:
         case 12: {
             const float x = i == 11 ? -0.55f : 0.55f;
-            return box(lift + float3(x, 1.6f, -1.44f), float3(0.35f, 0.35f, 0.08f), float3(1.0f, 0.92f, 0.6f));
+            return box(float3(x, 1.6f, -1.44f), float3(0.35f, 0.35f, 0.08f), float3(1.0f, 0.92f, 0.6f));
         }
         default:
             return hidden();
     }
+}
+
+/// The car: bobs while driving, pops on reaching a flag (stretches up, swells and flashes in the
+/// flag's colour, then springs back), hops for joy in the finale.
+Box robotPart(uint i, constant Day02VizParams& p) {
+    Box b = carPart(i, p);
+    const float driving = p.target >= 0 ? abs(sin(p.robot * 2.0f * M_PI_F)) : 0.0f;
+    const float hop = p.finale > 0.0f ? 2.2f * abs(sin(p.finale * 3.0f * M_PI_F)) * (1.0f - p.finale) : 0.0f;
+    const float popped = p.arrived >= 0 ? p.carPop * pop(p.arrivedAge) : 0.0f;
+    const float3 stretch = float3(1.0f + 0.25f * popped, 1.0f + 0.45f * popped, 1.0f + 0.25f * popped);
+    b.position = b.position * stretch + float3(0.0f, 0.14f * driving + hop + 0.6f * max(popped, 0.0f), 0.0f);
+    b.scale *= stretch;
+    if (i == 0 || i == 2) {  // body and head flash in the flag's colour
+        const float3 flash = mix(waypointColor(p.arrived), kWhite, 0.2f);
+        b.color.rgb = mix(b.color.rgb, flash, 0.7f * saturate(popped));
+    }
+    return b;
 }
 
 /// Burst from the flag just reached.

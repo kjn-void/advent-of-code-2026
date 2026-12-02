@@ -157,8 +157,8 @@ extension Day02: Visualizable {
 }
 
 /// The robot's trip, in waypoints: instruction `i` takes it from `stops[i]` to `stops[i + 1]`.
-/// The timeline runs one step per waypoint traveled, so the robot keeps an even pace overall and
-/// eases out of each stop and into the next.
+/// The timeline runs one step per waypoint traveled and the robot drives at that steady pace, so
+/// its position is the timeline position.
 struct Day02Route: Sendable {
     let program: [Int]
     let stops: [Int]
@@ -183,28 +183,15 @@ struct Day02Route: Sendable {
 
     /// Robot position (in waypoints) at `time`.
     func robot(at time: Float) -> Float {
-        guard let i = instruction(at: time) else { return Float(total) }
-        let from = Float(stops[i])
-        let length = Float(stops[i + 1] - stops[i])
-        let x = min(max((time - from) / length, 0), 1)
-        return from + length * x * x * (3 - 2 * x)
-    }
-
-    /// Timeline position at which the robot passes waypoint `waypoint` (1...total).
-    func time(reaching waypoint: Int) -> Float {
-        let i = max(stops.partitioningIndex { $0 >= waypoint } - 1, 0)
-        let from = Float(stops[i])
-        let length = Float(stops[i + 1] - stops[i])
-        // Inverse of smoothstep.
-        let x = min(max((Float(waypoint) - from) / length, 0), 1)
-        return from + length * (0.5 - sin(asin(1 - 2 * x) / 3))
+        min(max(time, 0), Float(total))
     }
 }
 
 /// One part's drive: its route and how the timeline plays it, in chapters counted in flags (the
 /// stops the program sends the robot to). Intro: the first 5 flags. Main: the rest. Ending: the
-/// last 2 flags and the scoring finale. Suggested speeds (used with `--speed scene`): 4 waypoints/s
-/// for the intro and ending, the main stretch in about 20 s.
+/// last 2 flags and the scoring finale. The scene's speed drives the whole trip in about 20 s
+/// (the suggested intro speed, used with `--speed scene`, is 4 waypoints/s), and the finale lasts
+/// 5 s at that speed: like a video, it plays slower or faster with the playback speed.
 struct Day02Drive: Sendable {
     let route: Day02Route
     /// Default speed of each chapter, in waypoints per second.
@@ -222,11 +209,12 @@ struct Day02Drive: Sendable {
         route = Day02Route(program: program)
         let stops = route.stops
         let total = route.total
-        speeds = (4, max(4, Double(total) / 20), 4)
+        let main = max(4, Double(total) / 20)
+        speeds = (4, main, main)
         let flags = program.count
         mainStart = stops[min(Self.introFlags, flags)]
         endingStart = max(stops[max(flags - Self.endingFlags, 0)], mainStart)
-        finaleSteps = Int((speeds.ending * 5).rounded())
+        finaleSteps = Int((main * 5).rounded())
     }
 
     var chapters: [Chapter] {
@@ -238,18 +226,6 @@ struct Day02Drive: Sendable {
             chapters.append(Chapter(.ending, start: endingStart, stepsPerSecond: speeds.ending))
         }
         return chapters
-    }
-
-    /// Steps an effect lasting `seconds` takes when it starts at `time` (at that chapter's speed).
-    func steps(_ seconds: Float, at time: Float) -> Float {
-        let speed =
-            time < Float(mainStart) ? speeds.intro : time < Float(endingStart) ? speeds.main : speeds.ending
-        return max(0.75, seconds * Float(speed))
-    }
-
-    /// Age of an effect that started at `start`, in units of its duration (negative: not yet).
-    func age(since start: Float, now time: Float, lasting seconds: Float) -> Float {
-        (time - start) / steps(seconds, at: start)
     }
 }
 
@@ -266,7 +242,7 @@ struct Day02Drive: Sendable {
 final class Day02Scene: VisualizationScene {
     /// Camera pitch; the counter is drawn facing it. Must match `kPitch` in Day02.metal.
     nonisolated static let pitch: Float = 0.28
-    /// Seconds an arrival pop takes at the chapter's default speed; a milestone pop, a digit hop.
+    /// Seconds an arrival pop takes at the playback speed; a milestone pop, a digit hop.
     nonisolated static let popSeconds: Float = 0.6
     nonisolated static let milestoneSeconds: Float = 1.4
     nonisolated static let hopSeconds: Float = 0.3
@@ -309,15 +285,20 @@ final class Day02Scene: VisualizationScene {
         let arrived = reached > 0 ? route.stops[reached] : -1
         let score = Int(robot.rounded(.down))
         let milestone = score / 100 * 100
+        // Effects last a fixed time at the playback speed: their age in units of their length.
+        let speed = Float(max(frame.stepsPerSecond, 1e-3))
+        func age(since start: Int, lasting seconds: Float) -> Float {
+            (time - Float(start)) / max(0.75, seconds * speed)
+        }
+        // The next flag arrives after this leg: a pop that would not fit in it is scaled down.
+        let leg = current.map { Float(route.stops[$0 + 1] - route.stops[$0]) } ?? .infinity
         let params = Day02VizParams(
             robot: robot, target: Int32(current.map { route.stops[$0 + 1] } ?? -1), arrived: Int32(arrived),
             arrivedDistance: UInt32(reached > 0 ? route.stops[reached] - route.stops[reached - 1] : 0),
-            arrivedAge: arrived < 0 ? 99 : drive.age(since: Float(arrived), now: time, lasting: Self.popSeconds),
-            score: UInt32(score),
-            milestoneAge: milestone == 0
-                ? 99 : drive.age(since: route.time(reaching: milestone), now: time, lasting: Self.milestoneSeconds),
-            incrementAge: score == 0
-                ? 99 : drive.age(since: route.time(reaching: score), now: time, lasting: Self.hopSeconds),
+            arrivedAge: arrived < 0 ? 99 : age(since: arrived, lasting: Self.popSeconds),
+            carPop: min(1, 3 * leg / max(0.75, Self.popSeconds * speed)), score: UInt32(score),
+            milestoneAge: milestone == 0 ? 99 : age(since: milestone, lasting: Self.milestoneSeconds),
+            incrementAge: score == 0 ? 99 : age(since: score, lasting: Self.hopSeconds),
             finale: min(max((time - Float(route.total)) / Float(drive.finaleSteps), 0), 1), time: frame.time,
             part: UInt32(frame.part))
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in

@@ -179,7 +179,8 @@ public final class Renderer: NSObject, MTKViewDelegate {
             }
             let frame = FrameContext(
                 gpu: gpu, commandBuffer: commandBuffer,
-                step: playback.step, progress: playback.progress, part: playback.part, time: time)
+                step: playback.step, progress: playback.progress, part: playback.part, time: time,
+                stepsPerSecond: playback.stepsPerSecond)
             do { try scene.update(frame) } catch { onError?(error) }
         }
 

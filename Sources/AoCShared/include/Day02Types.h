@@ -34,6 +34,9 @@ typedef struct Day02VizParams {
     int32_t arrived;
     uint32_t arrivedDistance;
     float arrivedAge;
+    /// Strength of the car's pop on arrival (0...1): smaller when the next flag comes sooner than
+    /// a pop takes, so fast playback doesn't jitter.
+    float carPop;
     /// Score: distance traveled so far, and the ages (in pop durations) of its last milestone
     /// (every 100) and of its last increment.
     uint32_t score;

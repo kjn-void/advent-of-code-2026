@@ -112,6 +112,8 @@ public struct FrameContext {
     public let part: Int
     /// Seconds since the scene was created (for idle animation that need not be scrubbable).
     public let time: Float
+    /// Playback speed, e.g. to give an effect a fixed length in seconds whatever the speed.
+    public let stepsPerSecond: Double
 }
 
 /// Initial orbit angles; `distanceScale` < 1 frames tighter than the bounding sphere.

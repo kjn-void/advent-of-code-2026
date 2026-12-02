@@ -73,12 +73,13 @@ struct Day02Tests {
         #expect(try solution.colorCounts() == (0..<6).map { color in colors.count { $0 == color } })
     }
 
-    @Test func routeEasesBetweenStops() {
+    @Test func routeDrivesSteadily() {
         let route = Day02Route(program: [1, 4, 4, 5, 4])  // obbvb
         #expect(route.stops == [0, 1, 4, 10, 11, 16])
-        #expect(route.robot(at: 4) == 4)
-        #expect(route.robot(at: 7) == 7)  // halfway along the 6-long step
-        #expect(abs(route.time(reaching: 5) - 4 - 6 * 0.2592) < 0.01)  // smoothstep⁻¹(1/6) ≈ 0.2592
+        #expect(route.robot(at: 7.25) == 7.25)  // one waypoint per step, no slowing at flags
+        #expect(route.instruction(at: 7.25) == 2)
+        #expect(route.instruction(at: 10) == 3)
+        #expect(route.instruction(at: 16) == nil)
         #expect(route.robot(at: 99) == 16)
     }
 
