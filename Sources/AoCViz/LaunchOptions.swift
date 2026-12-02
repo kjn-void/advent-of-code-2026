@@ -11,8 +11,11 @@ struct LaunchOptions: Sendable {
     var example = false
     /// Part to show first.
     var part = 1
-    /// Speeds replacing the scene's own, per chapter (`--speed 200` sets all of them).
+    /// Chapter cues: the speed to switch to at each named chapter (`--speed 200` sets all of
+    /// them). Without `--speed` the speed set in the window holds for the whole scene.
     var speeds: [Chapter.Name: Double] = [:]
+    /// Chapter cues: switch to the scene's own speed at chapters not named in `speeds`.
+    var sceneSpeeds = false
     /// Window frame size in points (title bar included).
     var windowSize: CGSize?
     /// Seconds to hold the first frame before playing, e.g. to let a recording start.
@@ -40,7 +43,7 @@ struct LaunchOptions: Sendable {
                     throw VizError.usage("--part must be 1 or 2")
                 }
                 self.part = part
-            case "--speed": speeds = try Self.speeds(try value(argument))
+            case "--speed": (speeds, sceneSpeeds) = try Self.speeds(try value(argument))
             case "--window":
                 let parts = try value(argument).split(separator: "x").compactMap { Double($0) }
                 guard parts.count == 2, parts[0] > 0, parts[1] > 0 else {
@@ -61,22 +64,28 @@ struct LaunchOptions: Sendable {
         }
     }
 
-    /// "200" (every chapter) or "intro=30,main=200,ending=30".
-    private static func speeds(_ spec: String) throws(VizError) -> [Chapter.Name: Double] {
+    /// "200" (every chapter), "intro=30,main=200,ending=30", "scene" (the scene's own chapter
+    /// speeds) or a mix such as "scene,main=300".
+    private static func speeds(_ spec: String) throws(VizError) -> ([Chapter.Name: Double], Bool) {
         if let all = Double(spec), all > 0 {
-            return Dictionary(uniqueKeysWithValues: Chapter.Name.allCases.map { ($0, all) })
+            return (Dictionary(uniqueKeysWithValues: Chapter.Name.allCases.map { ($0, all) }), false)
         }
         var speeds: [Chapter.Name: Double] = [:]
+        var scene = false
         for entry in spec.split(separator: ",") {
+            if entry == "scene" {
+                scene = true
+                continue
+            }
             let pair = entry.split(separator: "=", maxSplits: 1)
             guard pair.count == 2, let name = Chapter.Name(rawValue: String(pair[0])),
                 let speed = Double(pair[1]), speed > 0
             else {
                 let names = Chapter.Name.allCases.map(\.rawValue).joined(separator: ", ")
-                throw VizError.usage("--speed must be a number or name=speed,... with names \(names)")
+                throw VizError.usage("--speed must be a number, \"scene\" or name=speed,... with names \(names)")
             }
             speeds[name] = speed
         }
-        return speeds
+        return (speeds, scene)
     }
 }

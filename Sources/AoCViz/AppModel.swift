@@ -218,6 +218,7 @@ final class AppModel {
             renderer.scene = scene
             renderer.onError = { [weak self] error in self?.sceneError = "\(error)" }
             renderer.playback.speedOverrides = launch.speeds
+            renderer.playback.followsChapterSpeeds = launch.sceneSpeeds
             if isFirstScene { renderer.playback.part = launch.part }
             renderer.playback.reset(for: scene)
             hasScene = true

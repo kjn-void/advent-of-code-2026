@@ -52,9 +52,10 @@ public protocol VisualizationScene: AnyObject, Sendable {
     func stepCount(part: Int) -> Int
     /// Default playback speed for `part`. Defaults to `preferredStepsPerSecond`.
     func preferredStepsPerSecond(part: Int) -> Double
-    /// The chapters of `part`'s timeline (intro, main, ending), each with its own default speed,
-    /// first one starting at step 0. Playback switches to a chapter's speed as it enters it.
-    /// Defaults to a single main chapter at `preferredStepsPerSecond(part:)`.
+    /// The chapters of `part`'s timeline (intro, main, ending), each with its own suggested speed,
+    /// first one starting at step 0. Playback only switches speed at chapters when asked to
+    /// (`Playback.speedOverrides`, `Playback.followsChapterSpeeds`); otherwise it keeps the speed
+    /// that is set. Defaults to a single main chapter at `preferredStepsPerSecond(part:)`.
     func chapters(part: Int) -> [Chapter]
     /// World point the camera should keep centred (e.g. a character walking around a big map), or
     /// nil for a fixed camera. The renderer glides towards it until the user pans by hand.
@@ -146,12 +147,15 @@ public final class Playback {
     /// Continuous position in steps: `Int(position)` is the step, the fraction its progress.
     public var position: Double = 0
     public var isPlaying = false
-    /// Current speed. Entering a chapter sets it to the chapter's speed (or its override); in
-    /// between, the user may change it freely.
+    /// Current speed. A new scene (or part) starts at its preferred speed, which then holds
+    /// (whatever the chapter) until the user changes it, unless chapter cues are switched on below.
     public var stepsPerSecond: Double = 1
     public var stepCount = 0
-    /// Speeds that replace the scene's own for the named chapters (e.g. from `--speed main=200`).
+    /// Chapter cues: entering a named chapter sets this speed (e.g. from `--speed main=200`).
     public var speedOverrides: [Chapter.Name: Double] = [:]
+    /// Chapter cues: entering a chapter without an override sets the scene's own speed for it
+    /// (`--speed scene`).
+    public var followsChapterSpeeds = false
     /// Switching parts switches timelines when the scene's parts differ in length; the position
     /// then restarts at 0 (a step of one part means nothing in the other).
     public var part = 1 {
@@ -162,6 +166,7 @@ public final class Playback {
                 stepCount = timeline.steps
                 position = 0
             }
+            stepsPerSecond = timeline.speed
             enterChapter(at: position)
         }
     }
@@ -171,8 +176,8 @@ public final class Playback {
         chapters.indices.contains(chapterIndex) ? chapters[chapterIndex] : nil
     }
 
-    /// (steps, chapters) per part, from the scene.
-    private var timelines: [(steps: Int, chapters: [Chapter])] = []
+    /// (steps, preferred speed, chapters) per part, from the scene.
+    private var timelines: [(steps: Int, speed: Double, chapters: [Chapter])] = []
     private var chapterIndex = 0
     private var chapters: [Chapter] { timelines.indices.contains(part - 1) ? timelines[part - 1].chapters : [] }
 
@@ -195,11 +200,13 @@ public final class Playback {
         chapters.lastIndex { Double($0.start) <= position } ?? 0
     }
 
-    /// Takes on the speed of the chapter at `position`.
+    /// Takes on the speed cued for the chapter at `position`, if any.
     private func enterChapter(at position: Double) {
         chapterIndex = index(at: position)
         guard let chapter else { return }
-        stepsPerSecond = speedOverrides[chapter.name] ?? chapter.stepsPerSecond
+        if let speed = speedOverrides[chapter.name] ?? (followsChapterSpeeds ? chapter.stepsPerSecond : nil) {
+            stepsPerSecond = speed
+        }
     }
 
     public func reset(stepCount: Int, stepsPerSecond: Double) {
@@ -210,11 +217,15 @@ public final class Playback {
         isPlaying = true
     }
 
-    /// Loads `scene`'s timelines for both parts, keeping the current part, and starts playing.
+    /// Loads `scene`'s timelines for both parts, keeping the current part, and starts playing at
+    /// the scene's preferred speed (or the first chapter's cue).
     public func reset(for scene: any VisualizationScene) {
-        timelines = [1, 2].map { (scene.stepCount(part: $0), scene.chapters(part: $0)) }
+        timelines = [1, 2].map {
+            (scene.stepCount(part: $0), scene.preferredStepsPerSecond(part: $0), scene.chapters(part: $0))
+        }
         stepCount = timelines[part - 1].steps
         position = 0
+        stepsPerSecond = timelines[part - 1].speed
         enterChapter(at: 0)
         isPlaying = true
     }

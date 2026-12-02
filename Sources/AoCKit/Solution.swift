@@ -15,6 +15,10 @@ public protocol Solution: AnyObject, SendableMetatype {
     /// The worked example from the puzzle text, if the solution carries one. The visualizer can
     /// show it instead of the real input (`--example` on the command line).
     static var exampleInput: String? { get }
+    /// How part `part` (1 or 2) is solved, shown by the visualizer's info button. Inline Markdown
+    /// (`**bold**`, `` `code` ``); blank lines separate paragraphs, lines starting with "• " are
+    /// bullets. Nil when there is no write-up.
+    static func algorithm(part: Int) -> String?
 
     init(input: Input, gpu: GPU) throws
     func part1() throws -> String
@@ -23,6 +27,7 @@ public protocol Solution: AnyObject, SendableMetatype {
 
 public extension Solution {
     static var exampleInput: String? { nil }
+    static func algorithm(part _: Int) -> String? { nil }
 }
 
 /// Identifies a solution slot.

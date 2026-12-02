@@ -63,6 +63,7 @@ private struct Sidebar: View {
 private struct PuzzleDetail: View {
     @Bindable var model: AppModel
     let type: any Solution.Type
+    @State private var isShowingAlgorithm = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -105,6 +106,12 @@ private struct PuzzleDetail: View {
                     .pickerStyle(.segmented)
                     .help("Visualize the puzzle's worked example or your real input")
                 }
+                Button("Algorithm", systemImage: "info.circle") { isShowingAlgorithm.toggle() }
+                    .help("How the selected part is solved (⌘I)")
+                    .keyboardShortcut("i")
+                    .popover(isPresented: $isShowingAlgorithm, arrowEdge: .bottom) {
+                        AlgorithmView(type: type, playback: model.playback)
+                    }
                 Button("Reset View", systemImage: "scope") { model.renderer?.resetCamera() }
                 Button("Re-download Input", systemImage: "arrow.down.circle") {
                     Task { await model.load(refresh: true) }
@@ -115,6 +122,59 @@ private struct PuzzleDetail: View {
                     .help("Open the puzzle page. Log in there and the app downloads all missing inputs.")
             }
         }
+    }
+}
+
+/// The solution's write-up of the selected part (`Solution.algorithm(part:)`), with a part switch.
+private struct AlgorithmView: View {
+    let type: any Solution.Type
+    @Bindable var playback: Playback
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("How part \(playback.part) is solved").font(.headline)
+                Spacer()
+                Picker("Part", selection: $playback.part) {
+                    Text("Part 1").tag(1)
+                    Text("Part 2").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 150)
+            }
+            Divider()
+            if let text = type.algorithm(part: playback.part) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(Self.lines(of: text).enumerated()), id: \.offset) { _, line in
+                        if line.hasPrefix("• ") {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("•")
+                                Text(Self.markdown(String(line.dropFirst(2))))
+                            }
+                        } else {
+                            Text(Self.markdown(line))
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            } else {
+                Text("No write-up for this part yet.").foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(width: 500)
+    }
+
+    /// Paragraphs and bullets: one per non-empty line.
+    private static func lines(of text: String) -> [String] {
+        text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    private static func markdown(_ line: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: line, options: options)) ?? AttributedString(line)
     }
 }
 

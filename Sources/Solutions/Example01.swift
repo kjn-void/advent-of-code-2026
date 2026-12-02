@@ -23,6 +23,23 @@ public final class Example01: Solution, Sendable {
         7pqrstsixteen
         """
 
+    public static func algorithm(part: Int) -> String? {
+        """
+        **Each line's value is its first and last digit glued together; add up the values.**\
+        \(part == 2 ? " Spelled-out digits (one, two, ... nine) count too, and may overlap." : "")
+
+        • **Flatten** the text into one byte buffer, with a table saying which line each byte \
+        belongs to.
+        • **One GPU thread per byte** (`example01_scan`) checks whether a digit starts there\
+        \(part == 2 ? " (a numeral or a spelled-out word)" : ""). If so, it does an atomic \
+        min on its line's "first" offset and an atomic max on its "last" offset.
+        • **One thread per line** (`example01_combine`) reads the digits at those two offsets, \
+        makes `10 × first + last` and adds it to a 64-bit total.
+
+        Cost: O(bytes), all of it parallel. No line is read from left to right.
+        """
+    }
+
     let gpu: GPU
     let bytes: GPUBuffer<UInt8>
     /// Line index for every byte.

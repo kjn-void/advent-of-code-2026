@@ -20,6 +20,33 @@ import simd
 public final class Example02: Solution, Sendable {
     public static let id = PuzzleID.example(2, year: 2024, day: 6)
     public static let title = "Guard Gallivant"
+
+    public static func algorithm(part: Int) -> String? {
+        part == 1
+            ? """
+            **Count the distinct cells the guard visits before she walks off the map.**
+
+            One walk, step by step: turn right at an obstacle, otherwise move forward, and \
+            mark each cell. Every step depends on the one before, so this part runs on the CPU.
+
+            Cost: O(steps).
+            """
+            : """
+            **Count the cells where one extra obstruction would trap the guard in a loop.**
+
+            Only cells on her original walk can matter, so each of those cells (except the \
+            start) is tested at the same time on the GPU, **one thread per candidate**:
+
+            • **Jump table:** for every cell and direction, where a straight run stops. A \
+            thread moves from turn to turn instead of cell by cell. It only corrects a run \
+            when its own obstruction is in the way.
+            • **Brent's cycle detection** finds a loop with no memory per thread: no visited set.
+            • **Head start:** each thread begins where the guard first reaches its candidate \
+            cell, because nothing before that point changes.
+
+            Cost: candidates × turns, all candidates in parallel.
+            """
+    }
     public static let exampleInput: String? = """
         ....#.....
         .........#

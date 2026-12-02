@@ -82,6 +82,14 @@ struct Day02Tests {
         #expect(route.robot(at: 99) == 16)
     }
 
+    @Test func chaptersCountFlags() {
+        let drive = Day02Drive(program: [1, 4, 4, 5, 4, 0, 3, 2, 1])  // stops 0 1 4 10 11 16 18 21 26 31
+        #expect(drive.chapters.map(\.start) == [0, 16, 21])  // after flag 5; on the way to flags 8, 9
+        let short = Day02Drive(program: [1, 4, 4])
+        #expect(short.chapters.map(\.name) == [.intro, .ending])
+        #expect(short.chapters.map(\.start) == [0, 10])
+    }
+
     @Test @MainActor func sceneRendersEveryPhase() throws {
         let renderer = try Renderer(gpu: .shared)
         for text in ["obbvb", "", "r", String(repeating: "roygbv", count: 300)] {

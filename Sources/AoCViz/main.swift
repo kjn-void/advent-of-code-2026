@@ -12,8 +12,10 @@ import UniformTypeIdentifiers
 ///     swift run aoc2026-viz [puzzle] [options]       open the window (optionally preselecting e.g. e1)
 ///         --example         start on the puzzle's worked example input
 ///         --part <1|2>      part to show first
-///         --speed <spec>    replace the scene's chapter speeds: "200" for all of them, or e.g.
-///                           "intro=30,main=200,ending=30" (chapters: intro, main, ending)
+///         --speed <spec>    chapter cues: switch speed as the scene enters its chapters (intro,
+///                           main, ending). "200" for all, "intro=30,main=200,ending=30", "scene"
+///                           for the scene's own speeds, or "scene,main=300". Without --speed the
+///                           speed set in the window holds for the whole scene.
 ///         --window <WxH>    window size in points, title bar included (e.g. 1280x720)
 ///         --hold <seconds>  show the first frame this long before playing (e.g. for recording)
 ///         --quit-at-end     quit once the scene has played to the end

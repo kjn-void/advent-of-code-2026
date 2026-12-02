@@ -20,6 +20,35 @@ public final class Example03: Solution, Sendable {
     public static let title = "Pyroclastic Flow"
     public static let exampleInput: String? = ">>><<><>><<<>><>>><<<>>><<<><<<>><>><<>>\n"
 
+    public static func algorithm(part: Int) -> String? {
+        let rocks = part == 1 ? "2,022" : "1,000,000,000,000"
+        return """
+            **Drop \(rocks) rocks, pushed sideways by the jets, and report the tower height.**
+
+            • **Bitboards:** a chamber row is 7 bits, and a rock's four rows pack into one \
+            `UInt32`. Checking the walls, pushing sideways and testing a collision with the \
+            tower are each a single shift or AND.
+            """
+                + (part == 1
+                    ? """
+
+                    Part 1 simply simulates every rock. It's a short, strictly sequential job, so \
+                    it runs on the CPU.
+                    """
+                    : """
+
+                    • **Cycle detection:** after each rock settles, record the state \
+                    (rock type, jet index, top of the tower). The top of the tower is the shape \
+                    down to where air poured in from above can no longer reach, which keeps the \
+                    state exact even when the tower never seals off.
+                    • When a state repeats, the stretch in between repeats forever: \
+                    height = height before the cycle + number of full cycles × height per cycle \
+                    + the height of the leftover rocks.
+
+                    Cost: a few thousand simulated rocks, then arithmetic.
+                    """)
+    }
+
     static let part1Rocks: UInt64 = 2022
     static let part2Rocks: UInt64 = 1_000_000_000_000
 

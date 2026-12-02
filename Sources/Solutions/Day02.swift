@@ -27,6 +27,45 @@ public final class Day02: Solution, Sendable {
     static let colors = Array("roygbv".utf8)
     static let colorNames = ["red", "orange", "yellow", "green", "blue", "violet"]
 
+    public static func algorithm(part: Int) -> String? {
+        part == 1
+            ? """
+            **Add up the length of every move.**
+
+            A move only depends on the colour it leaves from and the colour it goes to: \
+            `(to - from + 5) % 6 + 1`, which is 6 for the same colour. Where the robot stands \
+            is always the colour of the previous instruction (red at the start), so no move \
+            depends on the ones before it.
+
+            • **Parse** the colours into a shared GPU buffer of indices 0...5.
+            • **One GPU thread per instruction** (`day02_travel`) reads its own colour and its \
+            neighbour's, and works out its distance.
+            • **Reduce:** `simd_sum` adds up the distances in each SIMD-group, and one 64-bit \
+            atomic add per group gives the total.
+
+            Cost: O(n) work, all of it parallel. Nothing is simulated.
+            """
+            : """
+            **Rearrange greedily (always the longest move) and add up the distances, without \
+            simulating.**
+
+            Standing on colour c, the longest move is to c again (6). The next best is the \
+            colour just behind it in the cycle (5), then the one behind that, and so on. So \
+            the robot uses up every red first, then moves on to violet and uses those up, \
+            then blue, green, yellow and orange. It never comes back to a colour it has used \
+            up.
+
+            • **Count the colours on the GPU** (`day02_counts`): each thread adds its \
+            instruction to six SIMD-group sums, one per colour.
+            • **Closed form on the CPU:** for each colour present, in the order \
+            r, v, b, g, y, o, add the move onto it plus 6 for each further instruction of that \
+            colour.
+
+            Cost: O(n) to count, then O(1). Playing the greedy out move by move would be \
+            O(6n), one move after another.
+            """
+    }
+
     let gpu: GPU
     /// Colour index (0 = red ... 5 = violet) of each instruction.
     let program: GPUBuffer<UInt8>
@@ -162,9 +201,10 @@ struct Day02Route: Sendable {
     }
 }
 
-/// One part's drive: its route and how the timeline plays it. Intro: the first stops (about 3 s)
-/// at 4 waypoints/s. Main: the rest in about 20 s. Ending: the last stretch (about 10 waypoints)
-/// slowly again, then a 5 s finale.
+/// One part's drive: its route and how the timeline plays it, in chapters counted in flags (the
+/// stops the program sends the robot to). Intro: the first 5 flags. Main: the rest. Ending: the
+/// last 2 flags and the scoring finale. Suggested speeds (used with `--speed scene`): 4 waypoints/s
+/// for the intro and ending, the main stretch in about 20 s.
 struct Day02Drive: Sendable {
     let route: Day02Route
     /// Default speed of each chapter, in waypoints per second.
@@ -174,14 +214,18 @@ struct Day02Drive: Sendable {
     let endingStart: Int
     let finaleSteps: Int
     var stepCount: Int { route.total + finaleSteps }
+    /// Flags in the intro, and flags before the finale in the ending.
+    static let introFlags = 5
+    static let endingFlags = 2
 
     init(program: [Int]) {
         route = Day02Route(program: program)
         let stops = route.stops
         let total = route.total
         speeds = (4, max(4, Double(total) / 20), 4)
-        mainStart = stops.first { $0 >= min(12, total / 3) } ?? total
-        endingStart = max(stops.last { $0 <= total - 10 } ?? 0, mainStart)
+        let flags = program.count
+        mainStart = stops[min(Self.introFlags, flags)]
+        endingStart = max(stops[max(flags - Self.endingFlags, 0)], mainStart)
         finaleSteps = Int((speeds.ending * 5).rounded())
     }
 

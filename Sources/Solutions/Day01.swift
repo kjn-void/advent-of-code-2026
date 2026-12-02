@@ -37,6 +37,26 @@ public final class Day01: Solution, Sendable {
         76
         """
 
+    public static func algorithm(part: Int) -> String? {
+        let pick = part == 1 ? "most" : "least"
+        return """
+            **Find the three IDs drawn \(pick) often and multiply them.**
+
+            • **Parse** the IDs straight into a shared GPU buffer (no intermediate Swift array).
+            • **Histogram on the GPU:** `day01_histogram` runs one thread per ID, and each does a \
+            single `atomic_fetch_add` on `counts[id]`. The table is indexed by the ID itself, so \
+            there is no hashing and no sorting.
+            • **Scan the histogram on the CPU** once, keeping the best four (count, ID) pairs. The \
+            fourth one is there to spot a tie for third place, which would make the answer \
+            ambiguous, so that input is rejected.
+            • Multiply the three IDs.
+
+            Cost: O(lines) on the GPU plus O(largest ID) for the scan. The counting is done \
+            once in `init`; \(part == 1 ? "part 2 reuses the same histogram" : "part 1 used the same histogram"), \
+            scanning it for the \(part == 1 ? "lowest" : "highest") counts instead.
+            """
+    }
+
     /// Largest ID accepted: 2^21 keeps the histogram at 8 MiB and the product of three IDs
     /// below 2^63, so it fits in an Int. Anything above is rejected as malformed input.
     static let maxID = 1 << 21
