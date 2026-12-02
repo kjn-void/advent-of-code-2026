@@ -9,9 +9,9 @@ typedef struct Day02Params {
 } Day02Params;
 
 // Instance layout of day02_instances, in order. Swift doesn't import arithmetic macros, so the
-// totals are spelled out (Day02.metal static_asserts them against their parts).
+// totals are spelled out (Day02Viz.metal static_asserts them against their parts).
 #define DAY02_ROAD_SAMPLES   88   // road slabs: 11 waypoints x 8
-#define DAY02_ROAD_ELEMENTS  352  // per sample: slab, two edge lines, centre dash
+#define DAY02_ROAD_ELEMENTS  352  // per sample: slab, two edge lines, center dash
 #define DAY02_FLAG_SLOTS     11   // waypoints that can be in view at once
 #define DAY02_CLOTH_COLS     5
 #define DAY02_CLOTH_ROWS     3

@@ -1,4 +1,7 @@
-// Example 3 — AoC 2022 day 17 "Pyroclastic Flow"
+// Example 3 — AoC 2022 day 17 "Pyroclastic Flow" (visualization kernel)
+//
+// Both puzzle parts run on the CPU (`PyroclasticSim` bitboard simulation + exact contour cycle
+// detection); this file contains only the GPU-driven 3D visualization kernel.
 //
 // GPU-driven 3D visualization of falling rocks inside a 7-wide volcanic chamber with translucent
 // obsidian walls, pulsing gas-jet nozzles, wind streaks, impact embers, and a floating voxel
@@ -35,7 +38,7 @@ constant int2 kShapeCells[5][5] = {
     {int2(0, 0), int2(1, 0), int2(0, 1), int2(1, 1), int2(0, 0)},  // 4: o
 };
 
-// Volcanic mineral palette, one distinct colour per rock shape.
+// Volcanic mineral palette, one distinct color per rock shape.
 constant float3 kShapeColor[5] = {
     float3(0.98f, 0.68f, 0.18f),  // 0: -  amber gold
     float3(0.22f, 0.84f, 0.48f),  // 1: +  emerald jade

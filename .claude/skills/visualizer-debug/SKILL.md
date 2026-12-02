@@ -6,9 +6,10 @@ description: Build, launch and screenshot the aoc2026-viz Metal visualizer to de
 # Debugging the aoc2026-viz visualizer (Claude Code)
 
 The visualizer is the SwiftPM product `aoc2026-viz` (target `Sources/AoCViz`). Each puzzle's scene
-lives in `Sources/Solutions/DayNN.swift` (or `ExampleNN.swift`), with its kernels and animation
-in `Sources/Solutions/Shaders/DayNN.metal`. The animation timeline and its phases are documented in
-that `.metal` file's header comment (see `Example01.metal`).
+lives in `Sources/Solutions/DayNN.swift` (or `ExampleNN.swift`), with its rendering kernels and
+animation in `Sources/Solutions/Shaders/DayNNViz.metal` (compute kernels live separately in
+`DayNN.metal`). The animation timeline and its phases are documented in that `*Viz.metal` file's
+header comment (see `Example01Viz.metal`).
 
 All tooling is in `scripts/viz/`. Every script takes `--help`.
 
@@ -25,9 +26,9 @@ scripts/viz/frames.sh --part 2 e1 3.10 3.30 3.60 3.86 3.91 3.97
   step's animation. Pick positions on either side of the phase boundaries from the shader header.
 - It prints one `position  caption` line per frame. The caption is the scene's own text (values,
   totals), so check numbers there instead of reading them off pixels.
-- Frames go to `.build/viz-frames/<puzzle>-p<part>/frame-<pos>.png`, and a labelled contact sheet
+- Frames go to `.build/viz-frames/<puzzle>-p<part>/frame-<pos>.png`, and a labeled contact sheet
   to `sheet.png` in the same folder. **Look at the sheet with the Read tool.** Use the caption to
-  check values; use the image for layout, colour and timing.
+  check values; use the image for layout, color and timing.
 - Options: `--example`, `-c release`, `--size WxH` (default 800x450; use 1600x900 for detail), `--input <file>`
   (e.g. a saved puzzle example), `--out <dir>`, `--cols N`.
 - A single frame without the script:
@@ -38,7 +39,7 @@ The real input must be cached in `input/<year>/dayNN.txt`. Otherwise the app dow
 built into the solution) or `--input` with an example file.
 **Never write the AoC session cookie to disk.**
 
-## 2. The live window (only for interaction, UI chrome or real-time behaviour)
+## 2. The live window (only for interaction, UI chrome or real-time behavior)
 
 The app needs the WindowServer, so it must run **outside the sandbox**. Sandboxed runs fail with
 `!cgsConnection`, or run but open no window.

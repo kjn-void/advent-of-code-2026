@@ -123,7 +123,7 @@ timings, and a Metal viewport:
   stops that until you reset the view
 
 Each scene is GPU-driven: per frame, the scene encodes a compute kernel that writes `AoCInstance`
-boxes (position, scale, colour) straight from the solution's buffers, and the renderer draws them
+boxes (position, scale, color) straight from the solution's buffers, and the renderer draws them
 instanced with simple lighting, edge shading and fog. Nothing goes through the CPU.
 
 Example 1's animation: the next line, extruded 5×7 voxel text, eases up from the queue into
@@ -136,7 +136,7 @@ Example 2's animation is a little arcade game. Part 1: the guard patrols the map
 trail of horizontal and vertical bars, so corners and crossings show as "+" like in the puzzle's
 drawings. Fresh trail is hot yellow and cools to teal. The floating score counts distinct tiles.
 Stepping onto a tile already visited scores nothing: the tile flashes, a shockwave ring ripples
-out and the score shakes and greys out. Every 100 tiles the score pops. Part 2 goes through every
+out and the score shakes and grays out. Every 100 tiles the score pops. Part 2 goes through every
 candidate obstruction in the order the guard reaches it: a crate drops in front of her, and a cyan
 ghost guard runs the altered route. A route that loops turns magenta, the crate stays as a magenta
 marker and the score (loops found) pops; otherwise the ghost walks off the map and the crate sinks.
@@ -166,7 +166,7 @@ through the `visualizer-debug` skill: [`.claude/skills/`](.claude/skills/visuali
 for Claude Code, [`.agents/skills/`](.agents/skills/visualizer-debug/SKILL.md) for Codex.
 
 ```bash
-scripts/viz/frames.sh --part 2 e1 3.10 3.60 3.86 3.91   # offscreen frames + labelled contact sheet
+scripts/viz/frames.sh --part 2 e1 3.10 3.60 3.86 3.91   # offscreen frames + labeled contact sheet
 scripts/viz/launch.sh e1                                # live window, detached; log in .build/viz.log
 scripts/viz/tool.sh window capture "$(cat .build/viz.pid)" live.png   # this window only
 scripts/viz/launch.sh --stop
@@ -185,7 +185,7 @@ Plugins/MetalCompiler/        build-tool plugin: Shaders/*.metal → <Target>.me
 Sources/
   AoCShared/include/          C headers shared bit-for-bit by Swift and Metal
     AoCShared.h               AoCInstance, AoCFrameUniforms, AoCGridSize
-    AoCKernels.h              Metal-only helpers: grid indexing, 64-bit atomic add, SIMD reductions, colours
+    AoCKernels.h              Metal-only helpers: grid indexing, 64-bit atomic add, SIMD reductions, colors
     Example01Types.h          per-puzzle shared structs (DayNNTypes.h)
   AoCKit/                     core (no UI)
     Solution.swift            Solution protocol + PuzzleID
@@ -195,7 +195,8 @@ Sources/
     Runner.swift Benchmark.swift          solve with timings, benchmark runner + reports
   AoCRender/                  VisualizationScene protocol, Playback, orbit camera, instanced box renderer
   Solutions/                  ONE FILE PER PUZZLE: DayNN.swift = parse + solve + scene
-    Shaders/DayNN.metal       that puzzle's kernels
+    Shaders/DayNN.metal       that puzzle's compute kernels (solve)
+    Shaders/DayNNViz.metal    that puzzle's visualization kernels (rendering)
     Registry.swift            list of all puzzles
   aoc2026/                    CLI
   AoCViz/                     SwiftUI visualizer
@@ -210,8 +211,9 @@ scripts/                      new-day.sh, format.sh, lint.sh
 scripts/new-day.sh 3            # or: make new-day D=3; fetches the title from the puzzle page
 ```
 
-This creates `Sources/Solutions/Day03.swift`, `Shaders/Day03.metal`,
-`AoCShared/include/Day03Types.h` and `Tests/SolutionsTests/Day03Tests.swift` from `templates/`
+This creates `Sources/Solutions/Day03.swift`, `Shaders/Day03.metal` (compute),
+`Shaders/Day03Viz.metal` (visualization), `AoCShared/include/Day03Types.h` and
+`Tests/SolutionsTests/Day03Tests.swift` from `templates/`
 and registers `Day03` in `Registry.swift`. The skeleton builds and runs immediately: it sums all
 integers on the GPU and shows them as bars, so you replace working code instead of filling in
 blanks. Then:
@@ -303,7 +305,7 @@ the image.
 
 ## Benchmarks
 
-Modelled on the 2025 Go project's `benchmarkDay`: for each puzzle, on its real input, the runner
+Modeled on the 2025 Go project's `benchmarkDay`: for each puzzle, on its real input, the runner
 measures
 
 | Phase | Measures |

@@ -8,7 +8,7 @@ typedef struct Day01Params {
     uint32_t count;
 } Day01Params;
 
-// Visualisation: a leaderboard race. Each row is an ID, a bar as long as its count, and the count.
+// Visualization: a leaderboard race. Each row is an ID, a bar as long as its count, and the count.
 
 #define DAY01_ID_DIGITS    7   ///< Glyph slots for an ID (IDs are at most 2^21).
 #define DAY01_COUNT_DIGITS 5   ///< Glyph slots for a count.
@@ -16,7 +16,7 @@ typedef struct Day01Params {
 #define DAY01_GLYPH_PIXELS 35  ///< 5 x 7 font.
 /// Instances per row: ID glyphs, new count glyphs, old count glyphs (burst away), bar, sparks,
 /// place glyphs (part 2).
-/// A literal so Swift imports it; Day01.metal static_asserts the sum.
+/// A literal so Swift imports it; Day01Viz.metal static_asserts the sum.
 #define DAY01_ROW_ELEMENTS        853
 #define DAY01_MAX_ROWS            32   ///< Rows drawn at once (on the board plus those entering or leaving).
 #define DAY01_PLACE_DIGITS        7    ///< Glyph slots for a place number beside each board row.
@@ -68,7 +68,7 @@ typedef struct Day01MinimapParams {
 /// product.
 #define DAY01_PRODUCT_DIGITS 20  ///< Up to 2^64.
 #define DAY01_FINALE_SPARKS  40
-/// (3 IDs + 2 "x" + product) glyphs, a flash, sparks. A literal so Swift imports it; Day01.metal
+/// (3 IDs + 2 "x" + product) glyphs, a flash, sparks. A literal so Swift imports it; Day01Viz.metal
 /// static_asserts the sum.
 #define DAY01_FINALE_ELEMENTS 1546
 
@@ -76,11 +76,11 @@ typedef struct Day01FinaleParams {
     float progress;      ///< 0..1 through the finale.
     uint32_t ids[3];     ///< Answer IDs in board order, top to bottom.
     float rows[3];       ///< Their board rows (where they lift off from).
-    float medals[3];     ///< Their medal positions (0 = gold), for colour.
+    float medals[3];     ///< Their medal positions (0 = gold), for color.
     uint32_t idDigits;   ///< As on the board, to start from the exact glyph positions.
     uint32_t productHi;  ///< The answer, high and low 32 bits.
     uint32_t productLo;
-    float centerX;  ///< Where the equation is centred.
+    float centerX;  ///< Where the equation is centered.
     float topY;     ///< Baseline of the equation.
     float rowHeight;
     uint32_t part;

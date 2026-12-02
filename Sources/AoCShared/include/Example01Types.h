@@ -11,7 +11,7 @@ typedef struct Example01Params {
     uint32_t spelledDigits;  ///< 0 = part 1 (digits only), 1 = part 2 ("one"..."nine" too).
 } Example01Params;
 
-/// Constants for the visualisation kernel (one frame of the per-line animation).
+/// Constants for the visualization kernel (one frame of the per-line animation).
 typedef struct Example01VizParams {
     uint32_t byteCount;
     uint32_t lineCount;

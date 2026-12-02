@@ -74,7 +74,7 @@ typedef struct Example02VizParams {
     float time;  ///< Guard position on its original walk, in ticks (fraction = between ticks).
 
     simd_float3 guardPosition;  ///< World position of the guard (computed on the CPU).
-    simd_float3 scoreAnchor;    ///< World position the score is centred on.
+    simd_float3 scoreAnchor;    ///< World position the score is centered on.
 
     float scoreVoxel;  ///< Edge length of one score voxel.
     uint32_t guardDirection;

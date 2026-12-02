@@ -116,8 +116,8 @@ extension Example01: Visualizable {
     }
 }
 
-/// Voxel-text animation, one input line per timeline step (see the phase list at the bottom of
-/// Example01.metal): highlight digit tokens → explode everything outside first/last → explode
+/// Voxel-text animation, one input line per timeline step (see the phase list at the top of
+/// Example01Viz.metal): highlight digit tokens → explode everything outside first/last → explode
 /// the middle → convert spelled tokens to digits → slide them into the two-digit value → add it
 /// to the running total.
 @MainActor
