@@ -78,7 +78,7 @@ static float3 cubeCorner(uint vid, thread float3& normal) {
     const float middle = edge.x + edge.y + edge.z - sorted.x - sorted.z;
     color *= mix(1.0f, 0.72f, smoothstep(0.86f, 0.98f, middle));
 
-    // Exponential distance fog towards the background colour.
+    // Exponential distance fog toward the background color.
     const float dist = length(in.worldPosition - frame.cameraPosition);
     const float fog = 1.0f - exp(-dist * frame.fogDensity);
     color = mix(color, kBackground, saturate(fog));

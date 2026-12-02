@@ -16,7 +16,7 @@ struct Day02Tests {
         Example("part 2, three of each", part1: nil, part2: "103", "roygbvroygbvroygbv"),
         Example("one of each", part1: "11", part2: nil, "roygbv"),
         Example("one of each, backwards", part1: "30", part2: nil, "vbgyor"),
-        Example("same colour", part1: "35", part2: nil, "vvvvvv"),
+        Example("same color", part1: "35", part2: nil, "vvvvvv"),
     ]
 
     @Test(arguments: examples)

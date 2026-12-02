@@ -49,7 +49,7 @@ public struct Grid<Element> {
         Grid<T>(width: width, height: height, cells: try cells.map(transform))
     }
 
-    /// In-bounds neighbours of `p` using the given offsets (defaults to 4-neighbourhood).
+    /// In-bounds neighbors of `p` using the given offsets (defaults to 4-neighborhood).
     public func neighbors(of p: SIMD2<Int>, _ offsets: [SIMD2<Int>] = Direction.four) -> [SIMD2<Int>] {
         offsets.map { p &+ $0 }.filter(contains)
     }
@@ -90,7 +90,7 @@ public extension Grid where Element == UInt8 {
     }
 }
 
-/// Neighbourhood offsets matching `aoc::kDirs4` / `aoc::kDirs8` in AoCKernels.h.
+/// Neighborhood offsets matching `aoc::kDirs4` / `aoc::kDirs8` in AoCKernels.h.
 public enum Direction {
     public static let four: [SIMD2<Int>] = [SIMD2(1, 0), SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1)]
     public static let eight: [SIMD2<Int>] = [

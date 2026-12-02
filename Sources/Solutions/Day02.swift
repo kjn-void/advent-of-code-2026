@@ -7,23 +7,23 @@ import Metal
 /// Day 2 — Fulminating Farmland (https://adventofcode.com/2026/day/2)
 ///
 /// Waypoints repeat red, orange, yellow, green, blue, violet forever; each instruction sends the
-/// robot to the very next waypoint of a colour. A step's distance only depends on the colour it
+/// robot to the very next waypoint of a color. A step's distance only depends on the color it
 /// leaves from (the previous instruction's, red at the start) and the one it goes to:
 /// `(to - from + 5) % 6 + 1`, so every step is independent. The program is parsed straight into
-/// a shared GPU buffer of colour indices and one thread per instruction adds its distance to a
+/// a shared GPU buffer of color indices and one thread per instruction adds its distance to a
 /// SIMD-group sum.
 ///
-/// Part 2 rearranges the program greedily: always the colour that goes furthest. That is the
-/// colour the robot stands on (6) while any is left, otherwise the one just behind it in the
+/// Part 2 rearranges the program greedily: always the color that goes furthest. That is the
+/// color the robot stands on (6) while any is left, otherwise the one just behind it in the
 /// cycle. So it drains red, then violet, blue, green, yellow and orange, each once, and the total
-/// only depends on how many instructions there are of each colour: a GPU histogram of six counts.
+/// only depends on how many instructions there are of each color: a GPU histogram of six counts.
 public final class Day02: Solution {
     public static let id = PuzzleID.day(2)
     public static let title = "Fulminating Farmland"
     /// The part 2 worked example from the puzzle text (part 1: 16, part 2: 32).
     public static let exampleInput: String? = "rybryb"
 
-    /// Waypoint colour names in the order they repeat along the road (r, o, y, g, b, v).
+    /// Waypoint color names in the order they repeat along the road (r, o, y, g, b, v).
     static let colorNames = ["red", "orange", "yellow", "green", "blue", "violet"]
 
     public static func algorithm(part: Int) -> String? {
@@ -31,14 +31,14 @@ public final class Day02: Solution {
             ? """
             **Add up the length of every move.**
 
-            A move only depends on the colour it leaves from and the colour it goes to: \
-            `(to - from + 5) % 6 + 1`, which is 6 for the same colour. Where the robot stands \
-            is always the colour of the previous instruction (red at the start), so no move \
+            A move only depends on the color it leaves from and the color it goes to: \
+            `(to - from + 5) % 6 + 1`, which is 6 for the same color. Where the robot stands \
+            is always the color of the previous instruction (red at the start), so no move \
             depends on the ones before it.
 
-            • **Parse** the colours into a shared GPU buffer of indices 0...5.
-            • **One GPU thread per instruction** (`day02_travel`) reads its own colour and its \
-            neighbour's, and works out its distance.
+            • **Parse** the colors into a shared GPU buffer of indices 0...5.
+            • **One GPU thread per instruction** (`day02_travel`) reads its own color and its \
+            neighbor's, and works out its distance.
             • **Reduce:** `simd_sum` adds up the distances in each SIMD-group, and one 64-bit \
             atomic add per group gives the total.
 
@@ -48,17 +48,17 @@ public final class Day02: Solution {
             **Rearrange greedily (always the longest move) and add up the distances, without \
             simulating.**
 
-            Standing on colour c, the longest move is to c again (6). The next best is the \
-            colour just behind it in the cycle (5), then the one behind that, and so on. So \
+            Standing on color c, the longest move is to c again (6). The next best is the \
+            color just behind it in the cycle (5), then the one behind that, and so on. So \
             the robot uses up every red first, then moves on to violet and uses those up, \
-            then blue, green, yellow and orange. It never comes back to a colour it has used \
+            then blue, green, yellow and orange. It never comes back to a color it has used \
             up.
 
-            • **Count the colours on the GPU** (`day02_counts`): each thread adds its \
-            instruction to six SIMD-group sums, one per colour.
-            • **Closed form on the CPU:** for each colour present, in the order \
+            • **Count the colors on the GPU** (`day02_counts`): each thread adds its \
+            instruction to six SIMD-group sums, one per color.
+            • **Closed form on the CPU:** for each color present, in the order \
             r, v, b, g, y, o, add the move onto it plus 6 for each further instruction of that \
-            colour.
+            color.
 
             Cost: O(n) to count, then O(1). Playing the greedy out move by move would be \
             O(6n), one move after another.
@@ -66,11 +66,11 @@ public final class Day02: Solution {
     }
 
     let gpu: GPU
-    /// Colour index (0 = red ... 5 = violet) of each instruction.
+    /// Color index (0 = red ... 5 = violet) of each instruction.
     let program: GPUBuffer<UInt8>
     private let total: GPUBuffer<UInt32>
     private let travel: any MTLComputePipelineState
-    /// Instructions of each colour (part 2).
+    /// Instructions of each color (part 2).
     private let counts: GPUBuffer<UInt32>
     private let histogram: any MTLComputePipelineState
 
@@ -104,7 +104,7 @@ public final class Day02: Solution {
         histogram = try gpu.kernel("day02_counts")
     }
 
-    /// Distance from a waypoint of colour `from` to the next one of colour `to` (6 for the same colour).
+    /// Distance from a waypoint of color `from` to the next one of color `to` (6 for the same color).
     static func distance(from: Int, to: Int) -> Int {
         (to - from + 5) % 6 + 1
     }
@@ -123,8 +123,8 @@ public final class Day02: Solution {
         "\(Self.rearrangedDistance(try colorCounts()))"
     }
 
-    /// Distance the rearranged program travels: each colour present, in the order of `rearranged`,
-    /// costs the move onto it plus 6 for each further instruction of that colour.
+    /// Distance the rearranged program travels: each color present, in the order of `rearranged`,
+    /// costs the move onto it plus 6 for each further instruction of that color.
     static func rearrangedDistance(_ counts: [Int]) -> Int {
         var at = 0
         var total = 0
@@ -135,12 +135,12 @@ public final class Day02: Solution {
         return total
     }
 
-    /// Instructions of each colour, counted on the GPU.
+    /// Instructions of each color, counted on the GPU.
     func colorCounts() throws -> [Int] {
         counts.clear()
         if !program.isEmpty {
             let params = Day02Params(count: UInt32(program.count))
-            try gpu.run("Day02 colour counts") { encoder in
+            try gpu.run("Day02 color counts") { encoder in
                 encoder.dispatch(histogram, count: program.count, .buffer(program), .buffer(counts), .value(params))
             }
         }
@@ -148,7 +148,7 @@ public final class Day02: Solution {
     }
 
     /// The program rearranged so every move goes as far as possible: all reds (from the red
-    /// start), then the colours backwards round the cycle, violet, blue, green, yellow, orange.
+    /// start), then the colors backward around the cycle, violet, blue, green, yellow, orange.
     static func rearranged(_ counts: [Int]) -> [Int] {
         [0, 5, 4, 3, 2, 1].flatMap { Array(repeating: $0, count: counts[$0]) }
     }
@@ -236,17 +236,17 @@ struct Day02Drive: Sendable {
 }
 
 /// A winding farm road with a flag at every waypoint (white pole, cloth in the waypoint's
-/// colour), about seven ahead in view. The robot drives along it one instruction at a time: the
+/// color), about seven ahead in view. The robot drives along it one instruction at a time: the
 /// flag it is heading for is lit up and circled; the rest are muted. On arrival the flag bursts,
-/// a "+distance" rises from it and the distance counter above the road pops in the flag's colour
+/// a "+distance" rises from it and the distance counter above the road pops in the flag's color
 /// (bigger every 100). The road scrolls past a fixed camera (see Day 1: a following camera lags).
 /// Part 1 drives the program as written; part 2 the rearranged one (all reds, then violet, blue,
-/// green, yellow, orange), mostly 6-waypoint hops between flags of one colour.
+/// green, yellow, orange), mostly 6-waypoint hops between flags of one color.
 ///
 /// Everything is a function of the timeline position, so scrubbing works both ways.
 @MainActor
 final class Day02Scene: VisualizationScene {
-    /// Camera pitch; the counter is drawn facing it. Must match `kPitch` in Day02.metal.
+    /// Camera pitch; the counter is drawn facing it. Must match `kPitch` in Day02Viz.metal.
     nonisolated static let pitch: Float = 0.28
     /// Seconds an arrival pop takes at the playback speed; a milestone pop, a digit hop.
     nonisolated static let popSeconds: Float = 0.6
@@ -254,7 +254,7 @@ final class Day02Scene: VisualizationScene {
     nonisolated static let hopSeconds: Float = 0.3
 
     let instances: GPUBuffer<AoCInstance>
-    /// Frames a camera a little behind and above the robot, looking up the road: centre (0, 6, -20).
+    /// Frames a camera a little behind and above the robot, looking up the road: center (0, 6, -20).
     let bounds = SceneBounds(min: SIMD3(-16, -2, -50), max: SIMD3(16, 14, 10))
     var instanceCount: Int { instances.count }
     var stepCount: Int { drives[0].stepCount }

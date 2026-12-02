@@ -57,7 +57,7 @@ public protocol VisualizationScene: AnyObject, Sendable {
     /// (`Playback.speedOverrides`, `Playback.followsChapterSpeeds`); otherwise it keeps the speed
     /// that is set. Defaults to a single main chapter at `preferredStepsPerSecond(part:)`.
     func chapters(part: Int) -> [Chapter]
-    /// World point the camera should keep centred (e.g. a character walking around a big map), or
+    /// World point the camera should keep centered (e.g. a character walking around a big map), or
     /// nil for a fixed camera. The renderer glides towards it until the user pans by hand.
     func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>?
 

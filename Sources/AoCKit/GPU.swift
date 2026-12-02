@@ -66,7 +66,7 @@ public final class GPU: @unchecked Sendable {
 
     // MARK: Buffers
 
-    /// Shared buffer initialised with `values`.
+    /// Shared buffer initialized with `values`.
     public func buffer<T: BitwiseCopyable>(_ values: [T], label: String? = nil) -> GPUBuffer<T> {
         let length = max(values.count, 1) * MemoryLayout<T>.stride
         let raw = values.withUnsafeBytes { bytes -> (any MTLBuffer)? in

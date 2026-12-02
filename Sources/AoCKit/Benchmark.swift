@@ -1,6 +1,6 @@
 import Foundation
 
-/// Benchmarks for a solution on its real input, modelled on the 2025 Go project's
+/// Benchmarks for a solution on its real input, modeled on the 2025 Go project's
 /// `benchmarkDay`: Parse (`init`), Part 1, Part 2 and the full pipeline
 /// (parse + both parts on a fresh instance).
 ///

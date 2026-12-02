@@ -15,10 +15,10 @@ namespace aoc {
 // Grid helpers
 // ---------------------------------------------------------------------------------------------
 
-/// 4-neighbourhood offsets: right, down, left, up.
+/// 4-neighborhood offsets: right, down, left, up.
 constant int2 kDirs4[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
 
-/// 8-neighbourhood offsets, clockwise starting at right.
+/// 8-neighborhood offsets, clockwise starting at right.
 constant int2 kDirs8[8] = {int2(1, 0),  int2(1, 1),   int2(0, 1),  int2(-1, 1),
                            int2(-1, 0), int2(-1, -1), int2(0, -1), int2(1, -1)};
 
@@ -79,7 +79,7 @@ inline void markChanged(bool changed, device metal::atomic_uint* flag) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Visualisation helpers
+// Visualization helpers
 // ---------------------------------------------------------------------------------------------
 
 /// Cheap integer hash (lowbias32).
@@ -92,7 +92,7 @@ inline uint hash(uint x) {
     return x;
 }
 
-/// Stable, reasonably distinct colour for an id.
+/// Stable, reasonably distinct color for an id.
 inline float3 idColor(uint id) {
     const uint h = hash(id);
     const float hue = float(h & 0xffffu) / 65535.0f;

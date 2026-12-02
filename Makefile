@@ -8,7 +8,7 @@ P ?= all
 build:            ## Debug build of everything
 	swift build
 
-release:          ## Optimised build of everything
+release:          ## Optimized build of everything
 	swift build -c release
 
 run:              ## Solve puzzles:            make run P=e1

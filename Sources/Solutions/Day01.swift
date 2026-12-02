@@ -154,7 +154,7 @@ extension Day01: Visualizable {
 /// an ID, a bar as long as its count, and the count. When a count ticks, the old number bursts and
 /// the new one drops in; climbing rows swing towards the viewer and pass in front of the rows they
 /// overtake. Part 2 tours the final standings: it starts on the front of the field, then pans down
-/// to the end of the line, where the last three (dark grey) are the answer. (The standings scroll
+/// to the end of the line, where the last three (dark gray) are the answer. (The standings scroll
 /// past a fixed camera: a following camera lags behind at fast speeds and shows empty space.)
 ///
 /// Both parts end with a finale: the three answer IDs fly to the top as "a x b x c", smash together

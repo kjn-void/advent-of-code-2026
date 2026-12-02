@@ -1,8 +1,8 @@
-// Tiles PNG frames into one labelled contact sheet. Run via scripts/viz/tool.sh contact-sheet ...
+// Tiles PNG frames into one labeled contact sheet. Run via scripts/viz/tool.sh contact-sheet ...
 //
 //   contact-sheet <out.png> [--cols N] <frame.png>...
 //
-// Each tile is labelled with its file name (minus "frame-" and ".png"), so a sheet made by
+// Each tile is labeled with its file name (minus "frame-" and ".png"), so a sheet made by
 // scripts/viz/frames.sh shows the timeline position of every frame. Works without a WindowServer.
 import AppKit
 

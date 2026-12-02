@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders visualizer frames OFFSCREEN and tiles them into a labelled contact sheet.
+# Renders visualizer frames OFFSCREEN and tiles them into a labeled contact sheet.
 # No window and no WindowServer needed, so this works inside agent sandboxes and over SSH.
 #
 # Usage: scripts/viz/frames.sh [options] <puzzle> <position>...

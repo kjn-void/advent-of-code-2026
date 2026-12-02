@@ -109,7 +109,7 @@ public final class Example02: Solution, Sendable {
     public func part2() throws -> String { "\(try searchLoops(walk()).total)" }
 
     /// Where a straight run from every cell in every direction stops. Built in one sweep per
-    /// direction, visiting cells against that direction so each entry can copy its neighbour's.
+    /// direction, visiting cells against that direction so each entry can copy its neighbor's.
     static func jumpTable(blocked: [UInt8], width: Int, height: Int) -> [UInt32] {
         let cells = width * height
         var table = [UInt32](repeating: 0, count: 4 * cells)
@@ -222,19 +222,19 @@ extension Example02: Visualizable {
 /// Part 1, one timeline step per tick: she walks the map leaving a glowing trail (horizontal and
 /// vertical bars, so crossings and corners read as "+" like the puzzle's drawings). The score is
 /// the number of distinct tiles visited. Stepping onto an already visited tile scores nothing:
-/// the tile flashes, a shockwave ripples out and the score shakes and greys out.
+/// the tile flashes, a shockwave ripples out and the score shakes and grays out.
 ///
 /// Part 2, one step per candidate obstruction, in the order she reaches them: she walks up to the
 /// cell, a crate drops onto it, and a ghost guard runs the altered route. If the ghost gets stuck
 /// in a loop, the loop lights up magenta, the crate stays as a magenta marker and the score (loops
 /// found) pops; otherwise the ghost walks off the map and the crate sinks.
 ///
-/// Phases are listed in Example02.metal.
+/// Phases are listed in Example02Viz.metal.
 @MainActor
 final class Example02Scene: VisualizationScene {
-    /// Camera pitch; the score is drawn facing it. Must match `kPitch` in Example02.metal.
+    /// Camera pitch; the score is drawn facing it. Must match `kPitch` in Example02Viz.metal.
     nonisolated static let pitch: Float = 1.05
-    /// Ticks a ripple lives. Must match `kRippleLife` in Example02.metal.
+    /// Ticks a ripple lives. Must match `kRippleLife` in Example02Viz.metal.
     nonisolated static let rippleLife = 8.0
 
     let instances: GPUBuffer<AoCInstance>
@@ -470,7 +470,7 @@ final class Example02Scene: VisualizationScene {
         Self.world(cell, width: solution.width, height: solution.height)
     }
 
-    /// Centre of `cell` in world units: the map is centred on the origin, rows run towards +z.
+    /// Center of `cell` in world units: the map is centered on the origin, rows run toward +z.
     nonisolated static func world(_ cell: Int, width: Int, height: Int) -> SIMD3<Float> {
         SIMD3(
             Float(cell % width) - Float(width) / 2 + 0.5, 0,
