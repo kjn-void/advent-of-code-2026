@@ -1,0 +1,49 @@
+// Day 2 — structs shared between Day02.swift and Day02.metal.
+#ifndef DAY02_TYPES_H
+#define DAY02_TYPES_H
+
+#include <simd/simd.h>
+
+typedef struct Day02Params {
+    uint32_t count;
+} Day02Params;
+
+// Instance layout of day02_instances, in order. Swift doesn't import arithmetic macros, so the
+// totals are spelled out (Day02.metal static_asserts them against their parts).
+#define DAY02_ROAD_SAMPLES   88   // road slabs: 11 waypoints x 8
+#define DAY02_ROAD_ELEMENTS  352  // per sample: slab, two edge lines, centre dash
+#define DAY02_FLAG_SLOTS     11   // waypoints that can be in view at once
+#define DAY02_CLOTH_COLS     5
+#define DAY02_CLOTH_ROWS     3
+#define DAY02_FLAG_ELEMENTS  18  // marker, pole, finial, 15 cloth voxels
+#define DAY02_CROPS_PER_SLOT 24  // 4 along the road x 6 rows beside it
+#define DAY02_RING           16  // target highlight ring
+#define DAY02_ROBOT          13
+#define DAY02_SPARKS         28
+#define DAY02_GLYPH_PIXELS   35  // 5x7 font
+#define DAY02_SCORE_DIGITS   8
+#define DAY02_CONFETTI       96
+#define DAY02_INSTANCE_COUNT 1318  // ground + road + flags + crops + ring + robot + sparks + "+d" + score + confetti
+
+typedef struct Day02VizParams {
+    /// Robot position along the road, in waypoints from the start (eased between targets).
+    float robot;
+    /// Waypoint the robot is heading for (its next target); -1 once the program has ended.
+    int32_t target;
+    /// The last waypoint reached as a target, its distance and its age (pop durations).
+    int32_t arrived;
+    uint32_t arrivedDistance;
+    float arrivedAge;
+    /// Score: distance traveled so far, and the ages (in pop durations) of its last milestone
+    /// (every 100) and of its last increment.
+    uint32_t score;
+    float milestoneAge;
+    float incrementAge;
+    /// Finale progress in [0, 1] (0 until the program has ended).
+    float finale;
+    /// Seconds since the scene started, for the flags' flutter.
+    float time;
+    uint32_t part;
+} Day02VizParams;
+
+#endif  // DAY02_TYPES_H

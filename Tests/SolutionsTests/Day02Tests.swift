@@ -1,0 +1,104 @@
+import AoCKit
+import AoCRender
+import CoreGraphics
+import Testing
+
+@testable import Solutions
+
+@Suite("Day 2 — Fulminating Farmland", .requiresGPU)
+struct Day02Tests {
+    /// Every example from the puzzle text, with the answers it states.
+    static let examples = [
+        Example("worked example", part1: "16", part2: nil, "obbvb"),
+        Example("part 2 worked example", part1: nil, part2: "32", "rybryb"),
+        Example("part 2, vrvbvg", part1: nil, part2: "33", "vrvbvg"),
+        Example("part 2, groovyyoyo", part1: nil, part2: "55", "groovyyoyo"),
+        Example("part 2, three of each", part1: nil, part2: "103", "roygbvroygbvroygbv"),
+        Example("one of each", part1: "11", part2: nil, "roygbv"),
+        Example("one of each, backwards", part1: "30", part2: nil, "vbgyor"),
+        Example("same colour", part1: "35", part2: nil, "vvvvvv"),
+    ]
+
+    @Test(arguments: examples)
+    func example(_ example: Example) throws {
+        try check(Day02.self, example)
+    }
+
+    @Test func emptyProgramTravelsNowhere() throws {
+        let solution = try Day02(input: Input(""), gpu: .shared)
+        #expect(try solution.part1() == "0")
+        #expect(try solution.part2() == "0")
+    }
+
+    /// The closed form against the greedy rule played out move by move.
+    @Test func rearrangedDistanceMatchesGreedySimulation() {
+        var state: UInt64 = 42
+        for _ in 0..<200 {
+            var counts = [Int](repeating: 0, count: 6)
+            for color in 0..<6 {
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                counts[color] = Int(state >> 61)  // 0...7, often none
+            }
+            var left = counts
+            var at = 0
+            var total = 0
+            while let next = left.indices.filter({ left[$0] > 0 }).max(by: {
+                Day02.distance(from: at, to: $0) < Day02.distance(from: at, to: $1)
+            }) {
+                total += Day02.distance(from: at, to: next)
+                left[next] -= 1
+                at = next
+            }
+            #expect(Day02.rearrangedDistance(counts) == total)
+            #expect(Day02Route(program: Day02.rearranged(counts)).total == total)
+        }
+    }
+
+    @Test func strayCharactersAreRejected() {
+        #expect(throws: SolutionError.self) { try Day02(input: Input("roygbx"), gpu: .shared) }
+    }
+
+    /// A program long enough for many SIMD-groups and threadgroups, against a CPU reference.
+    @Test func matchesCPUReference() throws {
+        var state: UInt64 = 0x2545_f491_4f6c_dd1d
+        let colors = (0..<100_003).map { _ in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(state >> 33) % 6
+        }
+        let letters = Array("roygbv")
+        let text = String(colors.map { letters[$0] })
+        let reference = Day02Route(program: colors).total
+        let solution = try Day02(input: Input(text), gpu: .shared)
+        #expect(try solution.part1() == "\(reference)")
+        #expect(try solution.colorCounts() == (0..<6).map { color in colors.count { $0 == color } })
+    }
+
+    @Test func routeEasesBetweenStops() {
+        let route = Day02Route(program: [1, 4, 4, 5, 4])  // obbvb
+        #expect(route.stops == [0, 1, 4, 10, 11, 16])
+        #expect(route.robot(at: 4) == 4)
+        #expect(route.robot(at: 7) == 7)  // halfway along the 6-long step
+        #expect(abs(route.time(reaching: 5) - 4 - 6 * 0.2592) < 0.01)  // smoothstep⁻¹(1/6) ≈ 0.2592
+        #expect(route.robot(at: 99) == 16)
+    }
+
+    @Test @MainActor func sceneRendersEveryPhase() throws {
+        let renderer = try Renderer(gpu: .shared)
+        for text in ["obbvb", "", "r", String(repeating: "roygbv", count: 300)] {
+            let scene = try Day02.makeScene(input: Input(text), gpu: .shared)
+            renderer.scene = scene
+            renderer.playback.reset(for: scene)
+            // Start, under way, the last stops and the finale.
+            for part in [1, 2] {
+                renderer.playback.part = part
+                let steps = Double(scene.stepCount(part: part))
+                for position in [0, 0.1, 0.5, 0.9, 0.97, 0.999].map({ $0 * steps }) {
+                    renderer.playback.position = position
+                    _ = scene.caption(step: Int(position), part: part)
+                    let image = try renderer.snapshot(width: 64, height: 36)
+                    #expect(image.width == 64)
+                }
+            }
+        }
+    }
+}
