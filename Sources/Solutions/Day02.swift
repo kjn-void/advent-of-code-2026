@@ -17,14 +17,13 @@ import Metal
 /// colour the robot stands on (6) while any is left, otherwise the one just behind it in the
 /// cycle. So it drains red, then violet, blue, green, yellow and orange, each once, and the total
 /// only depends on how many instructions there are of each colour: a GPU histogram of six counts.
-public final class Day02: Solution, Sendable {
+public final class Day02: Solution {
     public static let id = PuzzleID.day(2)
     public static let title = "Fulminating Farmland"
-    /// The first example from the puzzle text (part 1: 16) and of part 2 (32).
+    /// The part 2 worked example from the puzzle text (part 1: 16, part 2: 32).
     public static let exampleInput: String? = "rybryb"
 
-    /// Waypoint colours in the order they repeat along the road.
-    static let colors = Array("roygbv".utf8)
+    /// Waypoint colour names in the order they repeat along the road (r, o, y, g, b, v).
     static let colorNames = ["red", "orange", "yellow", "green", "blue", "violet"]
 
     public static func algorithm(part: Int) -> String? {
@@ -81,14 +80,21 @@ public final class Day02: Solution, Sendable {
         program = try gpu.buffer(capacity: input.text.utf8.count, of: UInt8.self, label: "program") { dst in
             var count = 0
             for byte in input.text.utf8 {
-                if let color = Self.colors.firstIndex(of: byte) {
-                    dst[count] = UInt8(color)
-                    count += 1
-                } else if !(byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\t")
-                    || byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r"))
-                {
+                let color: UInt8
+                switch byte {
+                case UInt8(ascii: "r"): color = 0
+                case UInt8(ascii: "o"): color = 1
+                case UInt8(ascii: "y"): color = 2
+                case UInt8(ascii: "g"): color = 3
+                case UInt8(ascii: "b"): color = 4
+                case UInt8(ascii: "v"): color = 5
+                case UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: "\n"), UInt8(ascii: "\r"):
+                    continue
+                default:
                     throw SolutionError.malformedInput("unexpected '\(Character(Unicode.Scalar(byte)))' in program")
                 }
+                dst[count] = color
+                count += 1
             }
             return count
         }
@@ -254,6 +260,7 @@ final class Day02Scene: VisualizationScene {
     var stepCount: Int { drives[0].stepCount }
     func stepCount(part: Int) -> Int { drive(part).stepCount }
     var preferredStepsPerSecond: Double { drives[0].speeds.main }
+    func preferredStepsPerSecond(part: Int) -> Double { drive(part).speeds.main }
     func chapters(part: Int) -> [Chapter] { drive(part).chapters }
     var preferredView: CameraView { CameraView(yaw: 0, pitch: Self.pitch, distanceScale: 0.46) }
 

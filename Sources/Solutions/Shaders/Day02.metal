@@ -126,7 +126,7 @@ float3 flagColor(int k, constant Day02VizParams& p) {
 /// Target flags grow in as the robot sets off towards them.
 float flagScale(int k, constant Day02VizParams& p) {
     if (k == p.target) {
-        return 1.0f + 0.3f * aoc::easeOutBack(saturate((p.robot - float(p.arrived)) * 2.0f + 0.25f));
+        return 1.0f + 0.3f * aoc::easeOutBack(saturate((p.robot - float(max(p.arrived, 0))) * 2.0f + 0.25f));
     }
     if (k == p.arrived) {
         return 1.0f + 0.3f * (1.0f - saturate(p.arrivedAge));
@@ -280,7 +280,7 @@ Box robotPart(uint i, constant Day02VizParams& p) {
     const float3 stretch = float3(1.0f + 0.25f * popped, 1.0f + 0.45f * popped, 1.0f + 0.25f * popped);
     b.position = b.position * stretch + float3(0.0f, 0.14f * driving + hop + 0.6f * max(popped, 0.0f), 0.0f);
     b.scale *= stretch;
-    if (i == 0 || i == 2) {  // body and head flash in the flag's colour
+    if (p.arrived >= 0 && (i == 0 || i == 2)) {  // body and head flash in the flag's colour
         const float3 flash = mix(waypointColor(p.arrived), kWhite, 0.2f);
         b.color.rgb = mix(b.color.rgb, flash, 0.7f * saturate(popped));
     }

@@ -91,6 +91,23 @@ struct Day02Tests {
         #expect(short.chapters.map(\.start) == [0, 10])
     }
 
+    @Test(.enabled(if: hasRealInput(Day02.id), "input/2026/day02.txt not downloaded"))
+    func matchesCPUReferenceOnRealInput() throws {
+        let input = try #require(realInput(Day02.id))
+        let solution = try Day02(input: input, gpu: .shared)
+        let colors = solution.program.array.map(Int.init)
+        let counts = (0..<6).map { color in colors.count { $0 == color } }
+        #expect(try solution.part1() == "\(Day02Route(program: colors).total)")
+        #expect(try solution.part2() == "\(Day02.rearrangedDistance(counts))")
+    }
+
+    @Test @MainActor func scenePreferredSpeedMatchesEachPart() throws {
+        let input = Input(String(repeating: "roygbv", count: 100))
+        let scene = try Day02.makeScene(input: input, gpu: .shared)
+        // Part 1 travels 1100 waypoints (55/s); part 2 travels 3595 waypoints (179.75/s).
+        #expect(scene.preferredStepsPerSecond(part: 2) > scene.preferredStepsPerSecond(part: 1) * 3)
+    }
+
     @Test @MainActor func sceneRendersEveryPhase() throws {
         let renderer = try Renderer(gpu: .shared)
         for text in ["obbvb", "", "r", String(repeating: "roygbv", count: 300)] {
