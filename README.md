@@ -388,24 +388,24 @@ to their creator and are not covered: `input/` is gitignored and must not be com
 Release builds (`swift run -c release aoc2026 --bench all`), median wall-clock time per phase and
 mean GPU execution time on personal inputs.
 
-### Apple M3 Max (macOS 27.2)
+### Apple M3 Max (macOS 27.2.1)
 
 | Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
 |--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
-| Example 1 | 520.1 µs | - | 212.7 µs | 10.1 µs | 234.8 µs | 19.2 µs | 1.00 ms | 477 |
-| Example 2 | 529.4 µs | - | 35.0 µs | - | 553.4 µs | 267.3 µs | 1.11 ms | 445 |
-| Example 3 | 26.9 µs | - | 796.0 µs | - | 891.1 µs | - | 1.72 ms | 305 |
-| Day 01 | 223.4 µs | 6.7 µs | 1.4 µs | - | 1.4 µs | - | 229.3 µs | 2087 |
-| Day 02 | 20.8 µs | - | 158.0 µs | 5.1 µs | 164.0 µs | 7.1 µs | 357.4 µs | 1328 |
-| Day 03 | 291.4 µs | - | 264.6 µs | 69.2 µs | 264.7 µs | 66.7 µs | 811.6 µs | 569 |
+| Example 1 | 569.1 µs | - | 290.4 µs | 13.1 µs | 304.7 µs | 19.9 µs | 1.73 ms | 259 |
+| Example 2 | 391.7 µs | - | 2.22 ms | 1.70 ms | 2.45 ms | 1.91 ms | 5.50 ms | 90 |
+| Example 3 | 33.7 µs | - | 10.21 ms | 9.63 ms | 13.87 ms | 11.78 ms | 24.37 ms | 21 |
+| Day 01 | 241.9 µs | 4.5 µs | 154.6 µs | 9.2 µs | 153.8 µs | 10.7 µs | 503.6 µs | 862 |
+| Day 02 | 15.2 µs | - | 135.8 µs | 4.4 µs | 142.7 µs | 7.1 µs | 315.6 µs | 1406 |
+| Day 03 | 329.6 µs | - | 296.0 µs | 71.9 µs | 295.9 µs | 71.3 µs | 1.43 ms | 356 |
 
-### Apple M6 (macOS 27.2)
+### Apple M6 (macOS 27.2.1)
 
 | Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
 |--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
-| Example 1 | 364.9 µs | - | 139.0 µs | 6.8 µs | 125.3 µs | 10.1 µs | 622.8 µs | 802 |
-| Example 2 | 329.0 µs | - | 26.3 µs | - | 357.2 µs | 156.6 µs | 701.5 µs | 713 |
-| Example 3 | 21.8 µs | - | 398.1 µs | - | 454.3 µs | - | 875.0 µs | 557 |
-| Day 01 | 136.1 µs | 2.3 µs | 958 ns | - | 958 ns | - | 126.5 µs | 3976 |
-| Day 02 | 13.0 µs | - | 106.2 µs | 2.6 µs | 102.2 µs | 3.1 µs | 230.9 µs | 2119 |
-| Day 03 | 205.1 µs | - | 153.2 µs | 48.5 µs | 177.9 µs | 55.7 µs | 535.4 µs | 925 |
+| Example 1 | 357.7 µs | - | 134.9 µs | 6.9 µs | 124.2 µs | 10.3 µs | 615.1 µs | 810 |
+| Example 2 | 227.0 µs | - | 1.24 ms | 1.02 ms | 1.38 ms | 1.15 ms | 2.86 ms | 176 |
+| Example 3 | 19.6 µs | - | 6.22 ms | 6.03 ms | 8.15 ms | 7.34 ms | 14.39 ms | 35 |
+| Day 01 | 126.8 µs | 1.9 µs | 113.8 µs | 4.6 µs | 114.2 µs | 5.0 µs | 373.4 µs | 1055 |
+| Day 02 | 16.2 µs | - | 93.3 µs | 2.0 µs | 101.2 µs | 3.2 µs | 254.7 µs | 1971 |
+| Day 03 | 199.2 µs | - | 158.9 µs | 49.8 µs | 182.1 µs | 55.8 µs | 539.2 µs | 920 |
