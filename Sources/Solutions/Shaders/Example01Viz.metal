@@ -227,7 +227,7 @@ float glyphX(float c, float length) {
         const float slide = aoc::phase(t, 0.66f, 0.76f);
         const float fly = aoc::phase(t, 0.76f, kArrive);
         pos = mix(mix(start, paired, slide), total, fly) + pixelOffset * (1.0f - 0.6f * fly);
-        pos.z += 3.0f * sin(slide * M_PI_F);  // arc towards the viewer while sliding
+        pos.z += 3.0f * sin(slide * M_PI_F);  // arc toward the viewer while sliding
         size = aoc::phase(t, 0.56f, 0.64f) * (1.0f - fly * 0.6f) * (t < kArrive ? 1.0f : 0.0f);
         color = mix(tens ? kGreen : kOrange, kGold, fly);
     } else {
@@ -267,7 +267,7 @@ float glyphX(float c, float length) {
         pos = float3(glyphX(float(d), float(digits)), kTotalY, 0.0f) + pixelOffset;
         pos = center + (pos - center) * scale;
         pos.y += 2.5f * hop * scale;
-        pos.z += 6.0f * saturate(pop);  // towards the viewer while popped
+        pos.z += 6.0f * saturate(pop);  // toward the viewer while popped
         size = scale;
 
         const float ticking = t >= kArrive && t < kCounted ? 1.0f : 0.0f;

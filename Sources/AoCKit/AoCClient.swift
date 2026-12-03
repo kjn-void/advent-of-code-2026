@@ -9,7 +9,7 @@ import Foundation
 /// `InputStore` and only fetched when missing (or with `--refresh`).
 public struct AoCClient: Sendable {
     public static let year = 2026
-    /// AoC 2025 onwards has 12 puzzles.
+    /// AoC 2025 onward has 12 puzzles.
     public static let days = 1...12
 
     public let session: String

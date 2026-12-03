@@ -58,12 +58,12 @@ public protocol VisualizationScene: AnyObject, Sendable {
     /// that is set. Defaults to a single main chapter at `preferredStepsPerSecond(part:)`.
     func chapters(part: Int) -> [Chapter]
     /// World point the camera should keep centered (e.g. a character walking around a big map), or
-    /// nil for a fixed camera. The renderer glides towards it until the user pans by hand.
+    /// nil for a fixed camera. The renderer glides toward it until the user pans by hand.
     func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>?
     /// How far around `cameraFocus` the camera should keep in view, or nil to keep the distance it
     /// has. While following, scrolling scales this distance instead of replacing it.
     func cameraRadius(step: Int, progress: Float, part: Int) -> Float?
-    /// Time constant (seconds) of the camera's glide towards `cameraFocus` and `cameraRadius`.
+    /// Time constant (seconds) of the camera's glide toward `cameraFocus` and `cameraRadius`.
     /// Shorter keeps up with fast moves; scenes whose focus already moves smoothly can go low.
     var cameraGlideSeconds: Double { get }
     /// Part of the frame the main (interactive) view draws into. Defaults to all of it.

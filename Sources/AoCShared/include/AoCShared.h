@@ -21,7 +21,7 @@ typedef struct AoCInstance {
 typedef struct AoCFrameUniforms {
     simd_float4x4 viewProjection;
     simd_float3 cameraPosition;
-    simd_float3 lightDirection;  ///< Normalized, pointing *towards* the light.
+    simd_float3 lightDirection;  ///< Normalized, pointing *toward* the light.
     float time;
     float fogDensity;
 } AoCFrameUniforms;

@@ -89,8 +89,8 @@ func snapshot(_ arguments: [String]) async throws {
     while let argument = iterator.next() {
         switch argument {
         case "--at":
-            guard let raw = iterator.next(), let parsed = Double(raw) else {
-                throw VizError.usage("--at requires a number")
+            guard let raw = iterator.next(), let parsed = Double(raw), parsed.isFinite, parsed >= 0 else {
+                throw VizError.usage("--at requires a non-negative number")
             }
             position = parsed
         case "--part":
@@ -107,12 +107,16 @@ func snapshot(_ arguments: [String]) async throws {
         case "--example": example = true
         case "--size":
             let raw = iterator.next() ?? ""
-            let parts = raw.split(separator: "x").compactMap { Int($0) }
-            guard parts.count == 2, parts[0] > 0, parts[1] > 0 else {
+            let rawParts = raw.split(separator: "x", omittingEmptySubsequences: false)
+            guard rawParts.count == 2, let w = Int(rawParts[0]), w > 0, let h = Int(rawParts[1]), h > 0 else {
                 throw VizError.usage("--size must be WxH with positive integers")
             }
-            size = (parts[0], parts[1])
-        default: puzzle = argument
+            size = (w, h)
+        case let option where option.hasPrefix("-"):
+            throw VizError.usage("unknown option \(option)")
+        default:
+            guard puzzle == nil else { throw VizError.usage("more than one puzzle given (\(argument))") }
+            puzzle = argument
         }
     }
     guard let name = puzzle, let type = Registry.solution(named: name) else {
@@ -175,22 +179,27 @@ func writePNG(_ cgImage: CGImage, to path: String) throws {
 
 @MainActor
 func exportIcon(_ arguments: [String]) throws {
-    var out = "icon.png"
+    var out: String?
     var size = AppIcon.canvas
     var iterator = arguments.makeIterator()
     while let argument = iterator.next() {
         switch argument {
         case "--size":
-            guard let raw = iterator.next(), let parsed = Double(raw), parsed > 0 else {
+            guard let raw = iterator.next(), let parsed = Double(raw), parsed.isFinite, parsed > 0 else {
                 throw VizError.usage("--size must be a positive number of pixels")
             }
             size = CGFloat(parsed)
-        default: out = argument
+        case let option where option.hasPrefix("-"):
+            throw VizError.usage("unknown option \(option)")
+        default:
+            guard out == nil else { throw VizError.usage("more than one output path given (\(argument))") }
+            out = argument
         }
     }
+    let path = out ?? "icon.png"
     guard let image = AppIcon.render(size: size) else { throw VizError.iconRendering }
-    try writePNG(image, to: out)
-    print("\(out): \(image.width)x\(image.height)")
+    try writePNG(image, to: path)
+    print("\(path): \(image.width)x\(image.height)")
 }
 
 // Keep this top-level code synchronous: a top-level `await` turns it into an async main, and

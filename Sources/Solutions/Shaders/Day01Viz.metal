@@ -87,7 +87,7 @@ float bounceOut(float x) {
     return n * x * x + 0.984375f;
 }
 
-/// Pseudo-random unit-ish direction for burst particles, biased upwards.
+/// Pseudo-random unit-ish direction for burst particles, biased upward.
 float3 burstDirection(uint seed) {
     const uint h = aoc::hash(seed);
     const float angle = float(h & 0xffffu) / 65535.0f * 2.0f * M_PI_F;
@@ -161,7 +161,7 @@ bool placePixel(uint place, uint d, uint pixel, thread float3& offset) {
     float alpha = saturate(1.0f + 2.0f * rel) * saturate(2.0f * (float(p.boardSize) - 0.5f - rel));
     alpha *= winner ? 1.0f : mix(1.0f, 0.22f, h);
 
-    // Climbing rows swing towards the viewer (and pass in front), sinking rows step back.
+    // Climbing rows swing toward the viewer (and pass in front), sinking rows step back.
     const float z = clamp(-row.velocity * 3.0f, -4.0f, 9.0f);
     const float3 base = float3(0.0f, -rel * kRowHeight, z);  // part 2 scrolls the standings past the view
     const float grow = 1.0f + 0.03f * max(z, 0.0f);
@@ -507,7 +507,7 @@ uint digitAt64(ulong value, uint index, uint digits) {
         to.x = p.centerX + (center - p.centerX) * squeeze + (to.x - center) * squashX;
         to.y = p.topY + (to.y - p.topY) * stretch;
         if (isToken) {
-            // Staggered flight with an arc towards the viewer.
+            // Staggered flight with an arc toward the viewer.
             const float lift = kLiftOff + 0.05f * float(k);
             const float fly = aoc::phase(f, lift, kArrived - 0.1f + 0.05f * float(k));
             pos = mix(from, to, fly);

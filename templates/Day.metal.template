@@ -1,4 +1,9 @@
-// Day __N__ — __TITLE__ (compute kernel)
+// Day __N__ — __TITLE__ (compute kernels)
+//
+// The kernels solve the WHOLE puzzle: Swift only parses the input into buffers, dispatches these
+// kernels in one `gpu.run`, and reads the final answer back (scripts/gpu-lint.py checks this).
+// Sequential steps run in a single-thread kernel; follow-up stages are further dispatches in the
+// same encoder, never CPU code between them.
 #include "AoCKernels.h"
 #include "Day__NN__Types.h"
 

@@ -1,7 +1,11 @@
-// Day 1 — Dusty Shed (compute kernel)
+// Day 1 — Dusty Shed (compute kernels)
 //
-// Builds a frequency histogram of all input IDs on the GPU once during `Day01.init`, which both
-// Part 1 and Part 2 then scan on the CPU.
+// The whole puzzle runs on the GPU:
+//   * `day01_histogram` (once, in `Day01.init`) counts every ID into a table indexed by ID
+//   * `day01_rank`      (per part, repeated) keeps the best 4 (count, ID) pairs of every 32
+//                       entries, shrinking the table eightfold per pass until 4 are left
+//   * `day01_answer`    (per part) checks those 4 for a tie for third place and multiplies the
+//                       top three IDs
 #include "AoCKernels.h"
 #include "Day01Types.h"
 
@@ -18,15 +22,93 @@ using namespace metal;
 /// GPU computation:
 ///   One thread per input ID atomically increments `counts[ids[i]]` by 1.
 ///
-/// Output -> Final answer (`Day01.ranked` / `part1` / `part2`):
-///   `counts[id]` holds the exact occurrence count of `id`. On the CPU, `Day01.ranked(3, ...)`
-///   scans non-zero entries of `counts` (checking for cutoff ties) and multiplies:
-///     * Part 1: the 3 IDs with the largest counts.
-///     * Part 2: the 3 IDs with the smallest non-zero counts.
+/// Output -> `day01_rank` (both parts): `counts[id]` holds the exact occurrence count of `id`.
 [[kernel]] void day01_histogram(const device uint* ids [[buffer(0)]], device atomic_uint* counts [[buffer(1)]],
                                 constant Day01Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     if (i >= params.count) {
         return;
     }
     atomic_fetch_add_explicit(&counts[ids[i]], 1u, memory_order_relaxed);
+}
+
+/// One pass of a top-4 reduction over the histogram.
+///
+/// Inputs (from `Day01.topThree`, one dispatch per pass in a single serial encoder):
+///   counts [buffer(0)]  The histogram (`counts[id]`), read on the first pass only.
+///   keys   [buffer(1)]  The keys the previous pass kept (`params.count` of them), later passes.
+///   out    [buffer(2)]  4 keys per SIMD-group of this pass, best first.
+///   params [buffer(3)]  `Day01RankParams { count, mostOften, fromCounts }`.
+///
+/// GPU computation:
+///   A key is a `uint2 (rank, tiebreak)` compared as a 64-bit number, so that the best ID has the
+///   largest key and 0 means "nothing":
+///     rank     = count (most often) or 0xFFFFFFFF - count (fewest; IDs with count 0 get key 0)
+///     tiebreak = 0xFFFFFFFF - id, so equal counts rank the smaller ID first
+///   Each SIMD-group picks its 4 largest keys with four rounds of `simd_max` (on the rank, then on
+///   the tiebreak among lanes with that rank; keys are unique, so exactly one lane holds it and
+///   drops out). Every lane takes part in every round (out-of-range lanes hold key 0), so the SIMD
+///   operations run in uniform control flow.
+///
+/// Output -> the next pass, or `day01_answer` once a pass had a single SIMD-group (4 keys left).
+[[kernel]] void day01_rank(const device uint* counts [[buffer(0)]], const device uint2* keys [[buffer(1)]],
+                           device uint2* out [[buffer(2)]], constant Day01RankParams& params [[buffer(3)]],
+                           uint i [[thread_position_in_grid]], uint lane [[thread_index_in_simdgroup]],
+                           uint width [[threads_per_simdgroup]]) {
+    uint2 key = uint2(0u);
+    if (i < params.count) {
+        if (params.fromCounts != 0) {
+            const uint count = counts[i];
+            if (count > 0) {
+                key = uint2(params.mostOften != 0 ? count : 0xFFFFFFFFu - count, 0xFFFFFFFFu - i);
+            }
+        } else {
+            key = keys[i];
+        }
+    }
+    const uint group = i / width;
+    for (uint round = 0; round < 4; ++round) {
+        const uint rank = simd_max(key.x);
+        const uint tiebreak = simd_max(key.x == rank ? key.y : 0u);
+        if (lane == 0) {
+            out[group * 4 + round] = uint2(rank, tiebreak);
+        }
+        if (key.x == rank && key.y == tiebreak) {
+            key = uint2(0u);
+        }
+    }
+}
+
+/// The answer from the 4 best keys: the product of the top three IDs.
+///
+/// Inputs (from `Day01.topThree`, after the last `day01_rank` pass in the same encoder):
+///   keys   [buffer(0)]  The 4 best keys, best first (key 0 = fewer IDs than that).
+///   answer [buffer(1)]  `Day01Answer`.
+///
+/// GPU computation:
+///   One thread. Fewer than three keys means fewer than three distinct IDs (status 1). A fourth key
+///   with the same count as the third is a tie for third place, which makes the answer ambiguous
+///   (status 2). Otherwise multiply the three IDs (each <= 2^21, so the product fits 64 bits).
+///
+/// Output -> Final answer (`Day01.part1` / `part2`): the CPU reads `Day01Answer` and returns the
+/// product or throws for statuses 1 and 2.
+[[kernel]] void day01_answer(const device uint2* keys [[buffer(0)]], device Day01Answer* answer [[buffer(1)]],
+                             uint i [[thread_position_in_grid]]) {
+    if (i != 0) {
+        return;
+    }
+    Day01Answer result = {};
+    if (keys[2].x == 0u) {
+        result.status = 1u;
+    } else if (keys[3].x != 0u && keys[3].x == keys[2].x) {
+        result.status = 2u;
+    }
+    ulong product = 1;
+    for (uint k = 0; k < 3; ++k) {
+        result.ids[k] = 0xFFFFFFFFu - keys[k].y;
+        product *= ulong(result.ids[k]);
+    }
+    result.tied = 0xFFFFFFFFu - keys[3].y;
+    result.productLo = uint(product);
+    result.productHi = uint(product >> 32);
+    *answer = result;
 }

@@ -19,6 +19,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
         didSet {
             if let scene { camera.frame(scene.bounds, view: scene.preferredView) }
             snapCamera = true
+            needsFrame = true
             startTime = CACurrentMediaTime()
             lastFrame = startTime
         }
@@ -32,6 +33,8 @@ public final class Renderer: NSObject, MTKViewDelegate {
     private var lastFrame = CACurrentMediaTime()
     /// Jump straight to the scene's camera focus on the next frame instead of gliding.
     private var snapCamera = true
+    /// Reframe the camera with the true viewport aspect ratio on the next valid-sized frame.
+    private var needsFrame = false
     private static let sampleCount = 4
 
     public init(gpu: GPU) throws {
@@ -87,6 +90,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
     public func resetCamera() {
         if let scene { camera.frame(scene.bounds, view: scene.preferredView) }
         snapCamera = true
+        needsFrame = true
     }
 
     public func mtkView(_: MTKView, drawableSizeWillChange _: CGSize) {}
@@ -104,8 +108,13 @@ public final class Renderer: NSObject, MTKViewDelegate {
             commandBuffer.commit()
             return
         }
-        // Glide towards the scene's focus (time constant `cameraGlideSeconds`); jump there right
+        // Glide toward the scene's focus (time constant `cameraGlideSeconds`); jump there right
         // after a scene change or camera reset.
+        guard view.drawableSize.width >= 1, view.drawableSize.height >= 1 else {
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
+            return
+        }
         let glide = max(scene?.cameraGlideSeconds ?? 0.2, 0.001)
         let follow: Float = snapCamera ? 1 : 1 - exp(-Float(elapsed / glide))
         snapCamera = false
@@ -178,6 +187,10 @@ public final class Renderer: NSObject, MTKViewDelegate {
         let mainRect = scene?.mainRect ?? .full
         let mainAspect = Self.aspect(of: mainRect, in: size)
         if let scene {
+            if needsFrame {
+                camera.frame(scene.bounds, view: scene.preferredView, aspect: mainAspect)
+                needsFrame = false
+            }
             let (step, progress, part) = (playback.step, playback.progress, playback.part)
             if let focus = scene.cameraFocus(step: step, progress: progress, part: part) {
                 let radius = scene.cameraRadius(step: step, progress: progress, part: part)
@@ -191,7 +204,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
 
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         defer { encoder.endEncoding() }
-        guard let scene, scene.instanceCount > 0 else { return }
+        guard let scene, scene.instanceCount > 0 || !scene.sideViews.isEmpty else { return }
         encoder.label = "Boxes"
         encoder.setCullMode(.back)
         encoder.setFrontFacing(.counterClockwise)
@@ -222,7 +235,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
 
     /// Width / height of `rect` in a frame of `size` pixels.
     private static func aspect(of rect: ViewRect, in size: CGSize) -> Float {
-        Float(size.width) * rect.width / max(Float(size.height) * rect.height, 1)
+        max(Float(size.width) * rect.width, 1) / max(Float(size.height) * rect.height, 1)
     }
 
     /// Draws the boxes `instances[range]` through `view`'s camera into its viewport.

@@ -7,6 +7,11 @@ import Metal
 ///
 /// Template skeleton: parses every integer of the input into a flat GPU buffer and sums them on
 /// the GPU. Replace parsing, kernels and visualization with the real thing.
+///
+/// The rule (checked by scripts/gpu-lint.py in `scripts/lint.sh`): `init` parses the input into
+/// GPU-friendly buffers; `part1()` / `part2()` dispatch kernels that compute the whole answer and
+/// only read the final value back. No CPU loops or collection algorithms on the solve path, before
+/// or after `gpu.run`. The visualization may prepare its drawing data on the CPU.
 public final class Day__NN__: Solution, Sendable {
     public static let id = PuzzleID.day(__N__)
     public static let title = "__TITLE__"

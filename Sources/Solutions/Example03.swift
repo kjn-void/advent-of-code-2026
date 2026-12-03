@@ -12,9 +12,11 @@ import simd
 ///
 /// Each chamber row fits in 7 bits (`UInt8`) and all four rows of a rock pack into one `UInt32`, so
 /// wall checks, horizontal pushes, and rock-vs-tower collision tests are single bitwise operations.
-/// Part 2 detects an exact cycle using `(rockType, jetIndex, reachableContour)` where the contour
-/// is the top of the tower down to where open air flood-filled from above is sealed off (see
-/// `PyroclasticSim.CycleDetector` for why that stays exact when the tower never seals).
+/// Both parts run in one GPU kernel, `example03_height`: one thread simulates the rocks and detects
+/// an exact cycle using `(rockType, jetIndex, contour)`, where the contour is the top of the tower
+/// down to where open air flood-filled from above is sealed off (see
+/// `PyroclasticSim.CycleDetector`, the visualization's CPU twin, for why that stays exact when the
+/// tower never seals).
 public final class Example03: Solution, Sendable {
     public static let id = PuzzleID.example(3, year: 2022, day: 17)
     public static let title = "Pyroclastic Flow"
@@ -28,17 +30,22 @@ public final class Example03: Solution, Sendable {
             • **Bitboards:** a chamber row is 7 bits, and a rock's four rows pack into one \
             `UInt32`. Checking the walls, pushing sideways and testing a collision with the \
             tower are each a single shift or AND.
+            • **One GPU thread:** every rock lands on the tower the one before it left, so the \
+            simulation is strictly sequential. A single GPU thread runs it, cycle detection \
+            included, and writes the final height.
             """
                 + (part == 1
                     ? """
 
-                    Part 1 simply simulates every rock. It's a short, strictly sequential job, so \
-                    it runs on the CPU.
+                    Part 1 runs the same kernel with a target of 2,022 rocks; it may still stop \
+                    early on a cycle and extrapolate.
                     """
                     : """
 
                     • **Cycle detection:** after each rock settles, record the state \
-                    (rock type, jet index, top of the tower). The top of the tower is the shape \
+                    (rock type, jet index, top of the tower) in a hash table in GPU memory, \
+                    with the contour stored beside it so a match is exact, not just a hash \
+                    collision. The top of the tower is the shape \
                     down to where air poured in from above can no longer reach, which keeps the \
                     state exact even when the tower never seals off.
                     • When a state repeats, the stretch in between repeats forever: \
@@ -55,6 +62,8 @@ public final class Example03: Solution, Sendable {
     let gpu: GPU
     /// Gas jet directions: `-1` for `<`, `+1` for `>`.
     let jets: [Int8]
+    private let jetBuffer: GPUBuffer<Int8>
+    private let simulate: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
@@ -72,18 +81,48 @@ public final class Example03: Solution, Sendable {
         }
         guard !jets.isEmpty else { throw SolutionError.malformedInput("empty jet pattern") }
         self.jets = jets
+        jetBuffer = gpu.buffer(jets, label: "jets")
+        simulate = try gpu.kernel("example03_height")
     }
 
-    public func part1() throws -> String {
-        "\(try PyroclasticSim.height(after: Self.part1Rocks, jets: jets))"
-    }
+    public func part1() throws -> String { "\(try height(after: Self.part1Rocks))" }
 
-    public func part2() throws -> String {
-        "\(try PyroclasticSim.height(after: Self.part2Rocks, jets: jets))"
+    public func part2() throws -> String { "\(try height(after: Self.part2Rocks))" }
+
+    /// Exact tower height after `target` rocks, computed entirely by `example03_height`.
+    func height(after target: UInt64) throws -> UInt64 {
+        let limit = PyroclasticSim.maxRocksWithoutCycle
+        // The kernel stops at `target` or `limit` rocks, whichever comes first.
+        let capacity = Int(min(target, UInt64(limit)))
+        let slots = max(1 << (Int.bitWidth - (2 * capacity).leadingZeroBitCount), 16)
+        let rows = Int(EXAMPLE03_CONTOUR_ROWS)
+        let answer = gpu.buffer(count: 1, of: Example03Answer.self, label: "answer")
+        let params = Example03Params(
+            jetCount: UInt32(jets.count), maxRocks: UInt32(limit), tableMask: UInt32(slots - 1), padding: 0,
+            target: target)
+        try gpu.run("Example03") { encoder in
+            encoder.dispatch(
+                simulate, count: 1,
+                .buffer(jetBuffer),
+                .buffer(gpu.buffer(uninitializedCount: 4 * capacity + 8, of: UInt8.self, label: "chamber")),
+                .buffer(gpu.buffer(uninitializedCount: capacity + 1, of: UInt32.self, label: "heights")),
+                .buffer(gpu.buffer(uninitializedCount: capacity, of: Int32.self, label: "lowest")),
+                .buffer(gpu.buffer(uninitializedCount: capacity + 1, of: Example03Key.self, label: "keys")),
+                .buffer(gpu.buffer(uninitializedCount: (capacity + 1) * rows, of: UInt8.self, label: "contours")),
+                .buffer(gpu.buffer(count: slots, of: UInt32.self, label: "table")),
+                .buffer(answer), .value(params))
+        }
+        guard answer[0].status == 0 else {
+            throw SolutionError.malformedInput("no repeating tower state within \(limit) rocks")
+        }
+        return answer[0].height
     }
 }
 
-// MARK: - Bitboard Simulation & Exact Cycle Detection
+// MARK: - Recording for the visualization
+
+/// CPU twin of `example03_height` that records every rock and fall step for the scene. The
+/// answers come from the GPU kernel; this only produces drawing data.
 
 /// Bitboard rock shapes packed bottom-to-top in 4 bytes of a `UInt32` (bit `c` = column `c`,
 /// 0 = left wall, 6 = right wall) at their initial spawn column `x = 2`.
@@ -110,7 +149,7 @@ enum PyroclasticSim {
 
     /// Most chamber rows a cycle key holds. Real inputs seal the tower far above this; patterns that
     /// never seal it (every jet blowing one way leaves a column open down to the floor) are cut here.
-    static let contourRows = 128
+    static let contourRows = Int(EXAMPLE03_CONTOUR_ROWS)
     /// Rocks to simulate before giving up on finding a cycle. The key space is finite, so a cycle
     /// always exists, but a pathological jet pattern could take unreasonably long to reach it.
     static let maxRocksWithoutCycle = 200_000
@@ -164,63 +203,6 @@ enum PyroclasticSim {
         let fallSteps: [Example03FallStep]
         let cycle: CycleInfo
         let part2Height: UInt64
-    }
-
-    /// Exact tower height after `target` rocks, using exact contour cycle detection once a state
-    /// repeats.
-    static func height(after target: UInt64, jets: [Int8]) throws -> UInt64 {
-        guard target > 0 else { return 0 }
-        let jetCount = jets.count
-        var chamber: [UInt8] = []
-        chamber.reserveCapacity(4096)
-        var detector = CycleDetector()
-        var jetIndex = 0
-        var rockCount = 0
-
-        while UInt64(rockCount) < target {
-            let shapeIndex = rockCount % shapes.count
-            let shape = shapes[shapeIndex]
-            let height = chamber.count
-            var mask = shape.mask
-            var y = height + 3
-
-            while true {
-                let dir = jets[jetIndex]
-                jetIndex += 1
-                if jetIndex == jetCount { jetIndex = 0 }
-
-                let window = windowMask(chamber, at: y)
-                if dir < 0 {
-                    if (mask & 0x0101_0101) == 0 {
-                        let shifted = mask >> 1
-                        if (shifted & window) == 0 { mask = shifted }
-                    }
-                } else if (mask & 0x4040_4040) == 0 {
-                    let shifted = mask << 1
-                    if (shifted & window) == 0 { mask = shifted }
-                }
-
-                if y == 0 || (mask & windowMask(chamber, at: y - 1)) != 0 {
-                    break
-                }
-                y -= 1
-            }
-
-            settle(mask: mask, shapeHeight: shape.height, at: y, into: &chamber)
-            rockCount += 1
-
-            if let cycle = try detector.observe(
-                rocks: rockCount, jetIndex: jetIndex, chamber: chamber, lowestRow: y - 1)
-            {
-                let heights = detector.heights
-                let cycleHeight = UInt64(chamber.count - heights[cycle.start])
-                let remaining = target - UInt64(cycle.start)
-                let fullCycles = remaining / UInt64(cycle.length)
-                let remainder = Int(remaining % UInt64(cycle.length))
-                return UInt64(heights[cycle.start + remainder]) + fullCycles * cycleHeight
-            }
-        }
-        return UInt64(chamber.count)
     }
 
     /// Simulates enough rocks to record both Part 1 (`2022` rocks) and Part 2's visualization

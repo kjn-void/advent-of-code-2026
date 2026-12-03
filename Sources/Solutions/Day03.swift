@@ -9,7 +9,7 @@ import Metal
 /// part 2. Two trees fix a square once you say which edge they are, so the GPU tries every pair of
 /// trees as the one edge that points right and not up, and looks the other two corners up in a
 /// byte grid. Part 1 is the same kernel restricted to horizontal edges.
-public final class Day03: Solution, Sendable {
+public final class Day03: Solution {
     public static let id = PuzzleID.day(3)
     public static let title = "Foggy Forest"
     /// The "four small and one large" example (part 1: 5; part 2: 6, with the diamond through the edge middles).
@@ -66,41 +66,37 @@ public final class Day03: Solution, Sendable {
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
-        let lines = input.text.split(whereSeparator: \.isNewline)
+        let lines = input.lines
         let width = lines.first?.utf8.count ?? 0
         let height = lines.count
         guard lines.allSatisfy({ $0.utf8.count == width }) else {
             throw SolutionError.malformedInput("rows have different lengths")
         }
         (self.width, self.height) = (width, height)
-        // Parse straight into .storageModeShared GPU buffers (no intermediate Swift array copies).
-        grid = try gpu.buffer(capacity: max(width * height, 1), of: UInt8.self, label: "grid") { cells in
-            var count = 0
-            for line in lines {
+        // Parse straight into .storageModeShared GPU buffers in one pass (no intermediate Swift arrays).
+        grid = gpu.buffer(uninitializedCount: width * height, of: UInt8.self, label: "grid")
+        let cells = grid.contents
+        trees = try gpu.buffer(capacity: max(width * height, 1), of: SIMD2<Int32>.self, label: "trees") { dst in
+            var cellIndex = 0
+            var treeCount = 0
+            for (y, line) in lines.enumerated() {
+                var x = 0
                 for byte in line.utf8 {
                     switch byte {
-                    case UInt8(ascii: "#"): cells[count] = 1
-                    case UInt8(ascii: "."): cells[count] = 0
+                    case UInt8(ascii: "#"):
+                        cells[cellIndex] = 1
+                        dst[treeCount] = SIMD2(Int32(x), Int32(y))
+                        treeCount += 1
+                    case UInt8(ascii: "."):
+                        cells[cellIndex] = 0
                     default:
                         throw SolutionError.malformedInput("unexpected '\(Character(Unicode.Scalar(byte)))' in map")
                     }
-                    count += 1
+                    cellIndex += 1
+                    x += 1
                 }
             }
-            return count
-        }
-        let cells = grid
-        trees = gpu.buffer(capacity: max(width * height, 1), of: SIMD2<Int32>.self, label: "trees") { dst in
-            var count = 0
-            for cell in 0..<width * height where cells[cell] != 0 {
-                dst[count] = SIMD2(Int32(cell % width), Int32(cell / width))
-                count += 1
-            }
-            return count
-        }
-        // One thread per ordered pair of trees, indexed with 32 bits on the GPU.
-        guard trees.count * trees.count <= Int(UInt32.max) else {
-            throw SolutionError.malformedInput("\(trees.count) trees is too many to pair up")
+            return treeCount
         }
         total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
         squares = try gpu.kernel("day03_squares")
@@ -122,7 +118,7 @@ public final class Day03: Solution, Sendable {
             treeCount: UInt32(trees.count), width: Int32(width), height: Int32(height), rotated: rotated ? 1 : 0)
         try gpu.run("Day03 part \(rotated ? 2 : 1)") { encoder in
             encoder.dispatch(
-                squares, count: trees.count * trees.count, .buffer(trees), .buffer(grid), .buffer(total),
+                squares, width: trees.count, height: trees.count, .buffer(trees), .buffer(grid), .buffer(total),
                 .value(params))
         }
         return total.uint64()
@@ -157,8 +153,8 @@ struct Day03Sweep {
 
     var groupCount: Int { groupSizes.count }
 
-    init(squares unordered: [SIMD4<Int32>], rotated: Bool, trees: [SIMD2<Int32>], width: Int) {
-        func size(_ s: SIMD4<Int32>) -> Int { rotated ? Int(s.z * s.z + s.w * s.w) : Int(s.z) }
+    init(squares unordered: [SIMD4<Int32>], rotated: Bool, trees: [SIMD2<Int32>], width: Int, height: Int) {
+        func size(_ s: SIMD4<Int32>) -> Int { rotated ? Int(s.z) * Int(s.z) + Int(s.w) * Int(s.w) : Int(s.z) }
         let squares = unordered.sorted { (size($0), $0.y, $0.x) < (size($1), $1.y, $1.x) }
         let sizes = squares.map(size)
         let groupStarts = sizes.indices.filter { $0 == 0 || sizes[$0] != sizes[$0 - 1] } + [sizes.count]
@@ -167,7 +163,7 @@ struct Day03Sweep {
         groupSizes = groupStarts.dropLast().map { sizes[$0] }
 
         var focus: [Int] = []
-        var previous = SIMD2<Float>(Float(width) / 2, Float(width) / 2)
+        var previous = SIMD2<Float>(Float(width) / 2, Float(height) / 2)
         for group in 0..<groupStarts.count - 1 {
             let range = groupStarts[group]..<groupStarts[group + 1]
             let nearest = range.min {
@@ -229,8 +225,8 @@ struct Day03Sweep {
 @MainActor
 final class Day03Scene: VisualizationScene {
     /// Progress within a step at which the squares are complete and count (`kDone` in Day03Viz.metal).
-    static let done: Float = 0.6
-    static let popSeconds = 0.6
+    nonisolated static let done: Float = 0.6
+    nonisolated static let popSeconds = 0.6
 
     let instances: GPUBuffer<AoCInstance>
     let bounds: SceneBounds
@@ -241,7 +237,9 @@ final class Day03Scene: VisualizationScene {
     let sideViews: [SideView]
     var cameraGlideSeconds: Double { 0.15 }
 
-    private let solution: Day03
+    private let trees: GPUBuffer<SIMD2<Int32>>
+    private let width: Int
+    private let height: Int
     private let pipeline: any MTLComputePipelineState
     /// Part 1 (grid-aligned) and part 2 (any rotation).
     private let sweeps: [Day03Sweep]
@@ -252,15 +250,16 @@ final class Day03Scene: VisualizationScene {
     private let mapRadius: Float
 
     nonisolated init(solution: Day03) throws {
-        self.solution = solution
+        trees = solution.trees
+        (width, height) = (solution.width, solution.height)
         let gpu = solution.gpu
         pipeline = try gpu.kernel("day03_instances")
-        let trees = solution.trees.array
-        let (width, height) = (solution.width, solution.height)
-        let all = Day03Sweep.allSquares(trees: trees, grid: solution.grid.array, width: width, height: height)
+        let treePoints = solution.trees.array
+        let all = Day03Sweep.allSquares(trees: treePoints, grid: solution.grid.array, width: width, height: height)
         let sweeps = [
-            Day03Sweep(squares: all.filter { $0.w == 0 }, rotated: false, trees: trees, width: width),
-            Day03Sweep(squares: all, rotated: true, trees: trees, width: width),
+            Day03Sweep(
+                squares: all.filter { $0.w == 0 }, rotated: false, trees: treePoints, width: width, height: height),
+            Day03Sweep(squares: all, rotated: true, trees: treePoints, width: width, height: height),
         ]
         self.sweeps = sweeps
         // Metal buffers can't be empty; the kernel never reads past the counts it is given.
@@ -338,7 +337,7 @@ final class Day03Scene: VisualizationScene {
     private func shot(of group: Int, part: Int) -> (center: SIMD2<Float>, radius: Float) {
         let sweep = sweep(part)
         guard (0..<sweep.groupCount).contains(group) else {
-            return (SIMD2(Float(solution.width), Float(solution.height)) * 0.5 - 0.5, mapRadius)
+            return (SIMD2(Float(width), Float(height)) * 0.5 - 0.5, mapRadius)
         }
         let s = sweep.squares[sweep.focus[group]]
         return (Day03Sweep.center(s), max(simd_length(SIMD2(Float(s.z), Float(s.w))) * 1.1, 7))
@@ -373,6 +372,15 @@ final class Day03Scene: VisualizationScene {
 
     // MARK: Frame
 
+    /// Age of the score's last increment in pop durations (>= 1: settled).
+    nonisolated static func scoreAge(step: Int, progress: Float, groups: Int, score: Int, speed: Double) -> Float {
+        guard score > 0 else { return 2 }
+        let counted = step < groups && progress >= Self.done
+        let lastCount = counted ? Double(step) : Double(min(step - 1, groups - 1))
+        let sinceCount = Double(step) + Double(progress) - (lastCount + Double(Self.done))
+        return Float(sinceCount / (Self.popSeconds * speed))
+    }
+
     func update(_ frame: FrameContext) throws {
         let part = frame.part == 2 ? 2 : 1
         let sweep = sweep(part)
@@ -385,15 +393,13 @@ final class Day03Scene: VisualizationScene {
 
         // The pop lasts a fixed time whatever the speed, and softens when sizes come faster than that.
         let speed = max(frame.stepsPerSecond, 0.01)
-        let lastCount = counted ? Double(step) : Double(step - 1)
-        let sinceCount = Double(step) + Double(progress) - (lastCount + Double(Self.done))
-        let scoreAge = score > 0 ? Float(sinceCount / (Self.popSeconds * speed)) : 2
+        let scoreAge = Self.scoreAge(step: step, progress: progress, groups: groups, score: score, speed: speed)
         let scorePop = Float(min(1, 3 / max(0.75, Self.popSeconds * speed)))
         let framing = framing(step: step, progress: progress, part: part)
         let finale = drawing ? 0 : min((Float(step - groups) + progress) / Float(finaleSteps(part: part)), 1)
 
         let params = Day03VizParams(
-            treeCount: UInt32(solution.trees.count), width: Int32(solution.width), height: Int32(solution.height),
+            treeCount: UInt32(trees.count), width: Int32(width), height: Int32(height),
             beadSquares: UInt32(beadSquares),
             previousStart: UInt32(sweep.groupStarts[max(group - 1, 0)]),
             groupStart: UInt32(sweep.groupStarts[group]),
@@ -406,7 +412,7 @@ final class Day03Scene: VisualizationScene {
         let buffers = buffers[part - 1]
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
-                pipeline, count: instances.count, .buffer(solution.trees), .buffer(buffers.squares),
+                pipeline, count: instances.count, .buffer(trees), .buffer(buffers.squares),
                 .buffer(buffers.offsets), .buffer(buffers.corners), .buffer(instances), .value(params))
         }
     }
@@ -418,10 +424,24 @@ final class Day03Scene: VisualizationScene {
                 ? "\(sweep.squares.count) grid-aligned squares"
                 : "\(sweep.squares.count) squares at any angle"
         }
-        let count = sweep.groupStarts[step + 1] - sweep.groupStarts[step]
+        let range = sweep.groupStarts[step]..<sweep.groupStarts[step + 1]
+        let count = range.count
         let size = part == 1 ? "side \(sweep.groupSizes[step])" : "area \(sweep.groupSizes[step])"
-        let edge = part == 2 ? sweep.squares[sweep.groupStarts[step]] : nil
-        return "\(size)\(edge.map { " (edge \($0.z), \($0.w))" } ?? ""): \(count) square\(count == 1 ? "" : "s")"
+        let edgeDetail: String
+        if part == 2 {
+            var edges: [SIMD2<Int32>] = []
+            for s in sweep.squares[range] {
+                let edge = SIMD2(s.z, s.w)
+                if !edges.contains(edge) { edges.append(edge) }
+            }
+            edgeDetail =
+                edges.count == 1
+                ? " (edge \(edges[0].x), \(edges[0].y))"
+                : " (edges \(edges.map { "(\($0.x), \($0.y))" }.joined(separator: ", ")))"
+        } else {
+            edgeDetail = ""
+        }
+        return "\(size)\(edgeDetail): \(count) square\(count == 1 ? "" : "s")"
             + " · \(sweep.groupStarts[step + 1]) of \(sweep.squares.count) · size \(step + 1) of \(sweep.groupCount)"
     }
 }

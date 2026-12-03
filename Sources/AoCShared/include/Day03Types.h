@@ -5,7 +5,7 @@
 #include <simd/simd.h>
 
 typedef struct Day03Params {
-    /// Trees in `trees`, in row-major order; the kernel runs `treeCount * treeCount` threads.
+    /// Trees in `trees`, in row-major order; the kernel runs a `treeCount x treeCount` 2D grid.
     uint32_t treeCount;
     /// Map size; `grid` holds `width * height` cells, 1 for a tree.
     int32_t width;

@@ -29,7 +29,7 @@ bench-md:         ## Benchmarks + write BENCHMARKS.md
 format:           ## Format Swift + Metal in place
 	scripts/format.sh
 
-lint:             ## Formatting check, SwiftLint, Metal -Weverything, warnings-as-errors build
+lint:             ## Formatting check, SwiftLint, Metal -Weverything, GPU purity, warnings-as-errors build
 	scripts/lint.sh
 
 lint-fast:        ## lint without the warnings-as-errors build

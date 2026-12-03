@@ -103,7 +103,7 @@ public final class Day02: Solution {
         }
         total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
         travel = try gpu.kernel("day02_travel")
-        counts = gpu.buffer(count: 6, of: UInt32.self, label: "counts")
+        counts = gpu.buffer(count: Int(DAY02_COLORS), of: UInt32.self, label: "counts")
         histogram = try gpu.kernel("day02_counts")
         rearrange = try gpu.kernel("day02_rearranged")
     }
@@ -126,13 +126,12 @@ public final class Day02: Solution {
     /// Counts the colors and turns the counts into the rearranged total, both on the GPU
     /// (`day02_counts`, then `day02_rearranged` in the same encoder).
     public func part2() throws -> String {
+        guard !program.isEmpty else { return "0" }
         counts.clear()
         total.clear()
         let params = Day02Params(count: UInt32(program.count))
         try gpu.run("Day02 part 2") { encoder in
-            if !program.isEmpty {
-                encoder.dispatch(histogram, count: program.count, .buffer(program), .buffer(counts), .value(params))
-            }
+            encoder.dispatch(histogram, count: program.count, .buffer(program), .buffer(counts), .value(params))
             encoder.dispatch(rearrange, count: 1, .buffer(counts), .buffer(total))
         }
         return "\(total.uint64())"

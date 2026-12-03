@@ -100,7 +100,7 @@ float3 flagColor(int k, constant Day02VizParams& p) {
     return k == p.arrived ? lit : muted;
 }
 
-/// Target flags grow in as the robot sets off towards them.
+/// Target flags grow in as the robot sets off toward them.
 float flagScale(int k, constant Day02VizParams& p) {
     if (k == p.target) {
         return 1.0f + 0.3f * aoc::easeOutBack(saturate((p.robot - float(max(p.arrived, 0))) * 2.0f + 0.25f));
@@ -137,7 +137,7 @@ Box roadPiece(uint i, constant Day02VizParams& p) {
     }
 }
 
-/// Waypoint in flag slot `slot`: slots cover the waypoints from two behind the robot onwards.
+/// Waypoint in flag slot `slot`: slots cover the waypoints from two behind the robot onward.
 int slotWaypoint(uint slot, constant Day02VizParams& p) {
     return int(floor(p.robot)) - 2 + int(slot);
 }
@@ -163,7 +163,7 @@ Box flagPiece(uint slot, uint part, constant Day02VizParams& p) {
     if (part == 2) {
         return box(base + float3(0.0f, pole + 0.25f * size, 0.0f), float3(0.55f * size), kGold, fade);
     }
-    // Cloth: a grid of voxels off the pole's top, fluttering more towards its free end.
+    // Cloth: a grid of voxels off the pole's top, fluttering more toward its free end.
     const uint cell = part - 3;
     const float col = float(cell % DAY02_CLOTH_COLS);
     const float row = float(cell / DAY02_CLOTH_COLS);

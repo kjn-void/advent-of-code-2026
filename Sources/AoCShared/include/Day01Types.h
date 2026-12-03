@@ -8,6 +8,26 @@ typedef struct Day01Params {
     uint32_t count;
 } Day01Params;
 
+/// One pass of the top-k reduction (`day01_rank`): `count` entries in, the best 4 of every
+/// SIMD-group of them out.
+typedef struct Day01RankParams {
+    uint32_t count;
+    /// 1: rank by most occurrences (part 1), 0: by fewest, ignoring IDs that never occur (part 2).
+    uint32_t mostOften;
+    /// 1: read the histogram itself (first pass), 0: the keys a previous pass kept.
+    uint32_t fromCounts;
+} Day01RankParams;
+
+/// `day01_answer`'s result: `status` 0 with the product and the three IDs (best first), 1 for
+/// fewer than three distinct IDs, 2 for a tie for third place between `ids[2]` and `tied`.
+typedef struct Day01Answer {
+    uint32_t status;
+    uint32_t productLo;
+    uint32_t productHi;
+    uint32_t ids[3];
+    uint32_t tied;
+} Day01Answer;
+
 // Visualization: a leaderboard race. Each row is an ID, a bar as long as its count, and the count.
 
 #define DAY01_ID_DIGITS    7   ///< Glyph slots for an ID (IDs are at most 2^21).

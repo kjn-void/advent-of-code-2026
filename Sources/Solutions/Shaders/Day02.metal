@@ -37,7 +37,7 @@ using namespace metal;
 
 /// Part 2: counts how many instructions target each of the `DAY02_COLORS` colors.
 ///
-/// Inputs (from `Day02.colorCounts`):
+/// Inputs (from `Day02.part2` / `Day02.colorCounts`):
 ///   program [buffer(0)]  `params.count` color indices 0..5 (`r, o, y, g, b, v`).
 ///   counts  [buffer(1)]  Zeroed `DAY02_COLORS`-element atomic histogram, one slot per color.
 ///   params  [buffer(2)]  `Day02Params { count }` = number of instructions in `program`.

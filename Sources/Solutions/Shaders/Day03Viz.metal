@@ -37,7 +37,7 @@ static AoCInstance hidden() {
     return box(float3(0.0f), float3(0.0f), float3(0.0f), 0.0f);
 }
 
-/// Saturated color for hue `h` in [0, 1), softened towards white.
+/// Saturated color for hue `h` in [0, 1), softened toward white.
 static float3 hueColor(float h) {
     const float3 p = abs(fract(float3(h) + float3(1.0f, 2.0f / 3.0f, 1.0f / 3.0f)) * 6.0f - 3.0f);
     return mix(saturate(p - 1.0f), float3(1.0f), 0.2f);
@@ -162,12 +162,12 @@ static AoCInstance scorePixel(uint slot, uint pixel, constant Day03VizParams& p)
     if (slot >= digits || !aoc::glyphPixel(uchar('0' + digitAt(p.score, slot, digits)), col, row)) {
         return hidden();
     }
-    const float settle = p.scoreAge < 1.0f ? 1.0f - p.scoreAge : 0.0f;
+    const float settle = saturate(1.0f - p.scoreAge);
     const float pop = p.scorePop * settle * settle * 0.22f + p.finale * 0.12f * (0.5f + 0.5f * sin(p.time * 6.0f));
     const float pixelSize = 1.0f + pop;
     const float x = kScoreX + (float(slot * 6u + col) - (float(digits * 6u) - 1.0f) * 0.5f + 0.5f) * pixelSize;
     const float y = (3.0f - float(row)) * pixelSize;
-    const float3 color = mix(float3(1.0f, 0.80f, 0.28f), float3(1.0f), 0.6f * pop / 0.22f);
+    const float3 color = mix(float3(1.0f, 0.80f, 0.28f), float3(1.0f), saturate(0.6f * pop / 0.22f));
     return box(float3(x, y, 0.0f), float3(pixelSize * 0.92f, pixelSize * 0.92f, 0.6f), color);
 }
 
@@ -188,7 +188,7 @@ static AoCInstance labelPixel(uint index, uint pixel, constant Day03VizParams& p
     if (!aoc::glyphPixel(c, col, row)) {
         return hidden();
     }
-    const float flash = p.sizeAge < 1.0f ? (1.0f - p.sizeAge) : 0.0f;
+    const float flash = saturate(1.0f - p.sizeAge);
     const float pixelSize = 0.6f * (1.0f + 0.2f * flash * flash);
     const float x = -56.0f + float(index * 6u + col) * pixelSize;
     const float y = (3.0f - float(row)) * pixelSize;

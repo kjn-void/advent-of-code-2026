@@ -35,11 +35,19 @@
     (3u * (cells) + EXAMPLE02_MAX_SEGMENTS + EXAMPLE02_ACTOR_SLOTS + EXAMPLE02_RIPPLES * EXAMPLE02_RIPPLE_CUBES + \
      EXAMPLE02_SCORE_DIGITS * EXAMPLE02_GLYPH_PIXELS)
 
-/// Constants for the loop-search kernel.
+/// Constants for the solver kernels (`example02_jumps`, `example02_walk`, `example02_search`).
 typedef struct Example02Params {
     AoCGridSize size;
-    uint32_t candidateCount;
+    uint32_t startState;  ///< The guard's initial state, `cell * 4 + direction`.
 } Example02Params;
+
+/// Summary of the guard's original walk, written by `example02_walk`.
+typedef struct Example02Walk {
+    uint32_t status;          ///< 0 = she leaves the map, 1 = she never does (malformed input).
+    uint32_t ticks;           ///< Ticks written to the `ticks` buffer (the start included).
+    uint32_t visited;         ///< Distinct cells visited: the part 1 answer.
+    uint32_t candidateCount;  ///< `visited - 1`: every visited cell but the start.
+} Example02Walk;
 
 /// One straight run of the guard: `length` cells from `from` heading `direction`.
 /// `start` is the distance walked before it (prefix sum), for animating the walk.

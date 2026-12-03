@@ -1,7 +1,7 @@
 // Example 3 — AoC 2022 day 17 "Pyroclastic Flow" (visualization kernel)
 //
-// Both puzzle parts run on the CPU (`PyroclasticSim` bitboard simulation + exact contour cycle
-// detection); this file contains only the GPU-driven 3D visualization kernel.
+// The puzzle itself is solved by `example03_height` in Example03.metal. The scene records its
+// rocks with `PyroclasticSim.record` (CPU, drawing data only); this file draws them.
 //
 // GPU-driven 3D visualization of falling rocks inside a 7-wide volcanic chamber with translucent
 // obsidian walls, pulsing gas-jet nozzles, wind streaks, impact embers, and a floating voxel

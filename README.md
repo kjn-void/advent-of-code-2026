@@ -116,7 +116,7 @@ timings, and a Metal viewport:
 * **drag** orbits, **shift-drag** or **right-drag** pans, **scroll/pinch** zooms, **double-click**
   resets the camera
 * the timeline at the bottom plays/scrubs through the solution step by step (space = play/pause; Tab focuses a slider; ← / → nudge the focused or last-touched slider, timeline by default: one step or ×1.26 speed, ⇧ for ten steps or ×10),
-  with a Part 1 / Part 2 toggle and a speed control (0.01 to 1000 steps/s)
+  with a Part 1 / Part 2 toggle and a speed control (±2.5 decades around each part's preferred speed, remembered per part)
 * the toolbar's **Example / Puzzle input** switch shows the puzzle's worked example or your real
   input (for solutions that carry their example as `exampleInput`)
 * scenes can make the camera follow something (Example 2 follows the guard); panning by hand
@@ -202,7 +202,7 @@ Sources/
   AoCViz/                     SwiftUI visualizer
 Tests/SolutionsTests/         DayNNTests.swift per puzzle (puzzle examples → tests)
 templates/                    what scripts/new-day.sh copies
-scripts/                      new-day.sh, format.sh, lint.sh
+scripts/                      new-day.sh, format.sh, lint.sh, gpu-lint.py
 ```
 
 ## Adding a day
@@ -269,6 +269,14 @@ using namespace metal;
 
 Guidelines:
 
+* **The CPU parses, the GPU solves — all of it.** `init` turns the input into GPU-friendly
+  buffers. `part1()` / `part2()` dispatch kernels that compute the *whole* answer and only read the
+  final value back: no CPU pre-pass (building a lookup table, walking a path) and no CPU
+  post-pass (sorting, ranking, summing a read-back buffer). Inherently sequential work runs in a
+  single-thread kernel; multi-stage algorithms are several dispatches in one `gpu.run`. The
+  visualization may prepare drawing data on the CPU. `scripts/gpu-lint.py` (part of
+  `scripts/lint.sh`) enforces this; mark a deliberate exception with
+  `// gpu-lint: allow <reason>`.
 * **Parse directly into `.storageModeShared` buffers** with `gpu.buffer(capacity:of:label:) { dst in … }`
   (plus `Parse.forEachInteger`) to skip intermediate Swift arrays and copies, or upload flat arrays
   (`Grid`, `[SIMD2<Int32>]`, structs from `DayNNTypes.h`). Shared structs must live in
@@ -280,13 +288,14 @@ Guidelines:
   `dispatch`. Use `.value(x)` for small constants (≤ 4 KB).
 * **64-bit answers:** Apple GPUs only have 32-bit atomic add. `aoc::atomicAdd64` and
   `aoc::reduceAdd64` emulate it with a `{lo, hi}` pair; read it back with `buffer.uint64()`.
-* **Iterate until stable** with a `changed` flag (`aoc::markChanged`) and loop `gpu.run` on the CPU.
+* **Iterate until stable** with a `changed` flag (`aoc::markChanged`) and loop `gpu.run` on the CPU
+  (the loop only drives dispatches, so the linter allows it).
 * **Batch dispatches in one command buffer:** dispatches inside one `gpu.run` execute in order on
   a single persistent queue (serial encoder), so later kernels see earlier writes without paying for
   extra `commit` / `waitUntilCompleted` round trips.
-* **Don't force the GPU onto tiny problems.** A `gpu.run` round trip costs about 100–200 µs no
-  matter how little work it does (Example 1: ~15 µs of kernel time inside ~200 µs of wall time).
-  Plain Swift is fine where it wins, and the benchmark table shows which one does.
+* **Mind the round trip.** A `gpu.run` costs about 100–200 µs no matter how little work it does
+  (Example 1: ~15 µs of kernel time inside ~200 µs of wall time), so put every stage of a part in
+  one `gpu.run` instead of several.
 
 ## Tests
 
@@ -344,10 +353,11 @@ Always benchmark release builds (`-c release`); the CLI warns otherwise.
 |----------|-----------|-----------------------|
 | Swift | `swift-format` (ships with Xcode), config `.swift-format` | `swift-format lint --strict`, **SwiftLint** (`.swiftlint.yml`, the Swift counterpart of clippy) and a `-warnings-as-errors` build in Swift 6 strict-concurrency mode |
 | Metal (MSL = C++14 + extensions) and shared C headers | `clang-format`, config `.clang-format` | Metal compiler with `-Weverything -Werror` (minus C++98-compat noise), syntax only |
+| Solutions (GPU purity) | — | `scripts/gpu-lint.py`: every solution has a compute kernel, `part1()` / `part2()` reach `gpu.run`, and nothing on their path loops or runs collection algorithms on the CPU outside `gpu.run` (escape hatch: `// gpu-lint: allow <reason>`) |
 
 ```bash
 make format        # scripts/format.sh: format everything in place
-make lint          # scripts/lint.sh: format check + SwiftLint + Metal -Weverything + warnings-as-errors build
+make lint          # scripts/lint.sh: format check + SwiftLint + Metal -Weverything + GPU purity + warnings-as-errors build
 make lint-fast     # same without the extra build
 ```
 
@@ -382,18 +392,20 @@ mean GPU execution time on personal inputs.
 
 | Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
 |--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
-| Example 1 | 542.8 µs | - | 291.6 µs | 13.0 µs | 260.2 µs | 18.1 µs | 1.04 ms | 424 |
-| Example 2 | 567.5 µs | - | 37.0 µs | - | 742.5 µs | 269.2 µs | 1.25 ms | 369 |
-| Example 3 | 34.0 µs | - | 682.5 µs | - | 779.0 µs | - | 1.55 ms | 285 |
-| Day 01 | 168.8 µs | 8.4 µs | 1.5 µs | - | 1.5 µs | - | 173.7 µs | 2601 |
-| Day 02 | 21.1 µs | - | 137.4 µs | 5.0 µs | 140.2 µs | 9.9 µs | 362.5 µs | 1103 |
+| Example 1 | 520.1 µs | - | 212.7 µs | 10.1 µs | 234.8 µs | 19.2 µs | 1.00 ms | 477 |
+| Example 2 | 529.4 µs | - | 35.0 µs | - | 553.4 µs | 267.3 µs | 1.11 ms | 445 |
+| Example 3 | 26.9 µs | - | 796.0 µs | - | 891.1 µs | - | 1.72 ms | 305 |
+| Day 01 | 223.4 µs | 6.7 µs | 1.4 µs | - | 1.4 µs | - | 229.3 µs | 2087 |
+| Day 02 | 20.8 µs | - | 158.0 µs | 5.1 µs | 164.0 µs | 7.1 µs | 357.4 µs | 1328 |
+| Day 03 | 291.4 µs | - | 264.6 µs | 69.2 µs | 264.7 µs | 66.7 µs | 811.6 µs | 569 |
 
 ### Apple M6 (macOS 27.2)
 
 | Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
 |--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
-| Example 1 | 360.8 µs | - | 127.8 µs | 6.7 µs | 139.1 µs | 10.2 µs | 643.9 µs | 776 |
-| Example 2 | 348.8 µs | - | 26.9 µs | - | 360.6 µs | 155.0 µs | 725.3 µs | 687 |
-| Example 3 | 20.2 µs | - | 421.1 µs | - | 483.7 µs | - | 940.6 µs | 519 |
-| Day 01 | 133.7 µs | 2.2 µs | 1.0 µs | - | 1.0 µs | - | 120.0 µs | 4066 |
-| Day 02 | 13.3 µs | - | 66.9 µs | 1.9 µs | 66.8 µs | 2.2 µs | 192.8 µs | 2474 |
+| Example 1 | 364.9 µs | - | 139.0 µs | 6.8 µs | 125.3 µs | 10.1 µs | 622.8 µs | 802 |
+| Example 2 | 329.0 µs | - | 26.3 µs | - | 357.2 µs | 156.6 µs | 701.5 µs | 713 |
+| Example 3 | 21.8 µs | - | 398.1 µs | - | 454.3 µs | - | 875.0 µs | 557 |
+| Day 01 | 136.1 µs | 2.3 µs | 958 ns | - | 958 ns | - | 126.5 µs | 3976 |
+| Day 02 | 13.0 µs | - | 106.2 µs | 2.6 µs | 102.2 µs | 3.1 µs | 230.9 µs | 2119 |
+| Day 03 | 205.1 µs | - | 153.2 µs | 48.5 µs | 177.9 µs | 55.7 µs | 535.4 µs | 925 |

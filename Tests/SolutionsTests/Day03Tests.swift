@@ -48,6 +48,7 @@ struct Day03Tests {
     @Test func malformedMapsAreRejected() {
         #expect(throws: SolutionError.self) { try Day03(input: Input("#.#\n.x."), gpu: .shared) }
         #expect(throws: SolutionError.self) { try Day03(input: Input("#.#\n.."), gpu: .shared) }
+        #expect(throws: SolutionError.self) { try Day03(input: Input("#.#\n\n#.#"), gpu: .shared) }
     }
 
     /// A random map big enough for many SIMD-groups and threadgroups, against a CPU brute force.
@@ -83,8 +84,11 @@ struct Day03Tests {
         let trees = solution.trees.array
         let all = Day03Sweep.allSquares(
             trees: trees, grid: solution.grid.array, width: solution.width, height: solution.height)
-        let aligned = Day03Sweep(squares: all.filter { $0.w == 0 }, rotated: false, trees: trees, width: solution.width)
-        let rotated = Day03Sweep(squares: all, rotated: true, trees: trees, width: solution.width)
+        let aligned = Day03Sweep(
+            squares: all.filter { $0.w == 0 }, rotated: false, trees: trees, width: solution.width,
+            height: solution.height)
+        let rotated = Day03Sweep(
+            squares: all, rotated: true, trees: trees, width: solution.width, height: solution.height)
         #expect("\(aligned.squares.count)" == (try solution.part1()))
         #expect("\(rotated.squares.count)" == (try solution.part2()))
         #expect(aligned.groupSizes == [2, 4])  // four small, one large
@@ -93,6 +97,16 @@ struct Day03Tests {
         #expect(rotated.focus.count == rotated.groupCount)
         // Every square has its four corner trees.
         #expect(rotated.corners.count == 4 * rotated.squares.count)
+    }
+
+    @Test func finaleScoreAgeSettlesInsteadOfRepopping() {
+        let groups = 3
+        let firstFinaleStep = Day03Scene.scoreAge(step: groups, progress: 0.2, groups: groups, score: 5, speed: 1)
+        let secondFinaleStep = Day03Scene.scoreAge(step: groups + 1, progress: 0.2, groups: groups, score: 5, speed: 1)
+        let thirdFinaleStep = Day03Scene.scoreAge(step: groups + 2, progress: 0.2, groups: groups, score: 5, speed: 1)
+        #expect(secondFinaleStep > firstFinaleStep)
+        #expect(thirdFinaleStep > secondFinaleStep)
+        #expect(secondFinaleStep >= 1)
     }
 
     @Test @MainActor func sceneRendersEveryPhase() throws {

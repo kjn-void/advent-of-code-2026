@@ -22,7 +22,7 @@ struct FrameworkTests {
         #expect(input.paragraphs == [["a", "b"], ["c"]])
     }
 
-    @Test func windowsLineEndingsAreNormalised() throws {
+    @Test func windowsLineEndingsAreNormalized() throws {
         let input = Input("ab\r\ncd\r\n\r\nef\r\n")
         #expect(input.text == "ab\ncd\n\nef\n")
         #expect(input.lines == ["ab", "cd", "", "ef"])

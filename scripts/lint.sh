@@ -4,7 +4,8 @@
 #   1. Formatting       swift-format lint --strict, clang-format --dry-run --Werror
 #   2. Swift lints      SwiftLint --strict (best-practice rules, see .swiftlint.yml)
 #   3. Metal lints      metal -Weverything -Werror (minus pure C++98-compat noise), syntax only
-#   4. Compiler         swift build with -warnings-as-errors (strict concurrency is on: Swift 6 mode)
+#   4. GPU purity       scripts/gpu-lint.py: the CPU parses, kernels solve the whole puzzle
+#   5. Compiler         swift build with -warnings-as-errors (strict concurrency is on: Swift 6 mode)
 #
 # Usage: scripts/lint.sh [--fast]   (--fast skips the warnings-as-errors build)
 set -euo pipefail
@@ -37,6 +38,10 @@ metal_flags=(
 while IFS= read -r file; do
     xcrun -sdk macosx metal "${metal_flags[@]}" -I"$(dirname "$file")" "$file" || fail "$file"
 done < <(find Sources -name '*.metal')
+
+step "GPU purity (CPU parses, GPU solves)"
+scripts/gpu-lint.py --self-test >/dev/null || fail "gpu-lint self-test"
+scripts/gpu-lint.py || fail "gpu-lint (see scripts/gpu-lint.py for the rules)"
 
 if ! $fast; then
     step "Swift build + tests (warnings as errors)"

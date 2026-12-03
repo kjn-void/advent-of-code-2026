@@ -68,9 +68,11 @@ struct Day02Tests {
         let letters = Array("roygbv")
         let text = String(colors.map { letters[$0] })
         let reference = Day02Route(program: colors).total
+        let expectedCounts = (0..<6).map { color in colors.count { $0 == color } }
         let solution = try Day02(input: Input(text), gpu: .shared)
         #expect(try solution.part1() == "\(reference)")
-        #expect(try solution.colorCounts() == (0..<6).map { color in colors.count { $0 == color } })
+        #expect(try solution.colorCounts() == expectedCounts)
+        #expect(try solution.part2() == "\(Day02.rearrangedDistance(expectedCounts))")
     }
 
     @Test func routeDrivesSteadily() {

@@ -30,12 +30,13 @@ public struct OrbitCamera: Sendable {
     /// Frames `bounds` as tightly as its corners allow from `view`, in a view `aspect` wide: for
     /// fixed views of flat or wide content, where fitting the bounding sphere wastes most of the view.
     public mutating func fit(_ bounds: SceneBounds, view: CameraView, aspect: Float) {
-        frame(bounds, view: view, aspect: aspect)
+        let safeAspect = max(aspect, 1e-4)
+        frame(bounds, view: view, aspect: safeAspect)
         let toCamera = SIMD3<Float>(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
         let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), toCamera))
         let up = simd_cross(toCamera, right)
         let tanY = tan(fieldOfView * 0.5)
-        let tanX = tanY * aspect
+        let tanX = tanY * safeAspect
         var needed: Float = 0
         for corner in 0..<8 {
             let point = SIMD3(
@@ -51,7 +52,7 @@ public struct OrbitCamera: Sendable {
 
     /// Distance at which a sphere of `radius` around the target just fits a view `aspect` wide.
     public func fittingDistance(radius: Float, aspect: Float) -> Float {
-        let horizontal = 2 * atan(tan(fieldOfView * 0.5) * aspect)
+        let horizontal = 2 * atan(tan(fieldOfView * 0.5) * max(aspect, 1e-4))
         return radius / sin(min(fieldOfView, horizontal) * 0.5)
     }
 
@@ -73,7 +74,7 @@ public struct OrbitCamera: Sendable {
     }
 
     /// Moves `target` a fraction `amount` (0...1) of the way to `focus`, if following, and the
-    /// distance as far towards keeping `radius` around it in a view `aspect` wide.
+    /// distance as far toward keeping `radius` around it in a view `aspect` wide.
     public mutating func follow(_ focus: SIMD3<Float>, radius: Float? = nil, aspect: Float = 1, amount: Float) {
         guard isFollowing else { return }
         let amount = min(max(amount, 0), 1)

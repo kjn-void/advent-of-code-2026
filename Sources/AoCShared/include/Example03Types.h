@@ -25,6 +25,37 @@
 /// Sentinel for an empty chamber cell.
 #define EXAMPLE03_NONE 0xffffffffu
 
+/// Most chamber rows a cycle key's contour holds (`PyroclasticSim.contourRows`).
+#define EXAMPLE03_CONTOUR_ROWS 128
+/// Rock shapes, dropped in this order.
+#define EXAMPLE03_SHAPES 5
+
+/// Constants for `example03_height`.
+typedef struct Example03Params {
+    uint32_t jetCount;   ///< Jets in the pattern.
+    uint32_t maxRocks;   ///< Rocks to simulate before giving up on a cycle (buffer capacity).
+    uint32_t tableMask;  ///< Hash table slots - 1 (a power of two minus one).
+    uint32_t padding;
+    uint64_t target;  ///< Rocks to drop.
+} Example03Params;
+
+/// Cycle-detection key of the chamber after one rock: next rock type (the rock count mod
+/// `EXAMPLE03_SHAPES`), jet index and the contour rows stored beside it.
+typedef struct Example03Key {
+    uint64_t hash;  ///< FNV-1a over rock type, jet index and contour rows.
+    uint32_t jetIndex;
+    uint32_t rows;  ///< Contour rows, at most `EXAMPLE03_CONTOUR_ROWS`.
+} Example03Key;
+
+/// Result of `example03_height`.
+typedef struct Example03Answer {
+    uint32_t status;       ///< 0 = ok, 1 = no repeating state within `maxRocks` rocks.
+    uint32_t rocks;        ///< Rocks actually simulated.
+    uint32_t cycleStart;   ///< The state after this rock repeats... (0 if the target came first)
+    uint32_t cycleLength;  ///< ...this many rocks later.
+    uint64_t height;       ///< Tower height after `target` rocks: the answer.
+} Example03Answer;
+
 /// Total instance slots rendered each frame:
 ///   chamber cells + active rock + frame/walls + jet streaks + particles + height readout.
 #define EXAMPLE03_INSTANCE_COUNT                                                                                      \

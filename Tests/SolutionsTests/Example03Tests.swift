@@ -25,21 +25,22 @@ struct Example03Tests {
     /// Cycle detection must match a brute-force cell-by-cell simulation on both the puzzle example
     /// (verified at intermediate rock counts) and random jet patterns.
     @Test func cycleDetectionMatchesBruteForceReference() throws {
-        let exampleJets = try Example03(input: Input(try #require(Example03.exampleInput)), gpu: .shared).jets
-        for rocks in [1, 10, 50, 200, 2022, 4000] {
-            let fast = try PyroclasticSim.height(after: UInt64(rocks), jets: exampleJets)
-            let brute = Self.bruteForceHeight(after: rocks, jets: exampleJets)
+        let example = try Example03(input: Input(try #require(Example03.exampleInput)), gpu: .shared)
+        for rocks in [0, 1, 10, 50, 200, 2022, 4000] {
+            let fast = try example.height(after: UInt64(rocks))
+            let brute = Self.bruteForceHeight(after: rocks, jets: example.jets)
             #expect(fast == UInt64(brute), "rock count \(rocks)")
         }
 
         var random = SplitMix64(seed: 2022_17)
         for _ in 0..<15 {
             let len = Int(random.next() % 45) + 7
-            let jets: [Int8] = (0..<len).map { _ in random.next().isMultiple(of: 2) ? -1 : 1 }
+            let pattern = String((0..<len).map { _ in random.next().isMultiple(of: 2) ? "<" : ">" })
+            let solution = try Example03(input: Input(pattern), gpu: .shared)
             let target = 1500
-            let fast = try PyroclasticSim.height(after: UInt64(target), jets: jets)
-            let brute = Self.bruteForceHeight(after: target, jets: jets)
-            #expect(fast == UInt64(brute), "random jet pattern of length \(len)")
+            let fast = try solution.height(after: UInt64(target))
+            let brute = Self.bruteForceHeight(after: target, jets: solution.jets)
+            #expect(fast == UInt64(brute), "random jet pattern \(pattern)")
         }
     }
 
@@ -49,7 +50,7 @@ struct Example03Tests {
     func unsealedTowersStillFindExactCycles(pattern: String) throws {
         let solution = try Example03(input: Input(pattern), gpu: .shared)
         for rocks in [2022, 3001, 4999] {
-            let fast = try PyroclasticSim.height(after: UInt64(rocks), jets: solution.jets)
+            let fast = try solution.height(after: UInt64(rocks))
             #expect(fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)), "\(rocks) rocks")
         }
         let recording = try PyroclasticSim.record(
@@ -65,7 +66,7 @@ struct Example03Tests {
         let solution = try Example03(input: input, gpu: .shared)
         #expect(try solution.part1() == "\(Self.bruteForceHeight(after: 2022, jets: solution.jets))")
         for rocks in [7_919, 12_345, 20_000] {
-            let fast = try PyroclasticSim.height(after: UInt64(rocks), jets: solution.jets)
+            let fast = try solution.height(after: UInt64(rocks))
             #expect(fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)), "\(rocks) rocks")
         }
     }

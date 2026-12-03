@@ -1,0 +1,69 @@
+---
+name: solve-puzzle
+description: How to solve or change an Advent of Code puzzle in this repository so the GPU does the whole solve. Use when adding a new day (scripts/new-day.sh), writing or changing a solution's part1/part2 (Sources/Solutions/DayNN.swift, ExampleNN.swift) or its compute kernels (Shaders/DayNN.metal), or when scripts/gpu-lint.py reports a finding.
+---
+
+# Solving a puzzle: the CPU parses, the GPU solves
+
+The point of this repository is that **Metal kernels compute the whole answer**. Swift only turns
+the input into GPU-friendly buffers and reads the final value back. `scripts/gpu-lint.py` (run by
+`scripts/lint.sh` and CI) enforces it.
+
+## The rule
+
+| Where | Allowed |
+|-------|---------|
+| `init(input:gpu:)` | Parsing and validation: build flat buffers (`gpu.buffer(capacity:…) { dst in … }`, `Grid`, structs from `DayNNTypes.h`), allocate scratch, create pipelines. |
+| `part1()` / `part2()` and everything they call | Allocate or clear buffers, set up params, **one `gpu.run`** with all dispatches, read the final answer (an O(1) decode of a small result struct, throwing on a status flag). |
+| Inside `gpu.run { encoder in … }` | Anything that encodes work, including loops over passes. |
+| The visualization (`DayNNScene`) | CPU data prep is fine; drawing runs on the GPU. |
+
+Not allowed on the solve path, before or after `gpu.run`: loops, `.map` / `.reduce` / `.sorted` /
+`.max(` / `.filter` / `.array` read-backs, building lookup tables, walking paths, ranking or
+summing results. If it computes part of the answer, it belongs in a kernel.
+
+## Patterns for the awkward cases
+
+- **Inherently sequential work** (a walk, a simulation, a state machine): a single-thread kernel
+  (`if (i != 0) return;`). It is still the GPU's job, and it keeps everything in one command
+  buffer. Examples: `example02_walk`, `example03_height`.
+- **Several stages:** several `encoder.dispatch` calls in one `gpu.run`. The encoder is serial, so
+  each dispatch sees the previous one's writes. Example: Example 2 builds its jump table, walks,
+  then searches, in one encoder.
+- **A count only the GPU knows** (how many candidates a walk found): dispatch the maximum
+  possible count and have the kernel read the real count from a device buffer and return early.
+  Example: `example02_search` reads `walk.candidateCount`.
+- **Top-k / ranking:** SIMD-group reductions (`simd_max`) over packed `uint2(rank, tiebreak)` keys,
+  repeated pass after pass into ping-pong buffers, then a one-thread finisher kernel. Example:
+  `day01_rank` / `day01_answer`.
+- **Closed forms over a histogram:** count on the GPU, then a one-thread kernel applies the
+  formula. Example: `day02_counts` → `day02_rearranged`.
+- **Hash tables, cycle detection, memo tables:** in device memory, written by the kernel.
+  Example 3 keeps an open-addressing table and contour store for exact cycle detection.
+- **64-bit answers:** `aoc::reduceAdd64` / `aoc::atomicAdd64` into a `{lo, hi}` pair, read with
+  `buffer.uint64()`, or a result struct with `uint64_t`. `aoc::reduceAdd*` needs uniform control
+  flow: give out-of-range threads 0, don't return early before it.
+- **Iterate until stable:** a `changed` flag (`aoc::markChanged`) and a CPU loop around `gpu.run`
+  is fine. The loop only drives the GPU, and the linter allows loops whose body dispatches.
+
+## Workflow
+
+1. `scripts/new-day.sh N` (or `make new-day D=N`) scaffolds the files from `templates/`.
+2. Parse in `init`, put shared structs in `Sources/AoCShared/include/DayNNTypes.h`.
+3. Write the kernels with the header comment format used everywhere: **Inputs** (buffers and
+   what produced them), **GPU computation**, **Output ->** (the final answer, or the next kernel).
+4. Tests: the puzzle examples, plus a plain CPU reference *in the test file* when it helps
+   (e.g. `bruteForceHeight` in `Example03Tests.swift`). CPU references live in tests, not in the
+   solution's solve path.
+5. `scripts/gpu-lint.py`, then `scripts/lint.sh --fast` and `swift test`.
+6. Update `algorithm(part:)` (the info-button text) so it says what runs on the GPU.
+
+## When the linter complains
+
+- `partN() never reaches gpu.run`: the part computes on the CPU, or the GPU work was done in
+  `init`. Move it into `partN`'s `gpu.run`.
+- `CPU \`for\` loop on the solve path` / `CPU \`.map\` …`: move that work into a kernel (see the
+  patterns above). For a tiny fixed-size decode, write it without the loop
+  (`[Int(r.ids.0), Int(r.ids.1), Int(r.ids.2)]`).
+- A real exception: put `// gpu-lint: allow <reason>` on that line or the line above, and say why.
+  Expect to justify it.

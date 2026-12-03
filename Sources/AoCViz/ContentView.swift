@@ -256,7 +256,7 @@ private struct TimelineBar: View {
                 }
                 .labelStyle(.iconOnly)
                 Button("Next step", systemImage: "forward.frame.fill") {
-                    playback.position = min(Double(playback.stepCount) - 0.0001, Double(playback.step + 1))
+                    playback.position = max(0, min(Double(playback.stepCount) - 0.0001, Double(playback.step + 1)))
                 }
                 .labelStyle(.iconOnly)
 
@@ -286,7 +286,7 @@ private struct TimelineBar: View {
                 // %g alone switches to exponents at 100 ("1e+02/s").
                 Text(String(format: playback.stepsPerSecond >= 10 ? "%.0f/s" : "%.2g/s", playback.stepsPerSecond))
                     .font(.caption.monospacedDigit())
-                    .frame(width: 48, alignment: .leading)
+                    .frame(minWidth: 56, alignment: .leading)
             }
         }
         .padding(10)
@@ -317,7 +317,9 @@ private struct TimelineBar: View {
 
     private var speedExponent: Binding<Double> {
         Binding(
-            get: { min(max(log10(playback.stepsPerSecond), speedRange.lowerBound), speedRange.upperBound) },
+            get: {
+                min(max(log10(max(playback.stepsPerSecond, 1e-6)), speedRange.lowerBound), speedRange.upperBound)
+            },
             set: { playback.stepsPerSecond = pow(10, $0) }
         )
     }
@@ -358,7 +360,7 @@ private struct TimelineBar: View {
         case .timeline:
             playback.position = min(max(playback.position + amount, 0), Double(playback.stepCount))
         case .speed:
-            let exponent = log10(playback.stepsPerSecond) + amount * 0.1
+            let exponent = log10(max(playback.stepsPerSecond, 1e-6)) + amount * 0.1
             playback.stepsPerSecond = pow(10, min(max(exponent, speedRange.lowerBound), speedRange.upperBound))
         }
     }

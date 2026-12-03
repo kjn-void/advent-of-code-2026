@@ -10,8 +10,9 @@ import simd
 /// off it. Part 1 counts the distinct cells she visits. Part 2 counts the cells where one extra
 /// obstruction would trap her in a loop instead.
 ///
-/// Part 1 is one sequential walk, so it runs on the CPU. Part 2 tests every cell of that walk
-/// (except the start) at once on the GPU, one thread per candidate obstruction:
+/// Everything runs on the GPU in one encoder. A parallel sweep builds the jump table, one thread
+/// walks the guard (part 1 is one sequential walk), then part 2 tests every cell of that walk
+/// (except the start) at once, one thread per candidate obstruction:
 /// * a jump table gives, for every cell and direction, where a straight run stops, so a thread
 ///   moves from turn to turn instead of cell by cell (adjusting a run for its own obstruction);
 /// * Brent's cycle detection finds the loop without any per-thread memory;
@@ -27,7 +28,8 @@ public final class Example02: Solution, Sendable {
             **Count the distinct cells the guard visits before she walks off the map.**
 
             One walk, step by step: turn right at an obstacle, otherwise move forward, and \
-            mark each cell. Every step depends on the one before, so this part runs on the CPU.
+            mark each cell. Every step depends on the one before, so **one GPU thread** walks \
+            it, recording when each cell is first reached (part 2 starts from those records).
 
             Cost: O(steps).
             """
@@ -64,12 +66,15 @@ public final class Example02: Solution, Sendable {
     let width: Int
     let height: Int
     /// 1 for obstacles ('#'), 0 for open floor.
-    let blocked: [UInt8]
+    let blocked: GPUBuffer<UInt8>
     /// The guard's initial state, `cell * 4 + direction` (direction indexes `Direction.four`).
     let startState: UInt32
     /// `jumps[direction * cells + cell]`: the last free cell of a straight run from `cell`, with
-    /// `EXAMPLE02_EXIT_BIT` set if the run then leaves the map.
+    /// `EXAMPLE02_EXIT_BIT` set if the run then leaves the map. Filled by `example02_jumps` in
+    /// every `solve`.
     let jumps: GPUBuffer<UInt32>
+    private let buildJumps: any MTLComputePipelineState
+    private let walkPipeline: any MTLComputePipelineState
     private let search: any MTLComputePipelineState
 
     var cellCount: Int { width * height }
@@ -98,114 +103,68 @@ public final class Example02: Solution, Sendable {
             }
         }
         guard let start else { throw SolutionError.malformedInput("no guard (^ > v <) on the map") }
-        self.blocked = blocked
+        self.blocked = gpu.buffer(blocked, label: "blocked")
         startState = start
-        jumps = gpu.buffer(Self.jumpTable(blocked: blocked, width: width, height: height), label: "jumps")
+        jumps = gpu.buffer(count: 4 * grid.count, of: UInt32.self, label: "jumps")
+        buildJumps = try gpu.kernel("example02_jumps")
+        walkPipeline = try gpu.kernel("example02_walk")
         search = try gpu.kernel("example02_search")
     }
 
-    public func part1() throws -> String { "\(try walk().order.count)" }
+    public func part1() throws -> String { "\(try solve(searchLoops: false).summary.visited)" }
 
-    public func part2() throws -> String { "\(try searchLoops(walk()).total)" }
+    public func part2() throws -> String { "\(try solve(searchLoops: true).total)" }
 
-    /// Where a straight run from every cell in every direction stops. Built in one sweep per
-    /// direction, visiting cells against that direction so each entry can copy its neighbor's.
-    static func jumpTable(blocked: [UInt8], width: Int, height: Int) -> [UInt32] {
-        let cells = width * height
-        var table = [UInt32](repeating: 0, count: 4 * cells)
-        for (direction, step) in Direction.four.enumerated() {
-            let xs = step.x > 0 ? Array((0..<width).reversed()) : Array(0..<width)
-            let ys = step.y > 0 ? Array((0..<height).reversed()) : Array(0..<height)
-            for y in ys {
-                for x in xs where blocked[y * width + x] == 0 {
-                    let cell = y * width + x
-                    let (nx, ny) = (x + step.x, y + step.y)
-                    let entry: UInt32
-                    if nx < 0 || ny < 0 || nx >= width || ny >= height {
-                        entry = UInt32(cell) | EXAMPLE02_EXIT_BIT
-                    } else if blocked[ny * width + nx] != 0 {
-                        entry = UInt32(cell)
-                    } else {
-                        entry = table[direction * cells + ny * width + nx]
-                    }
-                    table[direction * cells + cell] = entry
-                }
-            }
-        }
-        return table
-    }
+    // MARK: Solver
 
-    // MARK: Part 1: the walk
-
-    /// The guard's original walk, one tick per move or turn.
-    struct Walk {
-        /// State after every tick; `ticks[0]` is the start, the last one is her final cell.
-        var ticks: [UInt32]
+    /// Everything the GPU produced, kept for the visualization.
+    struct Patrol {
+        let summary: Example02Walk
+        /// State after every tick (`summary.ticks` of them); the first is the start.
+        let ticks: GPUBuffer<UInt32>
         /// Tick at which each cell is first entered, or `EXAMPLE02_NONE`.
-        var firstVisit: [UInt32]
-        /// Visited cells in the order she first reaches them, the start first.
-        var order: [UInt32]
-    }
-
-    func walk() throws -> Walk {
-        var ticks = [startState]
-        var firstVisit = [UInt32](repeating: EXAMPLE02_NONE, count: cellCount)
-        var order = [startState >> 2]
-        firstVisit[Int(startState >> 2)] = 0
-        var state = startState
-        while true {
-            let cell = Int(state >> 2)
-            let direction = Int(state & 3)
-            let step = Direction.four[direction]
-            let (x, y) = (cell % width + step.x, cell / width + step.y)
-            guard x >= 0, y >= 0, x < width, y < height else { break }
-            let next = y * width + x
-            if blocked[next] != 0 {
-                state = UInt32(cell * 4 + (direction + 1) % 4)
-            } else {
-                state = UInt32(next * 4 + direction)
-                if firstVisit[next] == EXAMPLE02_NONE {
-                    firstVisit[next] = UInt32(ticks.count)
-                    order.append(UInt32(next))
-                }
-            }
-            ticks.append(state)
-            // More ticks than there are states means a state repeated: she never leaves.
-            guard ticks.count <= 4 * cellCount + 1 else {
-                throw SolutionError.malformedInput("the guard never leaves the map")
-            }
-        }
-        return Walk(ticks: ticks, firstVisit: firstVisit, order: order)
-    }
-
-    // MARK: Part 2: loops
-
-    /// GPU result of part 2, kept per candidate for the visualization.
-    struct LoopSearch {
-        /// Candidate cells, in the order the guard first reaches them.
-        let candidates: [UInt32]
+        let firstVisit: GPUBuffer<UInt32>
+        /// Visited cells but the start, in the order she first reaches them.
+        let candidates: GPUBuffer<UInt32>
         /// State the guard is in just before stepping onto each candidate (facing it).
-        let starts: [UInt32]
-        /// 1 where the candidate traps the guard.
+        let starts: GPUBuffer<UInt32>
+        /// 1 where the candidate traps the guard (all 0 unless loops were searched).
         let loops: GPUBuffer<UInt32>
+        /// Candidates that trap the guard: the part 2 answer.
         let total: Int
     }
 
-    func searchLoops(_ walk: Walk) throws -> LoopSearch {
-        let candidates = Array(walk.order.dropFirst())
-        let starts = candidates.map { walk.ticks[Int(walk.firstVisit[Int($0)]) - 1] }
-        let loops = gpu.buffer(count: candidates.count, of: UInt32.self, label: "loops")
-        guard !candidates.isEmpty else { return LoopSearch(candidates: [], starts: [], loops: loops, total: 0) }
-
+    /// Runs the whole puzzle in one encoder: jump table, walk (part 1) and, if asked, the loop
+    /// search over every candidate (part 2). The CPU only reads the final counts.
+    func solve(searchLoops: Bool) throws -> Patrol {
+        let cells = cellCount
+        let ticks = gpu.buffer(count: 4 * cells + 1, of: UInt32.self, label: "ticks")
+        let firstVisit = gpu.buffer(uninitializedCount: cells, of: UInt32.self, label: "firstVisit")
+        let candidates = gpu.buffer(count: cells, of: UInt32.self, label: "candidates")
+        let starts = gpu.buffer(count: cells, of: UInt32.self, label: "starts")
+        let loops = gpu.buffer(count: cells, of: UInt32.self, label: "loops")
+        let summary = gpu.buffer(count: 1, of: Example02Walk.self, label: "walk")
         let total = gpu.buffer(count: 1, of: UInt32.self, label: "total")
-        let params = Example02Params(size: size, candidateCount: UInt32(candidates.count))
-        try gpu.run("Example02 part 2") { encoder in
+        let params = Example02Params(size: size, startState: startState)
+        try gpu.run("Example02") { encoder in
             encoder.dispatch(
-                search, count: candidates.count,
-                .buffer(jumps), .buffer(gpu.buffer(candidates, label: "candidates")),
-                .buffer(gpu.buffer(starts, label: "starts")), .buffer(loops), .buffer(total), .value(params))
+                buildJumps, count: 2 * (width + height),
+                .buffer(blocked), .buffer(jumps), .buffer(firstVisit), .value(params))
+            encoder.dispatch(
+                walkPipeline, count: 1,
+                .buffer(blocked), .buffer(ticks), .buffer(firstVisit), .buffer(candidates), .buffer(starts),
+                .buffer(summary), .value(params))
+            if searchLoops {
+                encoder.dispatch(
+                    search, count: cells,
+                    .buffer(jumps), .buffer(candidates), .buffer(starts), .buffer(loops), .buffer(total),
+                    .buffer(summary), .value(params))
+            }
         }
-        return LoopSearch(candidates: candidates, starts: starts, loops: loops, total: Int(total[0]))
+        guard summary[0].status == 0 else { throw SolutionError.malformedInput("the guard never leaves the map") }
+        return Patrol(
+            summary: summary[0], ticks: ticks, firstVisit: firstVisit, candidates: candidates, starts: starts,
+            loops: loops, total: Int(total[0]))
     }
 }
 
@@ -214,6 +173,41 @@ public final class Example02: Solution, Sendable {
 extension Example02: Visualizable {
     public static func makeScene(input: Input, gpu: GPU) throws -> any VisualizationScene {
         try Example02Scene(solution: Example02(input: input, gpu: gpu))
+    }
+
+    /// The guard's original walk, read back from the GPU for drawing.
+    struct Walk {
+        /// State after every tick; `ticks[0]` is the start, the last one is her final cell.
+        let ticks: [UInt32]
+        /// Tick at which each cell is first entered, or `EXAMPLE02_NONE`.
+        let firstVisit: [UInt32]
+        /// Visited cells in the order she first reaches them, the start first.
+        let order: [UInt32]
+
+        init(_ patrol: Patrol, startState: UInt32) {
+            ticks = Array(patrol.ticks.array.prefix(Int(patrol.summary.ticks)))
+            firstVisit = patrol.firstVisit.array
+            order = [startState >> 2] + patrol.candidates.array.prefix(Int(patrol.summary.candidateCount))
+        }
+    }
+
+    /// The loop search per candidate, read back from the GPU for drawing.
+    struct LoopSearch {
+        /// Candidate cells, in the order the guard first reaches them.
+        let candidates: [UInt32]
+        /// State the guard is in just before stepping onto each candidate (facing it).
+        let starts: [UInt32]
+        /// 1 where the candidate traps the guard.
+        let loops: GPUBuffer<UInt32>
+        let total: Int
+
+        init(_ patrol: Patrol) {
+            let count = Int(patrol.summary.candidateCount)
+            candidates = Array(patrol.candidates.array.prefix(count))
+            starts = Array(patrol.starts.array.prefix(count))
+            loops = patrol.loops
+            total = patrol.total
+        }
     }
 }
 
@@ -266,12 +260,13 @@ final class Example02Scene: VisualizationScene {
     nonisolated init(solution: Example02) throws {
         self.solution = solution
         let gpu = solution.gpu
-        walk = try solution.walk()
-        loopSearch = try solution.searchLoops(walk)
+        let patrol = try solution.solve(searchLoops: true)
+        walk = Example02.Walk(patrol, startState: solution.startState)
+        loopSearch = Example02.LoopSearch(patrol)
         timeline = Example02Timeline(walk: walk, loops: loopSearch, width: solution.width)
 
         let cells = solution.cellCount
-        blocked = gpu.buffer(solution.blocked, label: "blocked")
+        blocked = solution.blocked
         firstHorizontal = gpu.buffer(timeline.firstHorizontal, label: "firstHorizontal")
         firstVertical = gpu.buffer(timeline.firstVertical, label: "firstVertical")
         var candidateOf = [UInt32](repeating: EXAMPLE02_NONE, count: cells)

@@ -106,7 +106,7 @@ private struct AppIconView: View {
             left: rgb(r * 0.85, g * 0.85, bl * 0.85), right: rgb(r * 0.55, g * 0.55, bl * 0.6))
     }
 
-    /// A stepped tree: trunk, tiers that narrow upwards, a two-cube spire, ornaments in some outer cubes.
+    /// A stepped tree: trunk, tiers that narrow upward, a two-cube spire, ornaments in some outer cubes.
     private static func treeVoxels() -> [Voxel] {
         let green = (0.16, 0.62, 0.34)
         let ornaments = [(0.95, 0.22, 0.20), (1.0, 0.78, 0.22), (0.25, 0.78, 1.0), (1.0, 0.30, 0.75)]

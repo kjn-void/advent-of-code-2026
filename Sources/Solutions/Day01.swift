@@ -7,8 +7,8 @@ import Metal
 ///
 /// Multiply the three IDs that occur most often (part 1) and least often (part 2). The IDs are
 /// parsed straight into a shared GPU buffer and counted with one atomic increment per ID into a
-/// histogram indexed by ID; the (small) histogram is then scanned on the CPU for the three IDs
-/// at either end.
+/// histogram indexed by ID. A top-k reduction on the GPU then shrinks the histogram to its best
+/// four (count, ID) pairs, and one GPU thread checks for a tie and multiplies the top three.
 public final class Day01: Solution, Sendable {
     public static let id = PuzzleID.day(1)
     public static let title = "Dusty Shed"
@@ -46,14 +46,16 @@ public final class Day01: Solution, Sendable {
             • **Histogram on the GPU:** `day01_histogram` runs one thread per ID, and each does a \
             single `atomic_fetch_add` on `counts[id]`. The table is indexed by the ID itself, so \
             there is no hashing and no sorting.
-            • **Scan the histogram on the CPU** once, keeping the best four (count, ID) pairs. The \
-            fourth one is there to spot a tie for third place, which would make the answer \
-            ambiguous, so that input is rejected.
-            • Multiply the three IDs.
+            • **Top four on the GPU:** `day01_rank` gives every SIMD-group of 32 entries to \
+            four rounds of `simd_max`, keeping its best four (count, ID) pairs. Each pass \
+            shrinks the list eightfold; passes repeat until four are left.
+            • **Answer on the GPU:** `day01_answer` (one thread) rejects a tie for third place \
+            (the fourth pair has the third one's count: the answer would be ambiguous) and \
+            multiplies the three IDs.
 
-            Cost: O(lines) on the GPU plus O(largest ID) for the scan. The counting is done \
-            once in `init`; \(part == 1 ? "part 2 reuses the same histogram" : "part 1 used the same histogram"), \
-            scanning it for the \(part == 1 ? "lowest" : "highest") counts instead.
+            Cost: O(lines) for the histogram, then O(largest ID) for the reduction, all of it \
+            parallel. The counting is done once in `init`; \(part == 1 ? "part 2 reuses the same histogram" : "part 1 used the same histogram"), \
+            ranking it by the \(part == 1 ? "lowest" : "highest") counts instead.
             """
     }
 
@@ -65,6 +67,10 @@ public final class Day01: Solution, Sendable {
     let values: GPUBuffer<UInt32>
     /// `counts[id]` = occurrences of `id`; filled once in `init`, read by both parts.
     let counts: GPUBuffer<UInt32>
+    /// Ping-pong buffers for the top-k passes: the first pass's output, and the second's.
+    private let keys: (GPUBuffer<SIMD2<UInt32>>, GPUBuffer<SIMD2<UInt32>>)
+    private let rank: any MTLComputePipelineState
+    private let finish: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
@@ -105,6 +111,15 @@ public final class Day01: Solution, Sendable {
             return count
         }
         counts = gpu.buffer(count: values.isEmpty ? 0 : largest + 1, of: UInt32.self, label: "counts")
+        rank = try gpu.kernel("day01_rank")
+        finish = try gpu.kernel("day01_answer")
+        // Each pass keeps 4 keys per SIMD-group: size the two buffers for the first two passes.
+        let width = rank.threadExecutionWidth
+        let firstPass = max((counts.count + width - 1) / width * 4, 4)
+        keys = (
+            gpu.buffer(count: firstPass, of: SIMD2<UInt32>.self, label: "rank keys A"),
+            gpu.buffer(count: max((firstPass + width - 1) / width * 4, 4), of: SIMD2<UInt32>.self, label: "rank keys B")
+        )
         guard !values.isEmpty else { return }
         let histogram = try gpu.kernel("day01_histogram")
         let params = Day01Params(count: UInt32(values.count))
@@ -115,29 +130,43 @@ public final class Day01: Solution, Sendable {
 
     /// The `n` IDs ranked first when present IDs are ordered by count (`ascending` = rarest
     /// first). Throws if a tie at the cut-off makes the choice ambiguous.
-    func ranked(_ n: Int, ascending: Bool) throws -> [Int] {
-        let before: (UInt32, UInt32) -> Bool = ascending ? { $0 < $1 } : { $0 > $1 }
-        // Keeps n + 1 entries so a tie between place n and the first one left out is detectable.
-        var best: [(id: Int, count: UInt32)] = []
-        for (id, count) in counts.contents.enumerated() where count > 0 {
-            guard best.count <= n || before(count, best[n].count) else { continue }
-            let slot = best.firstIndex { before(count, $0.count) } ?? best.count
-            best.insert((id, count), at: slot)
-            if best.count > n + 1 { best.removeLast() }
+    /// The three IDs drawn most (or fewest) often, best first, and their product: all on the GPU.
+    /// `day01_rank` passes shrink the histogram to its best 4 (count, ID) pairs, eightfold per
+    /// pass, then `day01_answer` checks for a tie for third place and multiplies.
+    func topThree(mostOften: Bool) throws -> (ids: [Int], product: UInt64) {
+        guard !counts.isEmpty else { throw SolutionError.malformedInput("fewer than 3 distinct IDs") }
+        let width = rank.threadExecutionWidth
+        let answer = gpu.buffer(count: 1, of: Day01Answer.self, label: "answer")
+        try gpu.run("Day01 part \(mostOften ? 1 : 2)") { encoder in
+            // Pass k writes keys.0 (even k) or keys.1 (odd k) and reads the other one.
+            var count = counts.count
+            var pass = 0
+            repeat {
+                let params = Day01RankParams(
+                    count: UInt32(count), mostOften: mostOften ? 1 : 0, fromCounts: pass == 0 ? 1 : 0)
+                let (input, output) = pass.isMultiple(of: 2) ? (keys.1, keys.0) : (keys.0, keys.1)
+                encoder.dispatch(
+                    rank, count: count, .buffer(counts), .buffer(input), .buffer(output), .value(params))
+                count = (count + width - 1) / width * 4
+                pass += 1
+            } while count > 4
+            encoder.dispatch(finish, count: 1, .buffer(pass.isMultiple(of: 2) ? keys.1 : keys.0), .buffer(answer))
         }
-        guard best.count >= n else { throw SolutionError.malformedInput("fewer than \(n) distinct IDs") }
-        if best.count > n, best[n].count == best[n - 1].count {
-            throw SolutionError.malformedInput("IDs \(best[n - 1].id) and \(best[n].id) tie for place \(n)")
+        let result = answer[0]
+        let ids = [Int(result.ids.0), Int(result.ids.1), Int(result.ids.2)]
+        switch result.status {
+        case 1: throw SolutionError.malformedInput("fewer than 3 distinct IDs")
+        case 2: throw SolutionError.malformedInput("IDs \(ids[2]) and \(result.tied) tie for place 3")
+        default: return (ids, UInt64(result.productHi) << 32 | UInt64(result.productLo))
         }
-        return best.prefix(n).map(\.id)
     }
 
     public func part1() throws -> String {
-        "\(try ranked(3, ascending: false).reduce(1, *))"
+        "\(try topThree(mostOften: true).product)"
     }
 
     public func part2() throws -> String {
-        "\(try ranked(3, ascending: true).reduce(1, *))"
+        "\(try topThree(mostOften: false).product)"
     }
 }
 
@@ -152,7 +181,7 @@ extension Day01: Visualizable {
 /// Part 1 is a race between the IDs, one input line per step: standings by count, ties to whoever
 /// reached that count first. The board starts empty and IDs enter on their first draw. Each row is
 /// an ID, a bar as long as its count, and the count. When a count ticks, the old number bursts and
-/// the new one drops in; climbing rows swing towards the viewer and pass in front of the rows they
+/// the new one drops in; climbing rows swing toward the viewer and pass in front of the rows they
 /// overtake. Part 2 tours the final standings: it starts on the front of the field, then pans down
 /// to the end of the line, where the last three (dark gray) are the answer. (The standings scroll
 /// past a fixed camera: a following camera lags behind at fast speeds and shows empty space.)
@@ -295,7 +324,7 @@ final class Day01Scene: VisualizationScene {
         finalOrder = standings.finalOrder
         finalCounts = standings.counts
 
-        let ranked = [false, true].map { (try? solution.ranked(3, ascending: $0)) ?? [] }
+        let ranked = [true, false].map { (try? solution.topThree(mostOften: $0).ids) ?? [] }
         let winnerSlots = ranked.map { Set($0.compactMap { slotOf[UInt32($0)] }) }
         winners = winnerSlots
         answers = ranked.map { ids in
