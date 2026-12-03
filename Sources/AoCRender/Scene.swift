@@ -60,6 +60,18 @@ public protocol VisualizationScene: AnyObject, Sendable {
     /// World point the camera should keep centered (e.g. a character walking around a big map), or
     /// nil for a fixed camera. The renderer glides towards it until the user pans by hand.
     func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>?
+    /// How far around `cameraFocus` the camera should keep in view, or nil to keep the distance it
+    /// has. While following, scrolling scales this distance instead of replacing it.
+    func cameraRadius(step: Int, progress: Float, part: Int) -> Float?
+    /// Time constant (seconds) of the camera's glide towards `cameraFocus` and `cameraRadius`.
+    /// Shorter keeps up with fast moves; scenes whose focus already moves smoothly can go low.
+    var cameraGlideSeconds: Double { get }
+    /// Part of the frame the main (interactive) view draws into. Defaults to all of it.
+    var mainRect: ViewRect { get }
+    /// Fixed views beside the main one (a minimap, a score board), each drawing a range of
+    /// `instances` with its own camera. They share the frame's depth buffer, so they should not
+    /// overlap the main view or each other.
+    var sideViews: [SideView] { get }
 
     /// Called every frame before drawing. Encode compute work into `frame.commandBuffer`
     /// (via `frame.gpu.encode(into:)`).
@@ -78,6 +90,10 @@ public extension VisualizationScene {
         [Chapter(.main, start: 0, stepsPerSecond: preferredStepsPerSecond(part: part))]
     }
     func cameraFocus(step _: Int, progress _: Float, part _: Int) -> SIMD3<Float>? { nil }
+    func cameraRadius(step _: Int, progress _: Float, part _: Int) -> Float? { nil }
+    var cameraGlideSeconds: Double { 0.2 }
+    var mainRect: ViewRect { .full }
+    var sideViews: [SideView] { [] }
     func caption(step _: Int, part _: Int) -> String { "" }
 }
 
@@ -126,6 +142,40 @@ public struct CameraView: Sendable {
         self.yaw = yaw
         self.pitch = pitch
         self.distanceScale = distanceScale
+    }
+}
+
+/// A region of the frame, in fractions of its width and height from the top-left corner.
+public struct ViewRect: Sendable, Equatable {
+    public var x: Float
+    public var y: Float
+    public var width: Float
+    public var height: Float
+
+    public init(x: Float, y: Float, width: Float, height: Float) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public static let full = Self(x: 0, y: 0, width: 1, height: 1)
+}
+
+/// A fixed view drawn beside the scene's main view: `instances[range]` through a camera that fits
+/// the corners of `bounds` as seen from `view` (not its bounding sphere) and ignores the mouse.
+public struct SideView: Sendable {
+    public var rect: ViewRect
+    public var bounds: SceneBounds
+    public var view: CameraView
+    /// Range of the scene's `instances` this view draws.
+    public var range: Range<Int>
+
+    public init(rect: ViewRect, bounds: SceneBounds, view: CameraView, range: Range<Int>) {
+        self.rect = rect
+        self.bounds = bounds
+        self.view = view
+        self.range = range
     }
 }
 

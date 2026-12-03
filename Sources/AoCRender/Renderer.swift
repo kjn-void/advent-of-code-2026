@@ -104,9 +104,10 @@ public final class Renderer: NSObject, MTKViewDelegate {
             commandBuffer.commit()
             return
         }
-        // Glide towards the scene's focus (time constant ~0.2 s); jump there right after a scene
-        // change or camera reset.
-        let follow: Float = snapCamera ? 1 : 1 - exp(-Float(elapsed) * 5)
+        // Glide towards the scene's focus (time constant `cameraGlideSeconds`); jump there right
+        // after a scene change or camera reset.
+        let glide = max(scene?.cameraGlideSeconds ?? 0.2, 0.001)
+        let follow: Float = snapCamera ? 1 : 1 - exp(-Float(elapsed / glide))
         snapCamera = false
         encodeFrame(
             commandBuffer, pass: pass, size: view.drawableSize, time: Float(now - startTime), follow: follow)
@@ -165,7 +166,8 @@ public final class Renderer: NSObject, MTKViewDelegate {
     /// Linear RGB (the drawable is sRGB); must match `kBackground` in Render.metal.
     static let clearColor = MTLClearColor(red: 0.010, green: 0.012, blue: 0.018, alpha: 1)
 
-    /// Lets the scene encode its compute work, then draws its instances, into `commandBuffer`.
+    /// Lets the scene encode its compute work, then draws its instances (main view, then side
+    /// views), into `commandBuffer`.
     private func encodeFrame(
         _ commandBuffer: any MTLCommandBuffer,
         pass: MTLRenderPassDescriptor,
@@ -173,13 +175,16 @@ public final class Renderer: NSObject, MTKViewDelegate {
         time: Float,
         follow: Float
     ) {
+        let mainRect = scene?.mainRect ?? .full
+        let mainAspect = Self.aspect(of: mainRect, in: size)
         if let scene {
-            if let focus = scene.cameraFocus(step: playback.step, progress: playback.progress, part: playback.part) {
-                camera.follow(focus, amount: follow)
+            let (step, progress, part) = (playback.step, playback.progress, playback.part)
+            if let focus = scene.cameraFocus(step: step, progress: progress, part: part) {
+                let radius = scene.cameraRadius(step: step, progress: progress, part: part)
+                camera.follow(focus, radius: radius, aspect: mainAspect, amount: follow)
             }
             let frame = FrameContext(
-                gpu: gpu, commandBuffer: commandBuffer,
-                step: playback.step, progress: playback.progress, part: playback.part, time: time,
+                gpu: gpu, commandBuffer: commandBuffer, step: step, progress: progress, part: part, time: time,
                 stepsPerSecond: playback.stepsPerSecond)
             do { try scene.update(frame) } catch { onError?(error) }
         }
@@ -187,19 +192,64 @@ public final class Renderer: NSObject, MTKViewDelegate {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         defer { encoder.endEncoding() }
         guard let scene, scene.instanceCount > 0 else { return }
+        encoder.label = "Boxes"
+        encoder.setCullMode(.back)
+        encoder.setFrontFacing(.counterClockwise)
+
+        let available = scene.instances.count
+        let main = 0..<min(scene.instanceCount, available)
+        drawBoxes(
+            encoder, scene.instances.raw, range: main, through: (camera, viewport(mainRect, in: size)), time: time)
+        for side in scene.sideViews {
+            var fixed = OrbitCamera()
+            fixed.fit(side.bounds, view: side.view, aspect: Self.aspect(of: side.rect, in: size))
+            let range = side.range.clamped(to: 0..<available)
+            drawBoxes(
+                encoder, scene.instances.raw, range: range, through: (fixed, viewport(side.rect, in: size)), time: time)
+        }
+    }
+
+    /// `rect` in pixels of a frame of `size`, or nil when it covers less than a pixel.
+    private func viewport(_ rect: ViewRect, in size: CGSize) -> MTLViewport? {
+        let (width, height) = (Double(size.width), Double(size.height))
+        let x = (Double(rect.x) * width).rounded()
+        let y = (Double(rect.y) * height).rounded()
+        let w = min((Double(rect.x + rect.width) * width).rounded(), width) - x
+        let h = min((Double(rect.y + rect.height) * height).rounded(), height) - y
+        guard w >= 1, h >= 1 else { return nil }
+        return MTLViewport(originX: x, originY: y, width: w, height: h, znear: 0, zfar: 1)
+    }
+
+    /// Width / height of `rect` in a frame of `size` pixels.
+    private static func aspect(of rect: ViewRect, in size: CGSize) -> Float {
+        Float(size.width) * rect.width / max(Float(size.height) * rect.height, 1)
+    }
+
+    /// Draws the boxes `instances[range]` through `view`'s camera into its viewport.
+    private func drawBoxes(
+        _ encoder: any MTLRenderCommandEncoder,
+        _ instances: any MTLBuffer,
+        range: Range<Int>,
+        through view: (camera: OrbitCamera, viewport: MTLViewport?),
+        time: Float
+    ) {
+        guard !range.isEmpty, let viewport = view.viewport else { return }
+        let camera = view.camera
+        encoder.setViewport(viewport)
+        encoder.setScissorRect(
+            MTLScissorRect(
+                x: Int(viewport.originX), y: Int(viewport.originY), width: Int(viewport.width),
+                height: Int(viewport.height)))
 
         var uniforms = AoCFrameUniforms()
-        uniforms.viewProjection = camera.viewProjection(aspect: Float(size.width / max(size.height, 1)))
+        uniforms.viewProjection = camera.viewProjection(aspect: Float(viewport.width / viewport.height))
         uniforms.cameraPosition = camera.position
         uniforms.lightDirection = simd_normalize(SIMD3<Float>(0.45, 0.85, 0.3))
         uniforms.time = time
         uniforms.fogDensity = 0.35 / max(camera.distance * 2.5, 1)
 
-        let count = min(scene.instanceCount, scene.instances.count)
-        encoder.label = "Boxes"
-        encoder.setCullMode(.back)
-        encoder.setFrontFacing(.counterClockwise)
-        encoder.setVertexBuffer(scene.instances.raw, offset: 0, index: 0)
+        let stride = MemoryLayout<AoCInstance>.stride
+        encoder.setVertexBuffer(instances, offset: range.lowerBound * stride, index: 0)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<AoCFrameUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<AoCFrameUniforms>.stride, index: 1)
 
@@ -207,11 +257,11 @@ public final class Renderer: NSObject, MTKViewDelegate {
         // so transparent geometry does not punch holes through objects behind it.
         encoder.setRenderPipelineState(opaquePipeline)
         encoder.setDepthStencilState(opaqueDepthState)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: count)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: range.count)
 
         encoder.setRenderPipelineState(translucentPipeline)
         encoder.setDepthStencilState(translucentDepthState)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: count)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: range.count)
     }
 }
 
