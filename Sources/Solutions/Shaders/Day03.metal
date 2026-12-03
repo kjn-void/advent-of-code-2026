@@ -39,7 +39,7 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
     const uint i = ij.y;
     const uint j = ij.x;
     uint square = 0;
-    if (i < n && j < n && j > i) {
+    if (i < j && j < n) {
         const int2 p = trees[i];
         const int2 v = trees[j] - p;
         if (v.x > 0 && (params.rotated != 0 || v.y == 0)) {
