@@ -220,7 +220,7 @@ final class AppModel {
             renderer.playback.speedOverrides = launch.speeds
             renderer.playback.followsChapterSpeeds = launch.sceneSpeeds
             if isFirstScene { renderer.playback.part = launch.part }
-            renderer.playback.reset(for: scene)
+            renderer.playback.reset(for: scene, key: "\(type.id)")
             hasScene = true
             if isFirstScene {
                 isFirstScene = false

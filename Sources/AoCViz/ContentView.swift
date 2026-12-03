@@ -274,7 +274,7 @@ private struct TimelineBar: View {
                     .frame(minWidth: 70, alignment: .trailing)
 
                 Image(systemName: "tortoise").foregroundStyle(.secondary)
-                Slider(value: speedExponent, in: Self.speedRange) { editing in
+                Slider(value: speedExponent, in: speedRange) { editing in
                     if editing { arrowTarget = .speed }
                 }
                 .tint(arrowTarget == .speed ? .accentColor : .secondary)
@@ -308,12 +308,16 @@ private struct TimelineBar: View {
         }
     }
 
-    /// Speed on a log scale: 10^-2 ... 10^3 steps per second.
-    private static let speedRange = -2.0...3.0
+    /// Speed on a log scale, 2.5 decades either side of the part's preferred speed, so the slider
+    /// starts in the middle (unless `--speed` cues or an earlier setting say otherwise).
+    private var speedRange: ClosedRange<Double> {
+        let middle = log10(max(playback.preferredStepsPerSecond, 1e-6))
+        return (middle - 2.5)...(middle + 2.5)
+    }
 
     private var speedExponent: Binding<Double> {
         Binding(
-            get: { log10(playback.stepsPerSecond) },
+            get: { min(max(log10(playback.stepsPerSecond), speedRange.lowerBound), speedRange.upperBound) },
             set: { playback.stepsPerSecond = pow(10, $0) }
         )
     }
@@ -355,8 +359,7 @@ private struct TimelineBar: View {
             playback.position = min(max(playback.position + amount, 0), Double(playback.stepCount))
         case .speed:
             let exponent = log10(playback.stepsPerSecond) + amount * 0.1
-            playback.stepsPerSecond = pow(
-                10, min(max(exponent, Self.speedRange.lowerBound), Self.speedRange.upperBound))
+            playback.stepsPerSecond = pow(10, min(max(exponent, speedRange.lowerBound), speedRange.upperBound))
         }
     }
 }

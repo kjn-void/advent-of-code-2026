@@ -199,8 +199,9 @@ public final class Playback {
     /// Continuous position in steps: `Int(position)` is the step, the fraction its progress.
     public var position: Double = 0
     public var isPlaying = false
-    /// Current speed. A new scene (or part) starts at its preferred speed, which then holds
-    /// (whatever the chapter) until the user changes it, unless chapter cues are switched on below.
+    /// Current speed. A new scene (or part) starts at its preferred speed, or at the speed it was
+    /// left at earlier in the session, which then holds (whatever the chapter) until the user changes
+    /// it, unless chapter cues are switched on below.
     public var stepsPerSecond: Double = 1
     public var stepCount = 0
     /// Chapter cues: entering a named chapter sets this speed (e.g. from `--speed main=200`).
@@ -213,12 +214,13 @@ public final class Playback {
     public var part = 1 {
         didSet {
             guard part != oldValue, timelines.indices.contains(part - 1) else { return }
+            remember(part: oldValue)
             let timeline = timelines[part - 1]
             if timeline.steps != stepCount {
                 stepCount = timeline.steps
                 position = 0
             }
-            stepsPerSecond = timeline.speed
+            stepsPerSecond = rememberedSpeed(part: part) ?? timeline.speed
             enterChapter(at: position)
         }
     }
@@ -228,8 +230,17 @@ public final class Playback {
         chapters.indices.contains(chapterIndex) ? chapters[chapterIndex] : nil
     }
 
+    /// The current part's preferred speed (the middle of the speed slider).
+    public var preferredStepsPerSecond: Double {
+        timelines.indices.contains(part - 1) ? timelines[part - 1].speed : stepsPerSecond
+    }
+
     /// (steps, preferred speed, chapters) per part, from the scene.
     private var timelines: [(steps: Int, speed: Double, chapters: [Chapter])] = []
+    /// Which scene the timelines belong to (e.g. "2026-03"), for remembering speeds; nil forgets.
+    private var sceneKey: String?
+    /// The speed each scene and part was left at this session, keyed by "sceneKey/part".
+    private var rememberedSpeeds: [String: Double] = [:]
     private var chapterIndex = 0
     private var chapters: [Chapter] { timelines.indices.contains(part - 1) ? timelines[part - 1].chapters : [] }
 
@@ -261,7 +272,17 @@ public final class Playback {
         }
     }
 
+    private func remember(part: Int) {
+        if let sceneKey, !timelines.isEmpty { rememberedSpeeds["\(sceneKey)/\(part)"] = stepsPerSecond }
+    }
+
+    private func rememberedSpeed(part: Int) -> Double? {
+        sceneKey.flatMap { rememberedSpeeds["\($0)/\(part)"] }
+    }
+
     public func reset(stepCount: Int, stepsPerSecond: Double) {
+        remember(part: part)
+        sceneKey = nil
         timelines = []
         self.stepCount = stepCount
         self.stepsPerSecond = stepsPerSecond
@@ -270,14 +291,17 @@ public final class Playback {
     }
 
     /// Loads `scene`'s timelines for both parts, keeping the current part, and starts playing at
-    /// the scene's preferred speed (or the first chapter's cue).
-    public func reset(for scene: any VisualizationScene) {
+    /// the speed this scene and part were left at earlier (when `key` names the scene), else the
+    /// scene's preferred speed (or the first chapter's cue, when cues are on).
+    public func reset(for scene: any VisualizationScene, key: String? = nil) {
+        remember(part: part)
+        sceneKey = key
         timelines = [1, 2].map {
             (scene.stepCount(part: $0), scene.preferredStepsPerSecond(part: $0), scene.chapters(part: $0))
         }
         stepCount = timelines[part - 1].steps
         position = 0
-        stepsPerSecond = timelines[part - 1].speed
+        stepsPerSecond = rememberedSpeed(part: part) ?? timelines[part - 1].speed
         enterChapter(at: 0)
         isPlaying = true
     }

@@ -61,4 +61,46 @@ struct PlaybackChapterTests {
         #expect(playback.chapter?.name == .ending)
         #expect(playback.stepsPerSecond == 5)
     }
+
+    final class TwoPartScene: VisualizationScene {
+        let instances = GPU.shared.buffer(count: 1, of: AoCInstance.self)
+        let instanceCount = 0
+        let bounds = SceneBounds(min: .zero, max: SIMD3(1, 1, 1))
+        let stepCount = 100
+        func preferredStepsPerSecond(part: Int) -> Double { part == 1 ? 3 : 30 }
+        func update(_: FrameContext) throws {}
+    }
+
+    /// Each scene and part keeps the speed it was left at; untouched ones start at their own default
+    /// (the middle of the speed slider).
+    @Test func speedIsRememberedPerSceneAndPart() {
+        guard GPU.isAvailable else { return }
+        let playback = Playback()
+        playback.reset(for: TwoPartScene(), key: "day 1")
+        #expect(playback.stepsPerSecond == 3)
+        #expect(playback.preferredStepsPerSecond == 3)
+        playback.stepsPerSecond = 5
+        playback.part = 2
+        #expect(playback.stepsPerSecond == 30)  // part 2 untouched: its own default
+        #expect(playback.preferredStepsPerSecond == 30)
+        playback.stepsPerSecond = 90
+        playback.part = 1
+        #expect(playback.stepsPerSecond == 5)
+
+        playback.reset(for: TwoPartScene(), key: "day 2")
+        #expect(playback.stepsPerSecond == 3)  // another day: its own default
+        playback.stepsPerSecond = 4
+        playback.reset(for: TwoPartScene(), key: "day 1")
+        #expect(playback.stepsPerSecond == 5)
+        playback.part = 2
+        #expect(playback.stepsPerSecond == 90)
+        playback.reset(for: TwoPartScene(), key: "day 2")
+        #expect(playback.stepsPerSecond == 30)  // day 2's part 2 was never touched
+
+        // Without a key nothing is remembered.
+        playback.reset(for: TwoPartScene())
+        playback.stepsPerSecond = 11
+        playback.reset(for: TwoPartScene())
+        #expect(playback.stepsPerSecond == 30)
+    }
 }
