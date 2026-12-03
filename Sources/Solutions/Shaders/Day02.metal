@@ -1,9 +1,9 @@
 // Day 2 — Fulminating Farmland (compute kernels)
 //
-// Two independent GPU compute kernels:
-//   * `day02_travel` (Part 1) — sums the distance of every move in parallel
-//   * `day02_counts` (Part 2) — counts instructions per color so the CPU can evaluate the
-//                               rearranged greedy total in O(1)
+// GPU compute kernels:
+//   * `day02_travel`     (Part 1) — sums the distance of every move in parallel
+//   * `day02_counts`     (Part 2) — counts instructions per color
+//   * `day02_rearranged` (Part 2) — turns those counts into the rearranged greedy total in O(1)
 #include "AoCKernels.h"
 #include "Day02Types.h"
 
@@ -47,15 +47,47 @@ using namespace metal;
 ///   out-of-range lanes contributing 0) so `aoc::reduceAdd` executes in uniform control flow and accumulates each
 ///   color's frequency into `counts[c]`.
 ///
-/// Output -> Final answer (`Day02.part2` -> `Day02.rearrangedDistance`):
-///   CPU reads `counts[0..5]` and evaluates the greedy closed form in reverse-cycle order
-///   `[r(0), v(5), b(4), g(3), y(2), o(1)]`: starting at `at = 0` (red), for each color with
-///   `counts[c] > 0`, add `distance(from: at, to: c) + DAY02_COLORS * (counts[c] - 1)` and set
-///   `at = c`.
+/// Output -> `day02_rearranged`, dispatched right after in the same encoder (`Day02.part2`).
 [[kernel]] void day02_counts(const device uchar* program [[buffer(0)]], device atomic_uint* counts [[buffer(1)]],
                              constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     const uint color = i < params.count ? uint(program[i]) : DAY02_COLORS;  // out of range: counts nowhere
     for (uint c = 0; c < DAY02_COLORS; ++c) {
         aoc::reduceAdd(color == c ? 1u : 0u, &counts[c]);
     }
+}
+
+/// Part 2: the rearranged program's total distance, from the color counts alone.
+///
+/// Inputs (from `Day02.part2`, after `day02_counts` in the same serial encoder):
+///   counts [buffer(0)]  `DAY02_COLORS` instruction counts, one per color (`r, o, y, g, b, v`).
+///   total  [buffer(1)]  2-element `{lo, hi}` 64-bit result.
+///
+/// GPU computation:
+///   The greedy rearrangement always takes the longest move: the color it stands on (a full lap,
+///   `DAY02_COLORS`) while any is left, otherwise the color just behind it in the cycle. So it
+///   uses up the colors in reverse-cycle order `r, v, b, g, y, o`, each once. One thread walks that
+///   order from red: for each color with `counts[c] > 0`, add the move onto it,
+///   `(c + DAY02_COLORS - 1 - at) % DAY02_COLORS + 1`, plus `DAY02_COLORS * (counts[c] - 1)` for
+///   its other instructions, and stand on `c`.
+///
+/// Output -> Final answer (`Day02.part2`):
+///   CPU reads `total.uint64()` (`lo | (hi << 32)`) directly as the Part 2 answer.
+[[kernel]] void day02_rearranged(const device uint* counts [[buffer(0)]], device uint* total [[buffer(1)]],
+                                 uint i [[thread_position_in_grid]]) {
+    if (i != 0) {
+        return;
+    }
+    constexpr uint kOrder[DAY02_COLORS] = {0u, 5u, 4u, 3u, 2u, 1u};
+    uint at = 0;
+    ulong distance = 0;
+    for (uint k = 0; k < DAY02_COLORS; ++k) {
+        const uint color = kOrder[k];
+        const ulong count = counts[color];
+        if (count > 0) {
+            distance += (color + DAY02_COLORS - 1u - at) % DAY02_COLORS + 1u + DAY02_COLORS * (count - 1u);
+            at = color;
+        }
+    }
+    total[0] = uint(distance);
+    total[1] = uint(distance >> 32);
 }

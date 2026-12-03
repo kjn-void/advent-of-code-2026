@@ -16,7 +16,8 @@ import Metal
 /// Part 2 rearranges the program greedily: always the color that goes furthest. That is the
 /// color the robot stands on (6) while any is left, otherwise the one just behind it in the
 /// cycle. So it drains red, then violet, blue, green, yellow and orange, each once, and the total
-/// only depends on how many instructions there are of each color: a GPU histogram of six counts.
+/// only depends on how many instructions there are of each color: a GPU histogram of six counts,
+/// then one GPU thread turns them into the total.
 public final class Day02: Solution {
     public static let id = PuzzleID.day(2)
     public static let title = "Fulminating Farmland"
@@ -56,9 +57,9 @@ public final class Day02: Solution {
 
             • **Count the colors on the GPU** (`day02_counts`): each thread adds its \
             instruction to six SIMD-group sums, one per color.
-            • **Closed form on the CPU:** for each color present, in the order \
-            r, v, b, g, y, o, add the move onto it plus 6 for each further instruction of that \
-            color.
+            • **Closed form on the GPU** (`day02_rearranged`, one thread, right after the \
+            count in the same encoder): for each color present, in the order r, v, b, g, y, o, \
+            add the move onto it plus 6 for each further instruction of that color.
 
             Cost: O(n) to count, then O(1). Playing the greedy out move by move would be \
             O(6n), one move after another.
@@ -73,6 +74,8 @@ public final class Day02: Solution {
     /// Instructions of each color (part 2).
     private let counts: GPUBuffer<UInt32>
     private let histogram: any MTLComputePipelineState
+    /// Turns the counts into part 2's total.
+    private let rearrange: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
@@ -102,6 +105,7 @@ public final class Day02: Solution {
         travel = try gpu.kernel("day02_travel")
         counts = gpu.buffer(count: 6, of: UInt32.self, label: "counts")
         histogram = try gpu.kernel("day02_counts")
+        rearrange = try gpu.kernel("day02_rearranged")
     }
 
     /// Distance from a waypoint of color `from` to the next one of color `to` (6 for the same color).
@@ -119,12 +123,24 @@ public final class Day02: Solution {
         return "\(total.uint64())"
     }
 
+    /// Counts the colors and turns the counts into the rearranged total, both on the GPU
+    /// (`day02_counts`, then `day02_rearranged` in the same encoder).
     public func part2() throws -> String {
-        "\(Self.rearrangedDistance(try colorCounts()))"
+        counts.clear()
+        total.clear()
+        let params = Day02Params(count: UInt32(program.count))
+        try gpu.run("Day02 part 2") { encoder in
+            if !program.isEmpty {
+                encoder.dispatch(histogram, count: program.count, .buffer(program), .buffer(counts), .value(params))
+            }
+            encoder.dispatch(rearrange, count: 1, .buffer(counts), .buffer(total))
+        }
+        return "\(total.uint64())"
     }
 
-    /// Distance the rearranged program travels: each color present, in the order of `rearranged`,
-    /// costs the move onto it plus 6 for each further instruction of that color.
+    /// CPU reference for `day02_rearranged` (tests, and the visualizer's route): the distance the
+    /// rearranged program travels. Each color present, in the order of `rearranged`, costs the move
+    /// onto it plus 6 for each further instruction of that color.
     static func rearrangedDistance(_ counts: [Int]) -> Int {
         var at = 0
         var total = 0
@@ -135,7 +151,7 @@ public final class Day02: Solution {
         return total
     }
 
-    /// Instructions of each color, counted on the GPU.
+    /// Instructions of each color, counted on the GPU (for tests and the visualizer).
     func colorCounts() throws -> [Int] {
         counts.clear()
         if !program.isEmpty {
