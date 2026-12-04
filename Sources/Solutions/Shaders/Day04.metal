@@ -1,0 +1,101 @@
+// Day 4 — Perilous Pier (compute kernels)
+//
+//   * `day04_periods` (Part 1) — one thread per barcode finds its shortest period; SIMD sums
+//   * `day04_giant`   (Part 2) — one thread per candidate period of the joined barcode; atomic min
+//
+// The kernels solve the WHOLE puzzle: Swift only parses the input into buffers, dispatches these
+// kernels in one `gpu.run`, and reads the final answer back (scripts/gpu-lint.py checks this).
+// Sequential steps run in a single-thread kernel; follow-up stages are further dispatches in the
+// same encoder, never CPU code between them.
+#include "AoCKernels.h"
+#include "Day04Types.h"
+
+using namespace metal;
+
+namespace {
+
+/// Whether `period` instructions can print the barcode `codes[0..<length]` (0 = `?`): every
+/// readable color must equal the nearest readable color a whole number of periods before it.
+/// Comparing with the nearest one is enough, since equality chains through the rest.
+bool repeatsEvery(const device uchar* codes, uint length, uint period) {
+    for (uint i = period; i < length; ++i) {
+        if (codes[i] == 0) {
+            continue;
+        }
+        for (uint j = i - period;; j -= period) {
+            if (codes[j] != 0) {
+                if (codes[j] != codes[i]) {
+                    return false;
+                }
+                break;
+            }
+            if (j < period) {
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+/// Part 1: the total of every barcode's shortest repeating period.
+///
+/// Inputs (from `Day04.part1`):
+///   colors   [buffer(0)]  Color codes of all barcodes back to back, parsed in `Day04.init`:
+///                         0 for `?`, then `r o y g b v` as 1...6.
+///   barcodes [buffer(1)]  `params.count` records `(offset into colors, length)`, one per barcode.
+///   total    [buffer(2)]  Zeroed 2-element `{lo, hi}` 64-bit atomic accumulator.
+///   params   [buffer(3)]  `Day04Params { count }` = number of barcodes.
+///
+/// GPU computation:
+///   One thread per barcode tries `p = 1, 2, …` and stops at the first period every readable color
+///   agrees with (the whole length always works). Out-of-range threads contribute 0, and
+///   `aoc::reduceAdd64` adds the periods per SIMD-group into `total`.
+///
+/// Output -> Final answer (`Day04.part1`):
+///   CPU reads `total.uint64()` (`lo | (hi << 32)`) directly as the Part 1 answer.
+[[kernel]] void day04_periods(const device uchar* colors [[buffer(0)]], const device uint2* barcodes [[buffer(1)]],
+                              device atomic_uint* total [[buffer(2)]], constant Day04Params& params [[buffer(3)]],
+                              uint i [[thread_position_in_grid]]) {
+    uint period = 0;
+    if (i < params.count) {
+        const uint2 barcode = barcodes[i];
+        const device uchar* codes = colors + barcode.x;
+        period = barcode.y;
+        for (uint p = 1; p < barcode.y; ++p) {
+            if (repeatsEvery(codes, barcode.y, p)) {
+                period = p;
+                break;
+            }
+        }
+    }
+    aoc::reduceAdd64(period, total);
+}
+
+/// Part 2: the shortest period of all barcodes joined into one.
+///
+/// Inputs (from `Day04.part2`):
+///   colors [buffer(0)]  The same color codes as part 1. Parsing skipped the newlines, so the first
+///                       `params.count` codes are exactly the giant barcode.
+///   best   [buffer(1)]  1-element atomic minimum, preset to `params.count` (always a valid period).
+///   params [buffer(2)]  `Day04Params { count }` = length of the giant barcode.
+///
+/// GPU computation:
+///   Thread `i` tests the period `p = i + 1` with the same nearest-readable-color check as part 1,
+///   over the whole barcode. It skips the test if `best` is already at or below `p`, and lowers
+///   `best` with `atomic_fetch_min` if `p` fits. The minimum over all threads is the answer, no
+///   matter in which order they finish.
+///
+/// Output -> Final answer (`Day04.part2`):
+///   CPU reads `best[0]` directly as the Part 2 answer.
+[[kernel]] void day04_giant(const device uchar* colors [[buffer(0)]], device atomic_uint* best [[buffer(1)]],
+                            constant Day04Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    const uint period = i + 1;
+    if (period >= params.count || period >= atomic_load_explicit(best, memory_order_relaxed)) {
+        return;
+    }
+    if (repeatsEvery(colors, params.count, period)) {
+        atomic_fetch_min_explicit(best, period, memory_order_relaxed);
+    }
+}

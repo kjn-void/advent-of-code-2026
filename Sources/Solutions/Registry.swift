@@ -10,6 +10,7 @@ public enum Registry {
         Day01.self,
         Day02.self,
         Day03.self,
+        Day04.self,
             // new-day: insert above
     ].sorted { $0.id < $1.id }
 
