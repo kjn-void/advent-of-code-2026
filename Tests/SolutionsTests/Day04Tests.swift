@@ -178,6 +178,48 @@ struct Day04Tests {
         #expect(try solution.part2() == "\(Self.shortestPeriod(lines.joined()))")
     }
 
+    /// Part 2's race: every lane stops where a tape of `p` instructions first disagrees with the
+    /// barcode, the smallest survivor is the solver's answer, and the timeline runs demo, race,
+    /// best, done in order with each thread's head moving forward.
+    @Test @MainActor func raceMatchesReference() throws {
+        var random = SplitMix64(seed: 2026_0402)
+        let alphabet = Array("?roygbv")
+        let pattern = (0..<23).map { _ in alphabet[Int(random.next() % 6) + 1] }
+        let joined = String(
+            (0..<400).map { i -> Character in random.next().isMultiple(of: 3) ? pattern[i % 23] : "?" })
+        for text in [Self.examples[0].input, joined] {
+            let colors = Array(text.filter { $0 != "\n" })
+            let scene = try #require(try Day04.makeScene(input: Input(text), gpu: .shared) as? Day04Scene)
+            let race = scene.race
+            #expect(race.fails == (1..<colors.count).map { Self.firstClash(colors, period: $0) ?? colors.count })
+            let solution = try Day04(input: Input(text), gpu: .shared)
+            #expect("\(race.answer)" == (try solution.part2()))
+
+            var phases: [Day04Race.Phase] = []
+            var last: (thread: Int, head: Double)?
+            for k in 0...Int(race.end * 10) + 20 {
+                let state = race.state(at: Double(k) / 10)
+                if phases.last != state.phase { phases.append(state.phase) }
+                if let last, last.thread == state.thread { #expect(state.head >= last.head) }
+                #expect(state.head <= Double(state.threadFail) + 0.8)
+                last = (state.thread, state.head)
+            }
+            #expect(phases == (race.demo == nil ? [.race, .best, .done] : [.demo, .race, .best, .done]))
+        }
+    }
+
+    /// Where a tape of `period` instructions, built from the first readable colors, first meets a
+    /// color it can't print; nil when it prints them all.
+    static func firstClash(_ colors: [Character], period: Int) -> Int? {
+        var instructions: [Int: Character] = [:]
+        return colors.indices.first { i in
+            guard colors[i] != "?" else { return false }
+            if let chosen = instructions[i % period] { return chosen != colors[i] }
+            instructions[i % period] = colors[i]
+            return false
+        }
+    }
+
     /// Straight from the definition: the smallest `p` such that the printed sequence
     /// `instructions[i % p]` can match every readable color, checked by building it.
     static func shortestPeriod(_ barcode: String) -> Int {

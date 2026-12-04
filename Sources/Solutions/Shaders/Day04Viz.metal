@@ -2,11 +2,10 @@
 //
 // One instance buffer, three views (see Day04Types.h for the layout):
 //   * main view (left)    part 1: the dock, with one container (a barcode) and the instruction
-//                         tape being tried on it; part 2: the top-left corner of the joined
-//                         barcode laid out as a raster `p` colors wide
+//                         tape being tried on it; part 2: one GPU thread's tape of `p` instructions
 //   * minimap (right)     part 1: the pier, where finished containers stack four high;
-//                         part 2: the whole raster, like a TV picture
-//   * score board (top)   the running total (part 1) or `p` (part 2), and a label
+//                         part 2: the race, a lane per candidate period
+//   * score board (top)   the running total (part 1) or colors checked / the answer (part 2), and a label
 //
 // Part 1, per barcode (`t`, Day04Scene's time map):
 //   0     -> 0.10  the container slides onto the dock
@@ -18,14 +17,20 @@
 //   0.78  -> 0.90  the tape repaints the rusty `?` stripes (the total pops at 0.82)
 //   0.90  -> 1     the container lifts off; it lands on the pier from 0.92
 //
-// Part 2, per period `p`:
-//   0    -> 0.30  the raster re-wraps from `p - 1` colors per row to `p` (a slipping horizontal hold)
-//   0.30 -> 0.45  column markers turn red (two colors clash in that column) or green, and the
-//                 clashing pair rises out of the raster
-//   0.45 -> 0.95  at the answer only: the `?` cells take their column's color, row by row
+// Part 2 (Day04Race): `day04_giant` runs one thread per period `p`; thread `p` reads the joined
+// barcode in order, and color `i` must match instruction `i mod p` (the first readable color that
+// landed there). The close-up lays the barcode out under the tape, `p` colors per row, so each
+// color sits under its instruction, and shows a window on the first DAY04_CLOSE_COLS columns.
+// Stepping (the demo and the near miss's clash), within one color (the fraction of `head`):
+//   0   -> 0.5  a copy of the color rises up its column to the instruction (a `?` just dims)
+//   0.5 -> 1    it writes the instruction (first readable color), matches it (green), or clashes
+//               (red; the thread stops and its tape dims)
+// The answer's rows line up into one color per column; in the finale its `?` cells fill in.
+// The race draws every thread's lane growing with `clock`; a lane stops at its first clash (a red
+// cap), the periods that fit run to the end (green), and `bestLane` (the atomic minimum) rises
+// over them to the smallest, which turns gold.
 //
-// `day04_clear` and `day04_columns` run before `day04_instances` in part 2, to find each column's
-// color and first clash for the current `p`.
+// `day04_first_clash` runs once when the scene is made, to find where each lane stops.
 #include "AoCKernels.h"
 #include "Day04Types.h"
 
@@ -37,8 +42,9 @@ constant float kContainerY = 0.85f;  // container cells' center on the dock
 constant float kTapeY = 3.7f;
 constant float kGhostY = 2.5f;
 constant float kArcZ = 1.35f;
-constant float kPileGap = 2.4f;      // rows of piles on the pier
-constant float kScreenTilt = 0.32f;  // part 2's screen leans back to face the camera (Day04Scene.screenTilt)
+constant float kPileGap = 2.4f;    // rows of piles on the pier
+constant float kRasterGap = 1.8f;  // rows between the tape and the raster under it (Day04Scene.rasterGap)
+constant float kTapeTilt = 0.32f;  // part 2's tape leans back to face the camera (Day04Scene.tapeTilt)
 
 /// `?`, then r o y g b v.
 constant float3 kPalette[7] = {
@@ -216,111 +222,305 @@ static AoCInstance pierDeck(constant Day04VizParams& p) {
                float3(0.22f, 0.24f, 0.27f));
 }
 
-// ---- Part 2: the raster ----
+// ---- Part 2: one thread's tape over its raster ----
 
-/// Where color `k` sits in a raster `width` colors wide: (column, row). A fractional width is the
-/// slipping picture between two periods.
-static float2 rasterAt(uint k, float width) {
-    const float row = floor((float(k) + 0.5f) / width);
-    return float2(float(k) - row * width, row);
+/// A point in the close-up, which leans back to face the camera: `row` 0 (the tape) on top, `out`
+/// toward the viewer.
+static float3 onTape(float column, float row, float out) {
+    return float3(column, -row * cos(kTapeTilt) + out * sin(kTapeTilt) + 1.0f,
+                  row * sin(kTapeTilt) + out * cos(kTapeTilt));
 }
 
-/// A point on the close-up's screen, which stands like a monitor leaning back to face the camera:
-/// `row` 0 on top, `out` toward the viewer.
-static float3 onScreen(float column, float row, float out) {
-    const float height = float(DAY04_WINDOW_ROWS) - row;
-    return float3(column, height * cos(kScreenTilt) + out * sin(kScreenTilt),
-                  -height * sin(kScreenTilt) + out * cos(kScreenTilt));
+/// Instruction `c`'s slot on the tape.
+static float3 slotAt(uint c, float out) {
+    return onTape(float(c), 0.0f, out);
 }
 
-static float rasterWidth(constant Day04VizParams& p) {
-    return p.p <= 1u ? 1.0f : mix(float(p.p - 1u), float(p.p), p.wrap);
+/// Where color `k` sits in the raster window, under its instruction.
+static float3 cellAt(uint k, constant Day04VizParams& p, float out) {
+    return onTape(float(k % p.tapePeriod), kRasterGap + float(k / p.tapePeriod - p.rowStart), out);
 }
 
-/// Color of cell `k`: its own, or at the answer its column's once the fill reaches its row.
-static float3 rasterColor(uint k, float row, float rows, const device uchar* colors, const device uint4* columns,
-                          constant Day04VizParams& p) {
-    const uchar code = colors[k];
-    if (code != 0 || p.fill <= 0.0f) {
-        return kPalette[code];
-    }
-    const float reached = saturate(p.fill * (rows + 2.0f) - row);
-    const uint column = columns[k % p.p].x;
-    return mix(kPalette[0], column != 0 ? kPalette[column] : kPrimer, ease(reached * 1.5f));
+/// Whether color `k` is in the window.
+static bool inWindow(uint k, constant Day04VizParams& p) {
+    const uint row = k / p.tapePeriod;
+    return k < p.colorCount && k % p.tapePeriod < p.closeCols && row >= p.rowStart && row < p.rowStart + p.rowCount;
 }
 
-static AoCInstance windowCell(uint k, const device uchar* colors, const device uint4* columns,
-                              constant Day04VizParams& p) {
-    if (k >= p.colorCount) {
-        return hidden();
-    }
-    const float width = rasterWidth(p);
-    const float2 at = rasterAt(k, width);
-    if (at.x > float(DAY04_WINDOW_COLS) - 0.5f || at.y > float(DAY04_WINDOW_ROWS) - 0.5f) {
-        return hidden();
-    }
-    const float rows = ceil(float(p.colorCount) / float(p.p));
-    float3 color = rasterColor(k, at.y, rows, colors, columns, p);
-    float z = 0.0f;
-    float depth = 0.5f;
-    if (p.marks > 0.0f && colors[k] != 0) {
-        // The clashing pair rises out of its column.
-        const uint4 column = columns[k % p.p];
-        const uint row = k / p.p;
-        if (column.z != DAY04_NONE && (row == column.y || row == column.z)) {
-            const float rise = ease(p.marks);
-            z += rise * 0.8f;
-            depth *= 1.0f + rise;
-            color = mix(color, float3(1.0f), 0.2f * rise * (0.5f + 0.5f * sin(p.time * 7.0f)));
+/// Colors the thread has finished checking: those before the head, the one under it once it has
+/// landed, and none past its clash.
+static uint checkedEnd(constant Day04VizParams& p) {
+    const uint i = uint(max(p.head, 0.0f));
+    const uint end = i + (p.head - float(i) >= 0.5f ? 1u : 0u);
+    return min(min(end, p.threadFail + 1u), p.colorCount);
+}
+
+/// The instruction in `slot`: the first readable color among slot, slot + p, … before `end`.
+static uchar instruction(const device uchar* colors, uint slot, uint end, uint period) {
+    for (uint k = slot; k < end; k += period) {
+        if (colors[k] != 0) {
+            return colors[k];
         }
     }
-    const float wave = p.fill > 0.0f ? sin(saturate(p.fill * (rows + 2.0f) - at.y) * M_PI_F) : 0.0f;
-    return box(onScreen(at.x, at.y, z + 0.4f * wave), float3(0.88f, 0.88f, depth), color);
+    return 0;
 }
 
-/// Column `c`'s marker above the raster: red when it holds two different colors, green otherwise.
-static AoCInstance columnMarker(uint c, const device uint4* columns, constant Day04VizParams& p) {
-    if (c >= p.p || p.marks <= 0.0f) {
+static bool threadDead(constant Day04VizParams& p) {
+    return p.threadFail < p.colorCount && p.head >= float(p.threadFail) + 0.5f;
+}
+
+/// What color `i` does to its instruction: 0 skipped (`?`), 1 writes it, 2 matches, 3 clashes.
+static uint outcome(const device uchar* colors, uint i, constant Day04VizParams& p) {
+    const uchar code = colors[i];
+    if (code == 0) {
+        return 0;
+    }
+    const uchar prior = instruction(colors, i % p.tapePeriod, i, p.tapePeriod);
+    return prior == 0 ? 1u : prior == code ? 2u : 3u;
+}
+
+/// How far the finale's fill has reached row `row` of the answer's raster (0..1).
+static float fillReached(float row, constant Day04VizParams& p) {
+    return saturate(p.finale * (float(p.rowCount) + 3.0f) - row);
+}
+
+/// Instruction `c` on the tape: the first readable color its column has shown, rust until then.
+static AoCInstance tapeSlot(uint c, const device uchar* colors, constant Day04VizParams& p) {
+    if (p.tapePeriod == 0 || c >= p.closeCols) {
         return hidden();
     }
-    const bool clash = columns[c].z != DAY04_NONE;
-    const float grow = ease(p.marks * 1.5f - float(c) / float(DAY04_WINDOW_COLS) * 0.5f);
-    const float3 color = clash ? kClash : kFits;
-    return box(onScreen(float(c), -1.4f, 0.0f), float3(0.88f, 1.2f * grow, 0.3f), color, grow);
+    const uint end = checkedEnd(p);
+    const uchar code = instruction(colors, c, end, p.tapePeriod);
+    float3 color = code != 0 ? kPalette[code] : kPalette[0] * 0.7f;
+    float depth = code != 0 ? 0.7f : 0.3f;
+    float out = 0.0f;
+    // Just written by the color under the head: pop.
+    const uint i = uint(max(p.head, 0.0f));
+    if (i < end && i % p.tapePeriod == c && colors[i] != 0 && instruction(colors, c, i, p.tapePeriod) == 0) {
+        const float pop = sin(aoc::linear(p.head - float(i), 0.5f, 1.0f) * M_PI_F);
+        depth *= 1.0f + 0.8f * pop;
+        color = mix(color, float3(1.0f), 0.3f * pop);
+    }
+    if (threadDead(p)) {
+        if (c == p.threadFail % p.tapePeriod) {
+            color = mix(color, kClash, 0.35f + 0.25f * sin(p.time * 7.0f));
+            out = 0.2f;
+        } else {
+            color *= 0.45f;
+        }
+    } else if (code == 0 && p.finale > 0.0f) {
+        color = mix(color, kPrimer, ease(fillReached(0.0f, p)));  // an instruction no color reads
+        depth = 0.7f;
+    }
+    return box(slotAt(c, out + depth * 0.5f), float3(0.86f, 0.86f, depth), color);
 }
 
-/// Color `k` on the minimap, which fits the whole raster into `miniSize`.
-static AoCInstance tvCell(uint k, const device uchar* colors, const device uint4* columns, constant Day04VizParams& p) {
+/// Window cell `n` (row-major): a color of the raster. Checked colors show their outcome, the one
+/// being checked rises, unread ones are dim; in the finale the answer's `?` cells take their
+/// column's instruction.
+static AoCInstance rasterCell(uint n, const device uchar* colors, constant Day04VizParams& p) {
+    if (p.tapePeriod == 0 || n / p.closeCols >= p.rowCount) {
+        return hidden();
+    }
+    const uint row = p.rowStart + n / p.closeCols;
+    const uint k = row * p.tapePeriod + n % p.closeCols;
     if (k >= p.colorCount) {
         return hidden();
     }
-    const float width = rasterWidth(p);
-    const float2 at = rasterAt(k, width);
-    const float rows = ceil(float(p.colorCount) / width);
-    const float2 cell = p.miniSize / float2(width, rows);
-    const float3 color = rasterColor(k, at.y, ceil(float(p.colorCount) / float(p.p)), colors, columns, p);
-    return box(float3((at.x + 0.5f) * cell.x, 0.1f, (at.y + 0.5f) * cell.y), float3(cell.x, 0.2f, cell.y), color);
+    const uint i = uint(max(p.head, 0.0f));
+    const uchar code = colors[k];
+    float3 color = kPalette[code];
+    float depth = code != 0 ? 0.5f : 0.2f;
+    float alpha = 1.0f;
+    if (k > i || k > p.threadFail) {
+        color *= 0.4f;  // not read yet
+        alpha = 0.8f;
+    } else if (k == i && !threadDead(p) && p.stepping != 0) {
+        depth *= 1.6f;
+    } else if (code == 0) {
+        color *= 0.6f;
+        if (p.finale > 0.0f) {
+            const float reached = ease(fillReached(float(row - p.rowStart) + 1.0f, p) * 1.5f);
+            const uchar column = instruction(colors, k % p.tapePeriod, p.colorCount, p.tapePeriod);
+            color = mix(color, column != 0 ? kPalette[column] : kPrimer, reached);
+            depth = mix(depth, 0.5f, reached);
+        }
+    } else {
+        const uint result = outcome(colors, k, p);
+        color = mix(color, result == 3u ? kClash : float3(1.0f), result == 3u ? 0.35f : 0.08f);
+    }
+    if (k == p.threadFail && threadDead(p)) {
+        color = mix(kPalette[code], float3(1.0f), 0.15f + 0.1f * sin(p.time * 7.0f));
+        depth = 0.9f;
+    }
+    if (p.finale > 0.0f) {
+        color *= 1.0f + 0.2f * p.finale * (0.5f + 0.5f * sin(p.time * 4.0f + float(k % p.tapePeriod) * 0.37f));
+    }
+    return box(cellAt(k, p, depth * 0.5f), float3(0.86f, 0.86f, depth), color, alpha);
 }
 
-/// Side `side` of the main view's frame on the minimap: top, bottom, left, right.
-static AoCInstance tvFrame(uint side, constant Day04VizParams& p) {
-    if (p.finale > 0.0f) {
+/// The read head: a frame around the color being checked while it is in the window, red around
+/// the clash once the thread has stopped.
+static AoCInstance readHead(constant Day04VizParams& p) {
+    const bool dead = threadDead(p);
+    const uint i = dead ? p.threadFail : uint(max(p.head, 0.0f));
+    if (p.tapePeriod == 0 || !inWindow(i, p) || p.finale > 0.0f) {
         return hidden();
     }
-    const float width = rasterWidth(p);
-    const float rows = ceil(float(p.colorCount) / width);
-    const float2 cell = p.miniSize / float2(width, rows);
-    const float2 hi = min(float2(DAY04_WINDOW_COLS, DAY04_WINDOW_ROWS), float2(width, rows)) * cell;
-    const float2 c = hi * 0.5f;
-    const float thick = 0.5f;
-    const float3 color = float3(0.95f, 0.97f, 1.0f);
-    return side < 2u ? box(float3(c.x, 0.5f, side == 0u ? 0.0f : hi.y), float3(hi.x + thick, 0.2f, thick), color, 0.8f)
-                     : box(float3(side == 2u ? 0.0f : hi.x, 0.5f, c.y), float3(thick, 0.2f, hi.y + thick), color, 0.8f);
+    const float pulse = dead ? 1.0f + 0.08f * sin(p.time * 7.0f) : 1.0f;
+    return box(cellAt(i, p, -0.15f), float3(1.2f, 1.2f, 0.2f) * pulse, dead ? kClash : float3(0.95f, 0.97f, 1.0f),
+               0.9f);
 }
 
-static AoCInstance tvBacking(constant Day04VizParams& p) {
-    return box(float3(p.miniSize.x * 0.5f, -0.1f, p.miniSize.y * 0.5f),
-               float3(p.miniSize.x + 2.0f, 0.2f, p.miniSize.y + 2.0f), float3(0.05f, 0.05f, 0.06f));
+/// While stepping: a copy of the color being checked rises up its column to the instruction and
+/// shows the outcome.
+static AoCInstance incomingColor(const device uchar* colors, constant Day04VizParams& p) {
+    const uint i = uint(max(p.head, 0.0f));
+    if (p.stepping == 0 || p.tapePeriod == 0 || !inWindow(i, p) || colors[i] == 0) {
+        return hidden();
+    }
+    const float frac = p.head - float(i);
+    const uint result = outcome(colors, i, p);
+    const uint c = i % p.tapePeriod;
+    float3 at = mix(cellAt(i, p, 0.9f), slotAt(c, 0.9f), ease(frac * 2.0f));
+    float3 color = kPalette[colors[i]];
+    float alpha = 1.0f;
+    const float after = aoc::linear(frac, 0.5f, 1.0f);
+    if (frac >= 0.5f) {
+        if (result == 1u) {
+            at = slotAt(c, 0.9f * (1.0f - ease(after * 2.0f)));  // sinks into the instruction
+            alpha = after < 0.5f ? 1.0f : 0.0f;
+        } else if (result == 2u) {
+            color = mix(color, kFits, 0.6f * (1.0f - after));
+            alpha = 1.0f - ease(after);
+        } else {
+            color = mix(color, kClash, 0.3f + 0.2f * sin(p.time * 7.0f));
+            at = slotAt(c, 1.2f);
+        }
+    }
+    if (alpha <= 0.01f) {
+        return hidden();
+    }
+    return box(at, float3(0.7f, 0.7f, 0.45f), color, alpha);
+}
+
+/// While stepping: the column from the color being checked up to its instruction (and from the
+/// clash, once the thread has stopped).
+static AoCInstance checkLink(const device uchar* colors, constant Day04VizParams& p) {
+    const bool dead = threadDead(p);
+    const uint i = dead ? p.threadFail : uint(max(p.head, 0.0f));
+    if ((p.stepping == 0 && !dead) || p.tapePeriod == 0 || !inWindow(i, p) || colors[i] == 0) {
+        return hidden();
+    }
+    const uint result = outcome(colors, i, p);
+    const float3 from = cellAt(i, p, 0.05f);
+    const float3 to = slotAt(i % p.tapePeriod, 0.05f);
+    const float3 color = result == 3u ? kClash : result == 2u ? kFits : float3(0.9f, 0.92f, 1.0f);
+    const float span = distance(from, to);
+    // A box can't tilt, so it spans the tilted column's height and depth between the two.
+    const float alpha = dead ? 0.85f : 0.7f * aoc::phase(p.head - float(i), 0.0f, 0.15f);
+    return box((from + to) * 0.5f, float3(dead ? 0.18f : 0.12f, span * cos(kTapeTilt), span * sin(kTapeTilt) + 0.05f),
+               color, alpha);
+}
+
+// ---- Part 2: the race ----
+
+/// Lane geometry on the minimap: x along the colors checked, z down the periods (1 on top), both
+/// logarithmic so the near misses around the answer get room.
+static float raceX(float colors, constant Day04VizParams& p) {
+    return log(1.0f + colors) / log(1.0f + float(p.colorCount)) * p.raceSize.x;
+}
+
+static float raceZ(float period, constant Day04VizParams& p) {
+    return log(max(period, 1.0f)) / log(float(p.lanes) + 1.0f) * p.raceSize.y;
+}
+
+static AoCInstance laneBar(float from, float to, float z, float thickness, float3 color, constant Day04VizParams& p,
+                           float alpha = 1.0f) {
+    const float x0 = raceX(from, p);
+    const float x1 = raceX(to, p);
+    if (x1 - x0 <= 0.001f) {
+        return hidden();
+    }
+    return box(float3((x0 + x1) * 0.5f, 0.1f, z), float3(x1 - x0, 0.2f, thickness), color, alpha);
+}
+
+/// Row `r` of lanes (its periods: Day04Scene.rowPeriods): a bar to where its last wrong period
+/// clashes, or a red cap there once it has (`cap`).
+static AoCInstance raceRow(uint r, bool cap, const device uint* rowFails, constant Day04VizParams& p) {
+    if (r >= p.raceRows) {
+        return hidden();
+    }
+    const uint fail = rowFails[r];
+    if (fail == 0) {
+        return hidden();
+    }
+    const float rowHeight = p.raceSize.y / float(p.raceRows);
+    const float z = (float(r) + 0.5f) * rowHeight;
+    const bool dead = p.clock >= float(fail) + 0.5f;
+    if (cap) {
+        if (!dead) {
+            return hidden();
+        }
+        const float x = raceX(float(fail), p);
+        return box(float3(x, 0.15f, z), float3(0.35f, 0.25f, rowHeight * 1.05f), kClash);
+    }
+    const float3 running = float3(0.45f, 0.70f, 0.95f);
+    const float3 stopped = float3(0.24f, 0.12f, 0.12f);
+    return laneBar(0.0f, min(p.clock, float(fail)), z, rowHeight * 1.02f, dead ? stopped : running, p);
+}
+
+/// Lane of a period that fits: green once it has checked every color; when the atomic minimum's
+/// line passes it, grey (discarded), or gold if it is the answer.
+static AoCInstance survivorLane(uint s, const device uint* survivors, constant Day04VizParams& p) {
+    if (s >= min(p.survivorCount, uint(DAY04_SURVIVORS))) {
+        return hidden();
+    }
+    const uint period = survivors[s];
+    const bool done = p.clock >= float(p.colorCount);
+    float3 color = done ? kFits : float3(0.55f, 0.80f, 1.0f);
+    float thickness = max(p.raceSize.y / float(p.raceRows) * 1.6f, 0.45f);
+    if (p.bestLane >= 0.0f && p.bestLane <= float(period) + 0.5f) {
+        if (period == p.best && p.bestLane <= float(p.best) + 0.01f) {
+            color = mix(float3(1.0f, 0.80f, 0.25f), float3(1.0f), 0.25f * (0.5f + 0.5f * sin(p.time * 5.0f)));
+            thickness *= 1.6f;
+        } else if (period != p.best) {
+            color = float3(0.35f, 0.40f, 0.38f);
+        }
+    }
+    return laneBar(0.0f, min(p.clock, float(p.colorCount)), raceZ(float(period) + 0.5f, p), thickness, color, p);
+}
+
+/// The close-up's thread, outlined in its lane.
+static AoCInstance featuredLane(const device uint* fails, constant Day04VizParams& p) {
+    if (p.tapePeriod == 0 || p.tapePeriod > p.lanes || p.finale > 0.0f) {
+        return hidden();
+    }
+    const float end = min(p.clock, float(fails[p.tapePeriod - 1u]));
+    return laneBar(0.0f, max(end, 1.0f), raceZ(float(p.tapePeriod) + 0.5f, p), 0.3f, float3(1.0f), p, 0.9f);
+}
+
+/// The colors every thread has checked so far.
+static AoCInstance raceFront(constant Day04VizParams& p) {
+    if (p.clock <= 0.0f || p.clock >= float(p.colorCount)) {
+        return hidden();
+    }
+    return box(float3(raceX(p.clock, p), 0.3f, p.raceSize.y * 0.5f), float3(0.12f, 0.1f, p.raceSize.y),
+               float3(0.9f, 0.95f, 1.0f), 0.45f);
+}
+
+/// The atomic minimum's line.
+static AoCInstance bestLine(constant Day04VizParams& p) {
+    if (p.bestLane < 0.0f) {
+        return hidden();
+    }
+    return box(float3(p.raceSize.x * 0.5f, 0.35f, raceZ(p.bestLane + 0.5f, p)),
+               float3(p.raceSize.x + 2.0f, 0.1f, 0.22f), float3(1.0f, 0.80f, 0.25f), 0.9f);
+}
+
+static AoCInstance raceBacking(constant Day04VizParams& p) {
+    return box(float3(p.raceSize.x * 0.5f, -0.1f, p.raceSize.y * 0.5f),
+               float3(p.raceSize.x + 2.0f, 0.2f, p.raceSize.y + 2.0f), float3(0.07f, 0.08f, 0.10f));
 }
 
 // ---- Score board ----
@@ -357,42 +557,34 @@ static AoCInstance scorePixel(uint slot, uint pixel, constant Day04VizParams& p)
     return box(float3(x, y, 0.0f), float3(pixelSize * 0.92f, pixelSize * 0.92f, 0.6f), color);
 }
 
-constant uchar kLabelWords[5][6] = {
-    {' ', ' ', ' ', ' ', ' ', ' '}, {'t', 'a', 'p', 'e', ' ', ' '}, {'d', 'o', 'n', 'e', ' ', ' '},
-    {'c', 'l', 'a', 's', 'h', ' '}, {'f', 'i', 't', 's', ' ', ' '},
+/// The DAY04_LABEL_* words, then a number at character 7 for the words that take one.
+constant uchar kLabelWords[7][7] = {
+    {' ', ' ', ' ', ' ', ' ', ' ', ' '}, {'t', 'a', 'p', 'e', ' ', ' ', ' '}, {'d', 'o', 'n', 'e', ' ', ' ', ' '},
+    {'t', 'h', 'r', 'e', 'a', 'd', ' '}, {'a', 'l', 'i', 'v', 'e', ' ', ' '}, {'f', 'i', 't', ' ', ' ', ' ', ' '},
+    {'b', 'e', 's', 't', ' ', ' ', ' '},
 };
 
-/// Character `index` of the label: "tape 3" / "done" (part 1), "clash 12" / "fits" (part 2).
-static uchar labelChar(uint index, uint clashes, constant Day04VizParams& p) {
-    uint word = 0;
-    uint number = 0;
-    if (p.part == 1) {
-        word = p.barcode == DAY04_NONE ? 2u : p.trial != 0 ? 1u : 0u;
-        number = word == 1u ? p.trial : 0u;
-    } else {
-        word = clashes == 0 ? 4u : 3u;
-        number = clashes;
-    }
-    if (index < 6u) {
+static uchar labelChar(uint index, constant Day04VizParams& p) {
+    const uint word = min(p.labelWord, 6u);
+    if (index < 7u) {
         return kLabelWords[word][index];
     }
-    const uint digits = digitCount(number);
-    const bool hasNumber = word == 1u || word == 3u;
-    return hasNumber && index - 6u < digits ? uchar('0' + digitAt(number, index - 6u, digits)) : uchar(' ');
+    const bool hasNumber =
+        word == DAY04_LABEL_TAPE || word == DAY04_LABEL_THREAD || word == DAY04_LABEL_ALIVE || word == DAY04_LABEL_FIT;
+    const uint digits = digitCount(p.labelNumber);
+    return hasNumber && index - 7u < digits ? uchar('0' + digitAt(p.labelNumber, index - 7u, digits)) : uchar(' ');
 }
 
-static AoCInstance labelPixel(uint index, uint pixel, uint clashes, constant Day04VizParams& p) {
-    const uchar c = labelChar(index, clashes, p);
+static AoCInstance labelPixel(uint index, uint pixel, constant Day04VizParams& p) {
+    const uchar c = labelChar(index, p);
     const uint col = pixel % 5u;
     const uint row = pixel / 5u;
     if (!aoc::glyphPixel(c, col, row)) {
         return hidden();
     }
-    const bool good = (p.part == 2 && clashes == 0) || (p.part == 1 && p.trial != 0 && p.clashFrom == DAY04_NONE);
-    const bool bad = (p.part == 2 && clashes != 0) || (p.part == 1 && p.trial != 0 && p.clashFrom != DAY04_NONE);
-    const float3 color = good  ? float3(0.55f, 1.0f, 0.60f)
-                         : bad ? float3(1.0f, 0.55f, 0.50f)
-                               : float3(0.62f, 0.74f, 0.80f);
+    const float3 color = p.labelTone == 1u   ? float3(0.55f, 1.0f, 0.60f)
+                         : p.labelTone == 2u ? float3(1.0f, 0.55f, 0.50f)
+                                             : float3(0.62f, 0.74f, 0.80f);
     const float pixelSize = 0.6f;
     const float x = -56.0f + float(index * 6u + col) * pixelSize;
     const float y = (3.0f - float(row)) * pixelSize;
@@ -401,53 +593,45 @@ static AoCInstance labelPixel(uint index, uint pixel, uint clashes, constant Day
 
 // ---- Kernels ----
 
-/// Resets the clashing-column count before `day04_columns`.
-[[kernel]] void day04_clear(device atomic_uint* clashes [[buffer(0)]], uint i [[thread_position_in_grid]]) {
-    if (i == 0) {
-        atomic_store_explicit(clashes, 0u, memory_order_relaxed);
-    }
-}
-
-/// Inputs: the joined barcode (`colors`) and `p`.
-/// GPU computation: thread `c` walks column `c` of the raster `p` colors wide, top to bottom.
-/// Output -> `columns[c]` = (first readable color, its row, the first row with a different color or
-/// DAY04_NONE, 0), and `clashes` counts the columns that hold two colors.
-[[kernel]] void day04_columns(const device uchar* colors [[buffer(0)]], device uint4* columns [[buffer(1)]],
-                              device atomic_uint* clashes [[buffer(2)]], constant Day04VizParams& p [[buffer(3)]],
-                              uint c [[thread_position_in_grid]]) {
-    if (c >= p.p) {
+/// Inputs: the joined barcode (`colors`, parsed in `Day04.init`) and its length (`params.count`).
+/// GPU computation: thread `i` repeats `day04_giant`'s check for the period `p = i + 1`, but records
+/// where it fails instead of whether.
+/// Output -> `fails[i]`: the first color that clashes with the nearest readable color a whole number
+/// of periods before it, or `params.count` when `p` fits. Day04Scene reads it once to draw the race.
+[[kernel]] void day04_first_clash(const device uchar* colors [[buffer(0)]], device uint* fails [[buffer(1)]],
+                                  constant Day04Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    const uint period = i + 1;
+    if (period >= params.count) {
         return;
     }
-    uint4 column = uint4(0u, DAY04_NONE, DAY04_NONE, 0u);
-    for (uint k = c, row = 0; k < p.colorCount; k += p.p, ++row) {
-        const uchar code = colors[k];
-        if (code == 0) {
+    uint fail = params.count;
+    for (uint k = period; k < params.count && fail == params.count; ++k) {
+        if (colors[k] == 0) {
             continue;
         }
-        if (column.x == 0) {
-            column.x = code;
-            column.y = row;
-        } else if (code != column.x) {
-            column.z = row;
-            break;
+        for (uint j = k - period;; j -= period) {
+            if (colors[j] != 0) {
+                fail = colors[j] != colors[k] ? k : fail;
+                break;
+            }
+            if (j < period) {
+                break;
+            }
         }
     }
-    columns[c] = column;
-    if (column.z != DAY04_NONE) {
-        atomic_fetch_add_explicit(clashes, 1u, memory_order_relaxed);
-    }
+    fails[i] = fail;
 }
 
-/// Inputs: the barcodes (`colors`, `barcodes`), their periods and dock order (Day04Scene), part 2's
-/// `columns` and
-/// `clashes` (`day04_columns`), and the frame's params.
+/// Inputs: the barcodes (`colors`, `barcodes`), their periods and dock order (Day04Scene), every
+/// period's first clash (`day04_first_clash`) and per race row (Day04Scene), the periods that fit,
+/// and the frame's params.
 /// GPU computation: one thread per instance, in the main view / minimap / board layout above.
 /// Output -> `out`, drawn by the renderer.
 [[kernel]] void day04_instances(const device uchar* colors [[buffer(0)]], const device uint2* barcodes [[buffer(1)]],
                                 const device uint* periods [[buffer(2)]], const device uint* order [[buffer(3)]],
-                                const device uint4* columns [[buffer(4)]], const device uint* clashes [[buffer(5)]],
-                                device AoCInstance* out [[buffer(6)]], constant Day04VizParams& p [[buffer(7)]],
-                                uint i [[thread_position_in_grid]]) {
+                                const device uint* fails [[buffer(4)]], const device uint* rowFails [[buffer(5)]],
+                                const device uint* survivors [[buffer(6)]], device AoCInstance* out [[buffer(7)]],
+                                constant Day04VizParams& p [[buffer(8)]], uint i [[thread_position_in_grid]]) {
     if (i >= p.mainCount + p.miniCount + DAY04_BOARD_COUNT) {
         return;
     }
@@ -472,14 +656,16 @@ static AoCInstance labelPixel(uint index, uint pixel, uint clashes, constant Day
                     inst = arcBead(j - 3u * length, barcode.y, p);
                 }
             }
-        } else {
-            if (i == 0) {
-                inst = hidden();  // part 1's dock
-            } else if (i <= p.colorCount) {
-                inst = windowCell(i - 1u, colors, columns, p);
-            } else if (i - 1u - p.colorCount < DAY04_WINDOW_COLS) {
-                inst = columnMarker(i - 1u - p.colorCount, columns, p);
-            }
+        } else if (i == 0) {
+            inst = readHead(p);
+        } else if (i == 1) {
+            inst = incomingColor(colors, p);
+        } else if (i == 2) {
+            inst = checkLink(colors, p);
+        } else if (i - 3u < DAY04_CLOSE_COLS) {
+            inst = tapeSlot(i - 3u, colors, p);
+        } else if (i - 3u - DAY04_CLOSE_COLS < DAY04_CLOSE_CELLS) {
+            inst = rasterCell(i - 3u - DAY04_CLOSE_COLS, colors, p);
         }
     } else if (i < p.mainCount + p.miniCount) {
         // ---- minimap ----
@@ -491,22 +677,28 @@ static AoCInstance labelPixel(uint index, uint pixel, uint clashes, constant Day
                 inst = pierCell((j - 1u) / length, (j - 1u) % length, colors, barcodes, periods, order, p);
             }
         } else {
+            const uint rows = DAY04_RACE_ROWS;
             if (j == 0) {
-                inst = tvBacking(p);
-            } else if (j <= p.colorCount) {
-                inst = tvCell(j - 1u, colors, columns, p);
-            } else if (j - 1u - p.colorCount < 4u) {
-                inst = tvFrame(j - 1u - p.colorCount, p);
+                inst = raceBacking(p);
+            } else if (j - 1u < 2u * rows) {
+                inst = raceRow((j - 1u) % rows, (j - 1u) >= rows, rowFails, p);
+            } else if (j - 1u - 2u * rows < DAY04_SURVIVORS) {
+                inst = survivorLane(j - 1u - 2u * rows, survivors, p);
+            } else if (j == 1u + 2u * rows + DAY04_SURVIVORS) {
+                inst = raceFront(p);
+            } else if (j == 2u + 2u * rows + DAY04_SURVIVORS) {
+                inst = featuredLane(fails, p);
+            } else if (j == 3u + 2u * rows + DAY04_SURVIVORS) {
+                inst = bestLine(p);
             }
         }
     } else {
         // ---- score board ----
         const uint j = i - p.mainCount - p.miniCount;
         const uint scorePixels = DAY04_SCORE_DIGITS * DAY04_GLYPH_PIXELS;
-        const uint clashCount = p.part == 2 ? clashes[0] : 0u;
-        inst = j < scorePixels ? scorePixel(j / DAY04_GLYPH_PIXELS, j % DAY04_GLYPH_PIXELS, p)
-                               : labelPixel((j - scorePixels) / DAY04_GLYPH_PIXELS,
-                                            (j - scorePixels) % DAY04_GLYPH_PIXELS, clashCount, p);
+        inst = j < scorePixels
+                   ? scorePixel(j / DAY04_GLYPH_PIXELS, j % DAY04_GLYPH_PIXELS, p)
+                   : labelPixel((j - scorePixels) / DAY04_GLYPH_PIXELS, (j - scorePixels) % DAY04_GLYPH_PIXELS, p);
     }
     out[i] = inst;
 }

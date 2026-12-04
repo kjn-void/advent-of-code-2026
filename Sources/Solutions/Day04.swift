@@ -143,67 +143,7 @@ extension Day04: Visualizable {
     }
 }
 
-/// Maps a part's timeline onto its items (barcodes in part 1, periods in part 2). Each segment of
-/// items gets its own number of steps per item, so one playback speed shows a slow, readable intro,
-/// a fast middle and, in part 2, a slow approach to the answer.
-struct Day04Pace {
-    struct Segment {
-        let items: Int
-        let stepsPerItem: Double
-    }
-
-    let segments: [Segment]
-
-    init(_ segments: [Segment]) {
-        self.segments = segments.filter { $0.items > 0 }
-    }
-
-    var itemCount: Int { segments.reduce(0) { $0 + $1.items } }
-    /// Timeline steps until the last item ends.
-    var itemSteps: Double { segments.reduce(0) { $0 + Double($1.items) * $1.stepsPerItem } }
-
-    /// The item at timeline position `time` (in steps) and the progress through it, or nil past the
-    /// last item.
-    func item(at time: Double) -> (index: Int, progress: Float)? {
-        var time = max(time, 0)
-        var first = 0
-        for segment in segments {
-            let span = Double(segment.items) * segment.stepsPerItem
-            if time < span {
-                let position = time / segment.stepsPerItem
-                let index = min(Int(position), segment.items - 1)
-                return (first + index, Float(position - Double(index)))
-            }
-            time -= span
-            first += segment.items
-        }
-        return nil
-    }
-
-    /// Timeline steps one item takes.
-    func stepsPerItem(_ index: Int) -> Double {
-        var first = 0
-        for segment in segments {
-            if index < first + segment.items { return segment.stepsPerItem }
-            first += segment.items
-        }
-        return segments.last?.stepsPerItem ?? 1
-    }
-
-    /// Timeline position where item `index` starts.
-    func start(of index: Int) -> Double {
-        var time = 0.0
-        var first = 0
-        for segment in segments {
-            if index < first + segment.items { return time + Double(index - first) * segment.stepsPerItem }
-            time += Double(segment.items) * segment.stepsPerItem
-            first += segment.items
-        }
-        return time
-    }
-}
-
-/// Part 1 on a dock beside a pier, part 2 as a raster that re-wraps until its columns line up.
+/// Part 1 on a dock beside a pier; part 2 as one thread's tape beside a race of every thread.
 ///
 /// Part 1, one barcode after another: its container slides onto the dock (left), and a tape of `p`
 /// instructions drops above it for `p = 1, 2, …`, printing its repeats below. A clash draws a red
@@ -211,14 +151,15 @@ struct Day04Pace {
 /// repaints the rusty `?` stripes, the total pops, and the container lifts off to the pier
 /// (right), where piles of four fill the yard.
 ///
-/// Part 2: the joined barcode is laid out `p` colors per row, so a period that fits turns every
-/// column into one color. The close-up (left) shows the raster's top-left corner shearing from
-/// `p - 1` columns to `p`, then marks each column red (two colors clash) or green; the minimap
-/// (right) shows the whole raster. At the answer every column agrees, and the `?` cells fill
-/// with their column's color.
+/// Part 2 follows `day04_giant`, which runs one GPU thread per candidate period. The close-up
+/// (left) is one thread's tape of `p` instructions: each color of the joined barcode drops onto
+/// instruction `i mod p` and writes it (first readable color), matches it, is skipped (`?`) or
+/// clashes, which ends the thread. The race (right) has a lane per period, all growing at once
+/// as the threads check colors; each stops at its first clash, so wrong periods leave a diagonal,
+/// and the periods that fit run to the end. Then `atomic_fetch_min`'s line rises to the smallest.
 ///
 /// Phases are listed in Day04Viz.metal. The answers come from the solver's kernels; the per-trial
-/// clashes and the time map are drawing data prepared on the CPU.
+/// clashes, first clashes and the time map are drawing data prepared for the scene.
 @MainActor
 final class Day04Scene: VisualizationScene {
     nonisolated static let finaleSteps = 4
@@ -240,21 +181,20 @@ final class Day04Scene: VisualizationScene {
     private let order: [Int]
     /// Total of the periods before each visit, plus the grand total.
     private let totals: [Int]
-    private let answer: Int
-    private let paces: [Day04Pace]
+    private let pace: Day04Pace
+    let race: Day04Race
     private let maxLength: Int
     private let bays: Int
     private let mainCount: Int
     private let miniCount: Int
     /// Containers on the pier last frame, so the minimap can follow the pier as it fills.
     private var placed: Float = 0
-    private let rasterSize: SIMD2<Float>
-    private let columns: GPUBuffer<SIMD4<UInt32>>
-    private let clashes: GPUBuffer<UInt32>
+    private let raceSize = SIMD2<Float>(40, 48)
     private let periodsBuffer: GPUBuffer<UInt32>
     private let orderBuffer: GPUBuffer<UInt32>
-    private let clearPipeline: any MTLComputePipelineState
-    private let columnsPipeline: any MTLComputePipelineState
+    private let failsBuffer: GPUBuffer<UInt32>
+    private let rowFails: GPUBuffer<UInt32>
+    private let survivors: GPUBuffer<UInt32>
     private let instancesPipeline: any MTLComputePipelineState
     /// The part last drawn, for the minimap (`sideViews` is read after `update`).
     private var part = 1
@@ -270,59 +210,72 @@ final class Day04Scene: VisualizationScene {
         let order = Self.visitOrder(codes, periods: periods)
         self.order = order
         totals = order.reduce(into: [0]) { $0.append($0.last! + periods[$1]) }
-        answer = Int(try solution.part2()) ?? solution.length
         maxLength = codes.map(\.count).max() ?? 1
 
         // Part 1: a few barcodes slowly, then faster; ~90 steps for the rest.
         let count = codes.count
         let rest = max(count - 10, 0)
-        let part1 = Day04Pace([
+        pace = Day04Pace([
             .init(items: min(3, count), stepsPerItem: 3),
             .init(items: min(7, max(count - 3, 0)), stepsPerItem: 1),
             .init(items: rest, stepsPerItem: min(1, 90 / Double(max(rest, 1)))),
         ])
-        // Part 2: the first periods slowly, ~80 steps through the middle, slow again near the answer.
-        var left = answer
-        func take(_ n: Int) -> Int {
-            let taken = min(n, left)
-            left -= taken
-            return taken
+
+        // Part 2: where every candidate period first clashes, from the same check as `day04_giant`.
+        let length = solution.length
+        let lanes = max(length - 1, 0)
+        let failsBuffer = gpu.buffer(count: max(lanes, 1), of: UInt32.self, label: "first clashes")
+        self.failsBuffer = failsBuffer
+        if lanes > 0 {
+            let firstClash = try gpu.kernel("day04_first_clash")
+            let params = Day04Params(count: UInt32(length))
+            try gpu.run("Day04 first clashes") { encoder in
+                encoder.dispatch(
+                    firstClash, count: lanes, .buffer(solution.colors), .buffer(failsBuffer), .value(params))
+            }
         }
-        let first = take(4)
-        let next = take(8)
-        let approach = min(6, max(left - 1, 0))
-        let middle = max(left - approach - 1, 0)
-        let part2 = Day04Pace([
-            .init(items: first, stepsPerItem: 2),
-            .init(items: next, stepsPerItem: 1),
-            .init(items: middle, stepsPerItem: min(1, 80 / Double(max(middle, 1)))),
-            .init(items: approach, stepsPerItem: 1),
-            .init(items: answer > 12 ? 1 : 0, stepsPerItem: 4),
-        ])
-        paces = [part1, part2]
+        let fails = lanes > 0 ? failsBuffer.array.map(Int.init) : []
+        race = Day04Race(count: length, fails: fails, colors: Array(colors.prefix(length)))
+        // Both race axes are logarithmic (every wrong period clashes near color p, so the dead
+        // lanes still form a diagonal). Each row covers the periods whose log falls in it, at least
+        // the one nearest its middle, and ends where its last wrong period clashes (periods that
+        // fit are drawn apart).
+        let raceRows = Int(DAY04_RACE_ROWS)
+        let rows = (0..<raceRows).map { row in
+            Self.rowPeriods(row, rows: raceRows, lanes: lanes).lazy.map { fails[$0 - 1] }.filter { $0 < length }.max()
+                ?? 0
+        }
+        rowFails = gpu.buffer(rows.map(UInt32.init), label: "race rows")
+        survivors = gpu.buffer(
+            Array(race.fits.prefix(Int(DAY04_SURVIVORS)).map(UInt32.init)) + [0], label: "survivors")
 
         // Layout (see Day04Types.h): the larger of the two parts' main views and minimaps.
-        let length = maxLength
-        mainCount = 1 + max(3 * length + Int(DAY04_ARC_BEADS), solution.length + Int(DAY04_WINDOW_COLS))
-        miniCount = 1 + max(count * length, solution.length + 4)
+        mainCount = 1 + max(3 * maxLength + Int(DAY04_ARC_BEADS), 3 + Int(DAY04_CLOSE_COLS + DAY04_CLOSE_CELLS))
+        miniCount = 1 + max(count * maxLength, 2 * raceRows + Int(DAY04_SURVIVORS) + 3)
         instances = gpu.buffer(
             count: mainCount + miniCount + Int(DAY04_BOARD_COUNT), of: AoCInstance.self, label: "pier")
 
         // The pier: piles of four in a yard about as deep as it is wide.
         let piles = (count + Int(DAY04_STACK) - 1) / Int(DAY04_STACK)
-        let bays = max(1, Int((Double(piles) * 2.4 / Double(length + 1)).squareRoot().rounded()))
-        self.bays = bays
-        rasterSize = SIMD2(52, 64)
+        bays = max(1, Int((Double(piles) * 2.4 / Double(maxLength + 1)).squareRoot().rounded()))
 
-        columns = gpu.buffer(count: max(solution.length, 1), of: SIMD4<UInt32>.self, label: "columns")
-        clashes = gpu.buffer(count: 1, of: UInt32.self, label: "clashes")
         periodsBuffer = gpu.buffer(periods.map(UInt32.init), label: "periods")
         orderBuffer = gpu.buffer(order.map(UInt32.init), label: "order")
-        clearPipeline = try gpu.kernel("day04_clear")
-        columnsPipeline = try gpu.kernel("day04_columns")
         instancesPipeline = try gpu.kernel("day04_instances")
-        let half = Float(length) * 0.5 + 1
+        let half = Float(maxLength) * 0.5 + 1
         bounds = SceneBounds(min: SIMD3(-half, 0, -2), max: SIMD3(half, 4.5, 2))
+    }
+
+    /// The periods race row `row` of `rows` draws: those in `[lanes^(row / rows), lanes^((row + 1) /
+    /// rows))`, or the one nearest the row's middle (`raceZ` in Day04Viz.metal).
+    nonisolated static func rowPeriods(_ row: Int, rows: Int, lanes: Int) -> Range<Int> {
+        guard lanes > 0 else { return 1..<1 }
+        let scale = log(Double(lanes) + 1)
+        func period(_ fraction: Double) -> Double { exp(fraction * scale) }
+        let low = Int(period(Double(row) / Double(rows)).rounded(.up))
+        let high = Int(period(Double(row + 1) / Double(rows)).rounded(.up)) - 1
+        let middle = min(max(Int(period((Double(row) + 0.5) / Double(rows)).rounded()), 1), lanes)
+        return low <= high ? max(low, 1)..<(min(high, lanes) + 1) : middle..<(middle + 1)
     }
 
     /// Three barcodes that need several instructions and have `?` stripes to repaint, then seven
@@ -363,16 +316,16 @@ final class Day04Scene: VisualizationScene {
 
     var sideViews: [SideView] {
         let miniRange = mainCount..<(mainCount + miniCount)
+        let rect = ViewRect(x: 0.6, y: 0.13, width: 0.4, height: 0.87)
         let mini =
             part == 2
             ? SideView(
-                rect: ViewRect(x: 0.6, y: 0.13, width: 0.4, height: 0.87),
-                bounds: SceneBounds(
-                    min: SIMD3(-1, 0, -1), max: SIMD3(rasterSize.x + 1, 0.5, rasterSize.y + 1)),
+                rect: rect,
+                bounds: SceneBounds(min: SIMD3(-1.5, 0, -1.5), max: SIMD3(raceSize.x + 1.5, 0.5, raceSize.y + 1.5)),
                 view: CameraView(yaw: 0, pitch: 1.5, distanceScale: 1), range: miniRange)
             : SideView(
-                rect: ViewRect(x: 0.6, y: 0.13, width: 0.4, height: 0.87), bounds: pierBounds(),
-                view: CameraView(yaw: 0, pitch: 0.95, distanceScale: 1), range: miniRange)
+                rect: rect, bounds: pierBounds(), view: CameraView(yaw: 0, pitch: 0.95, distanceScale: 1),
+                range: miniRange)
         let boardStart = mainCount + miniCount
         return [
             mini,
@@ -394,17 +347,16 @@ final class Day04Scene: VisualizationScene {
 
     // MARK: Timeline
 
-    private func pace(_ part: Int) -> Day04Pace { paces[part == 2 ? 1 : 0] }
+    func stepCount(part: Int) -> Int {
+        Int((part == 2 ? race.end : pace.itemSteps).rounded(.up)) + Self.finaleSteps
+    }
 
-    func stepCount(part: Int) -> Int { Int(pace(part).itemSteps.rounded(.up)) + Self.finaleSteps }
-
-    func preferredStepsPerSecond(part _: Int) -> Double { 1.5 }
+    func preferredStepsPerSecond(part: Int) -> Double { part == 2 ? 2 : 1.5 }
 
     func chapters(part: Int) -> [Chapter] {
-        let pace = pace(part)
         let speed = preferredStepsPerSecond(part: part)
-        let main = Int(pace.start(of: part == 2 ? 12 : 10).rounded(.down))
-        let ending = Int(pace.itemSteps.rounded(.up))
+        let main = Int((part == 2 ? race.raceStart : pace.start(of: 10)).rounded(.down))
+        let ending = Int((part == 2 ? race.bestStart : pace.itemSteps).rounded(.up))
         return [Chapter(.intro, start: 0, stepsPerSecond: speed)]
             + (main > 0 && main < ending ? [Chapter(.main, start: main, stepsPerSecond: speed)] : [])
             + [Chapter(.ending, start: ending, stepsPerSecond: speed)]
@@ -412,22 +364,35 @@ final class Day04Scene: VisualizationScene {
 
     // MARK: Camera
 
-    /// Part 2's screen leans back by this angle (the view's pitch) so it faces the camera
-    /// (`kScreenTilt` in Day04Viz.metal).
-    nonisolated static let screenTilt: Float = 0.32
+    /// Part 2's close-up leans back by this angle (the view's pitch) so it faces the camera
+    /// (`kTapeTilt` in Day04Viz.metal).
+    nonisolated static let tapeTilt: Float = 0.32
+    /// Rows between the tape and the raster under it (`kRasterGap` in Day04Viz.metal).
+    nonisolated static let rasterGap: Float = 1.8
+
+    /// The close-up's window on a thread's raster: columns, and the rows from `start` (the rows it
+    /// reads before its clash or the end, scrolling with the head when there are more).
+    private func closeUp(_ state: Day04Race.State) -> (columns: Int, start: Int, rows: Int) {
+        let p = max(state.thread, 1)
+        let columns = min(p, Int(DAY04_CLOSE_COLS))
+        let last = min(state.threadFail, race.count - 1) / p
+        let rows = min(last + 1, Int(DAY04_CLOSE_ROWS))
+        let headRow = Int(max(state.head, 0)) / p
+        let start = min(max(headRow - rows / 2, 0), last + 1 - rows)
+        return (columns, max(start, 0), rows)
+    }
 
     func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
         guard part == 2 else { return SIMD3(0, 2.1, 0.3) }
-        // The columns and rows in use, up to the window's size (row 0 is on top).
-        let p = pace(2).item(at: Double(step) + Double(progress)).map { $0.index + 1 } ?? answer
-        let x = Float(min(p, Int(DAY04_WINDOW_COLS))) * 0.5 - 0.5
-        let rows = min((solution.length + p - 1) / max(p, 1), Int(DAY04_WINDOW_ROWS))
-        let height = Float(DAY04_WINDOW_ROWS) - Float(rows) * 0.5 + 1
-        return SIMD3(x, height * cos(Self.screenTilt), -height * sin(Self.screenTilt))
+        let (columns, _, rows) = closeUp(race.state(at: Double(step) + Double(progress)))
+        let row = (Self.rasterGap + Float(rows) - 1) * 0.5
+        return SIMD3(Float(columns - 1) * 0.5, -row * cos(Self.tapeTilt) + 1, row * sin(Self.tapeTilt))
     }
 
-    func cameraRadius(step _: Int, progress _: Float, part: Int) -> Float? {
-        part == 2 ? 14.5 : max(Float(maxLength) * 0.6, 4.4)
+    func cameraRadius(step: Int, progress: Float, part: Int) -> Float? {
+        guard part == 2 else { return max(Float(maxLength) * 0.6, 4.4) }
+        let (columns, _, rows) = closeUp(race.state(at: Double(step) + Double(progress)))
+        return max(Float(columns) * 0.4, (Self.rasterGap + Float(rows)) * 0.62, 2.5) + 1
     }
 
     // MARK: Frame
@@ -460,9 +425,10 @@ final class Day04Scene: VisualizationScene {
         params.colorCount = UInt32(solution.length)
         params.bays = UInt32(bays)
         params.time = frame.time
-        params.miniSize = rasterSize
+        params.raceSize = raceSize
         params.clashFrom = DAY04_NONE
         params.clashTo = DAY04_NONE
+        params.bestLane = -1
         if part == 1 {
             fillPartOne(&params, time: time, speed: speed)
             placed = Float(params.placed)
@@ -471,17 +437,10 @@ final class Day04Scene: VisualizationScene {
         }
 
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
-            if part == 2 {
-                encoder.dispatch(clearPipeline, count: 1, .buffer(clashes))
-                encoder.dispatch(
-                    columnsPipeline, count: Int(params.p),
-                    .buffer(solution.colors), .buffer(columns), .buffer(clashes), .value(params))
-            }
             encoder.dispatch(
                 instancesPipeline, count: instances.count,
                 .buffer(solution.colors), .buffer(solution.barcodes), .buffer(periodsBuffer), .buffer(orderBuffer),
-                .buffer(columns),
-                .buffer(clashes), .buffer(instances), .value(params))
+                .buffer(failsBuffer), .buffer(rowFails), .buffer(survivors), .buffer(instances), .value(params))
         }
     }
 
@@ -494,7 +453,6 @@ final class Day04Scene: VisualizationScene {
     }
 
     private func fillPartOne(_ params: inout Day04VizParams, time: Double, speed: Double) {
-        let pace = pace(1)
         guard let (visit, t) = pace.item(at: time) else {
             params.barcode = DAY04_NONE
             params.placed = UInt32(codes.count)
@@ -502,6 +460,7 @@ final class Day04Scene: VisualizationScene {
             params.score = UInt32(totals.last ?? 0)
             params.finale = Self.linear(Float(time - pace.itemSteps), from: 0, to: Float(Self.finaleSteps) * 0.5)
             params.scoreAge = 2
+            params.labelWord = UInt32(DAY04_LABEL_DONE)
             return
         }
         let barcode = order[visit]
@@ -514,10 +473,14 @@ final class Day04Scene: VisualizationScene {
             let trial = min(Int(x), period - 1) + 1
             params.trial = UInt32(trial)
             params.trialProgress = t >= Self.trialsEnd ? 1 : x - Float(trial - 1)
-            if let (from, to) = Self.firstClash(codes[barcode], period: trial) {
+            let clash = Self.firstClash(codes[barcode], period: trial)
+            if let (from, to) = clash {
                 params.clashFrom = UInt32(from)
                 params.clashTo = UInt32(to)
             }
+            params.labelWord = UInt32(DAY04_LABEL_TAPE)
+            params.labelNumber = UInt32(trial)
+            params.labelTone = clash == nil ? 1 : 2
         }
         params.repaint = Self.linear(t, from: Self.trialsEnd, to: Self.landing - 0.02)
         params.lift = Self.linear(t, from: Self.landing - 0.02, to: 1)
@@ -536,25 +499,45 @@ final class Day04Scene: VisualizationScene {
     }
 
     private func fillPartTwo(_ params: inout Day04VizParams, time: Double, speed: Double) {
-        let pace = pace(2)
-        guard let (index, t) = pace.item(at: time) else {
-            params.p = UInt32(answer)
-            params.wrap = 1
-            params.marks = 1
-            params.fill = 1
-            params.score = UInt32(answer)
-            params.scoreAge = 2
-            params.finale = Self.linear(Float(time - pace.itemSteps), from: 0, to: Float(Self.finaleSteps) * 0.5)
-            return
+        let state = race.state(at: time)
+        params.tapePeriod = UInt32(state.thread)
+        params.threadFail = UInt32(state.threadFail)
+        params.head = Float(state.head)
+        params.stepping = state.stepping ? 1 : 0
+        let window = closeUp(state)
+        params.closeCols = UInt32(window.columns)
+        params.rowStart = UInt32(window.start)
+        params.rowCount = UInt32(window.rows)
+        params.clock = Float(state.clock)
+        params.lanes = UInt32(race.fails.count)
+        params.raceRows = UInt32(DAY04_RACE_ROWS)
+        params.survivorCount = UInt32(race.fits.count)
+        params.best = UInt32(race.answer)
+        params.bestLane = state.bestLane.map(Float.init) ?? -1
+        params.finale = state.finale
+        params.scoreAge = 2
+        switch state.phase {
+        case .demo:
+            // Colors checked so far; each lands halfway through its slot.
+            params.score = UInt32(min(Int(state.head + 0.5), state.threadFail + 1))
+            params.labelWord = UInt32(DAY04_LABEL_THREAD)
+            params.labelNumber = UInt32(state.thread)
+            params.labelTone = state.head >= Double(state.threadFail) + 0.5 ? 2 : 0
+        case .race:
+            params.score = UInt32(state.clock)
+            params.labelWord = UInt32(DAY04_LABEL_ALIVE)
+            params.labelNumber = UInt32(race.alive(after: state.clock))
+        case .best, .done:
+            let arrived = (state.bestLane ?? 0) <= Double(race.answer) + 0.01
+            params.score = UInt32(arrived ? race.answer : race.count)
+            params.labelWord = arrived ? UInt32(DAY04_LABEL_BEST) : UInt32(DAY04_LABEL_FIT)
+            params.labelNumber = UInt32(race.fits.count)
+            params.labelTone = 1
+            if arrived {
+                (params.scoreAge, params.scorePop) = Self.pop(
+                    time: time, changed: race.bestStart + 2.5, itemSteps: 2, speed: speed)
+            }
         }
-        let p = index + 1
-        params.p = UInt32(p)
-        params.wrap = p == 1 ? 1 : Self.ease(Self.linear(t, from: 0, to: 0.3))
-        params.marks = Self.linear(t, from: 0.3, to: 0.45)
-        params.fill = p == answer ? Self.ease(Self.linear(t, from: 0.45, to: 0.95)) : 0
-        params.score = UInt32(p)
-        (params.scoreAge, params.scorePop) = Self.pop(
-            time: time, changed: pace.start(of: index), itemSteps: pace.stepsPerItem(index), speed: speed)
     }
 
     // MARK: Caption
@@ -564,19 +547,10 @@ final class Day04Scene: VisualizationScene {
     private static func text(_ codes: [UInt8]) -> String { String(codes.map { letters[Int($0)] }) }
 
     func caption(step: Int, part: Int) -> String {
-        let pace = pace(part)
-        if part == 2 {
-            guard let (index, _) = pace.item(at: Double(step)) else {
-                return
-                    "Every column agrees at p = \(answer): \(answer) instructions print all \(solution.length) colors"
-            }
-            let p = index + 1
-            let clashing = clashingColumns(p)
-            return clashing == 0
-                ? "p = \(p): every column agrees, so \(p) instructions print the joined barcode"
-                : "p = \(p): \(clashing) of \(p) column\(p == 1 ? "" : "s") \(clashing == 1 ? "holds" : "hold")"
-                    + " two different colors"
-        }
+        part == 2 ? raceCaption(step: step) : dockCaption(step: step)
+    }
+
+    private func dockCaption(step: Int) -> String {
         guard let (visit, _) = pace.item(at: Double(step)) else {
             return "\(codes.count) barcodes reprinted with \(totals.last ?? 0) instructions"
         }
@@ -592,20 +566,54 @@ final class Day04Scene: VisualizationScene {
             + " · total \(totals[visit + 1])"
     }
 
-    /// Columns of the raster `p` wide that hold two different readable colors (caption only; the
-    /// board counts them on the GPU).
-    private func clashingColumns(_ p: Int) -> Int {
-        let colors = solution.colors.contents
-        var first = [UInt8](repeating: 0, count: p)
-        var clash = [Bool](repeating: false, count: p)
-        for k in 0..<solution.length where colors[k] != 0 {
-            let c = k % p
-            if first[c] == 0 {
-                first[c] = colors[k]
-            } else if first[c] != colors[k] {
-                clash[c] = true
+    private func raceCaption(step: Int) -> String {
+        let state = race.state(at: Double(step) + 0.99)
+        let p = state.thread
+        switch state.phase {
+        case .demo:
+            let i = Int(state.head)
+            guard Double(step) >= 1 else {
+                return "One GPU thread per period. Thread \(p) keeps a tape of \(p) instructions;"
+                    + " color i must match instruction i mod \(p)"
             }
+            return demoEvent(thread: p, color: i)
+        case .race:
+            let clock = Int(state.clock)
+            if let near = race.near, p == near, state.stepping {
+                return state.head >= Double(state.threadFail) + 0.5
+                    ? "Thread \(near) clashes at color \(state.threadFail), in its second row;"
+                        + " thread \(race.answer) keeps going"
+                    : "Thread \(near), the near miss, checks its second row. "
+                        + demoEvent(thread: near, color: Int(state.head))
+            }
+            guard clock > 0 else {
+                return "All \(race.fails.count) threads run at once, one per period"
+            }
+            return "\(race.alive(after: state.clock)) of \(race.fails.count) threads still running after"
+                + " \(clock) colors; each stops at its first clash"
+        case .best:
+            return "\(race.fits.count) periods survive all \(race.count) colors;"
+                + " atomic_fetch_min keeps the smallest: \(race.answer)"
+        case .done:
+            return "\(race.answer) instructions print all \(race.count) colors of the joined barcode"
         }
-        return clash.count { $0 }
+    }
+
+    /// What thread `thread` does with color `color` of the joined barcode.
+    private func demoEvent(thread p: Int, color i: Int) -> String {
+        let colors = solution.colors.contents
+        guard i < solution.length else { return "Thread \(p) fits" }
+        let code = colors[i]
+        let slot = i % p
+        let letter = Self.letters[Int(code)]
+        if code == 0 { return "Color \(i) is ?: it matches anything, so thread \(p) moves on" }
+        let prior = stride(from: slot, to: i, by: p).lazy.map { colors[$0] }.first { $0 != 0 }
+        guard let prior else {
+            return "Color \(i) (\(letter)) is the first readable color for instruction \(slot): it goes on the tape"
+        }
+        return prior == code
+            ? "Color \(i) (\(letter)) matches instruction \(slot)"
+            : "Color \(i) (\(letter)) clashes with instruction \(slot) (\(Self.letters[Int(prior)])):"
+                + " period \(p) can't print the barcode"
     }
 }
