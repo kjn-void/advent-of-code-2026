@@ -62,9 +62,10 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
     if (i < params.count) {
         const uint2 barcode = barcodes[i];
         const device uchar* codes = colors + barcode.x;
-        period = barcode.y;
-        for (uint p = 1; p < barcode.y; ++p) {
-            if (repeatsEvery(codes, barcode.y, p)) {
+        const uint length = barcode.y;
+        period = length;  // the whole barcode always fits
+        for (uint p = 1; p < length; ++p) {
+            if (repeatsEvery(codes, length, p)) {
                 period = p;
                 break;
             }
