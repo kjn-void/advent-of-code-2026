@@ -27,8 +27,7 @@ typedef struct Day05Button {
 
 typedef struct Day05Params {
     uint32_t buttons;    ///< Buttons on the microwave.
-    uint32_t presses;    ///< At most this many presses.
-    uint32_t sequences;  ///< Press sequences of length 0...presses: sum of buttons^k.
+    uint32_t sequences;  ///< Press sequences to play, shortest first: sum of buttons^k.
     uint32_t padded;     ///< `sequences` rounded up to a power of two (the bitonic sort's size).
     uint32_t k;          ///< Bitonic stage: size of the sequences being merged.
     uint32_t j;          ///< Bitonic step: compare-exchange distance.

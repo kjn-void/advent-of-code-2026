@@ -4,7 +4,7 @@ import AoCShared
 import Metal
 
 // Day 5's visualization: the microwave's front panel plays one press sequence per number found,
-// with the result on a four-digit LED (Day05Viz.metal).
+// with the result on a seven-segment LED (Day05Viz.metal).
 
 extension Day05: Visualizable {
     public static func makeScene(input: Input, gpu: GPU) throws -> any VisualizationScene {
@@ -179,8 +179,8 @@ final class Day05Scene: VisualizationScene {
         let values = gpu.buffer(count: solution.padded, of: UInt64.self, label: "scene values")
         let scratch = gpu.buffer(count: MemoryLayout<Day05Result>.stride / 4, of: UInt32.self)
         let params = Day05Params(
-            buttons: UInt32(buttonCount), presses: 3, sequences: UInt32(solution.sequences),
-            padded: UInt32(solution.padded), k: 0, j: 0)
+            buttons: UInt32(buttonCount), sequences: UInt32(solution.sequences), padded: UInt32(solution.padded), k: 0,
+            j: 0)
         try gpu.run("Day05 scene presses") { encoder in
             encoder.dispatch(
                 solution.pressPipeline, count: solution.padded, .buffer(solution.buttons), .buffer(values),

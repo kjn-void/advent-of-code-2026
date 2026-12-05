@@ -92,17 +92,23 @@ public final class Day05: Solution, Sendable {
         floodPipeline = try gpu.kernel("day05_flood")
     }
 
-    /// Every `[...]` in the text is a button.
+    /// Every `[...]` in the text is a button; only whitespace is allowed outside brackets.
     static func parse(_ text: String) throws -> [(label: String, button: Day05Button)] {
         var buttons: [(label: String, button: Day05Button)] = []
         var rest = Substring(text)
         while let open = rest.firstIndex(of: "[") {
+            guard rest[..<open].allSatisfy(\.isWhitespace) else {
+                throw SolutionError.malformedInput("unexpected text: \(rest[..<open].prefix(20))")
+            }
             guard let close = rest[open...].firstIndex(of: "]") else {
                 throw SolutionError.malformedInput("unclosed button: \(rest[open...].prefix(20))")
             }
             let label = rest[rest.index(after: open)..<close]
             buttons.append((String(label), try button(label)))
             rest = rest[rest.index(after: close)...]
+        }
+        guard rest.allSatisfy(\.isWhitespace) else {
+            throw SolutionError.malformedInput("unexpected text: \(rest.prefix(20))")
         }
         guard !buttons.isEmpty else { throw SolutionError.malformedInput("no buttons") }
         return buttons
@@ -141,8 +147,7 @@ public final class Day05: Solution, Sendable {
     public func part1() throws -> String {
         result.clear()
         let params = Day05Params(
-            buttons: UInt32(buttons.count), presses: 3, sequences: UInt32(sequences), padded: UInt32(padded), k: 0,
-            j: 0)
+            buttons: UInt32(buttons.count), sequences: UInt32(sequences), padded: UInt32(padded), k: 0, j: 0)
         try gpu.run("Day05 part 1") { encoder in
             encoder.dispatch(
                 pressPipeline, count: padded, .buffer(buttons), .buffer(values), .buffer(result), .value(params))
@@ -165,7 +170,7 @@ public final class Day05: Solution, Sendable {
     public func part2() throws -> String {
         level.clear()
         result.clear()
-        let params = Day05Params(buttons: UInt32(buttons.count), presses: 0, sequences: 0, padded: 0, k: 0, j: 0)
+        let params = Day05Params(buttons: UInt32(buttons.count), sequences: 0, padded: 0, k: 0, j: 0)
         try gpu.run("Day05 part 2") { encoder in
             // Exactly one threadgroup: the search's rounds are separated by threadgroup barriers.
             encoder.dispatch(

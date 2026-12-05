@@ -1,6 +1,6 @@
 // Day 5 — Rhythmic Factory (compute kernels)
 //
-// Every number reachable in at most `presses` button presses, summed once each:
+// Every number reachable in at most three button presses, summed once each:
 //   * `day05_press`        one thread per press sequence plays it from 0
 //   * `day05_sort`         bitonic sort of the results, one dispatch per compare-exchange step
 //   * `day05_sum_distinct` one thread per sorted value adds it if it differs from its neighbor
@@ -13,12 +13,14 @@ using namespace metal;
 
 namespace {
 
-/// The largest 64-bit value: a display that overflowed, and the sort's padding (it sorts last).
+/// Sentinel for a display that overflowed and for the sort's padding (it sorts last).
 constant ulong kOverflow = 0xffffffffffffffffUL;
+/// Largest displayable value; `kOverflow` itself is reserved as the sentinel.
+constant ulong kMaxDisplay = kOverflow - 1;
 
-/// Appends a decimal digit to `number`, or returns false when that leaves 64 bits.
+/// Appends a decimal digit to `number`, or returns false when that leaves 64 bits (or hits `kOverflow`).
 bool appendDigit(thread ulong& number, ulong digit) {
-    const ulong largestThatFits = (kOverflow - digit) / 10;
+    const ulong largestThatFits = (kMaxDisplay - digit) / 10;
 
     if (number > largestThatFits) {
         return false;
@@ -31,6 +33,14 @@ bool appendDigit(thread ulong& number, ulong digit) {
 /// `[oct]`: the digits of `display` in octal, read as a decimal number. False when that leaves
 /// 64 bits.
 bool octalAsDecimal(thread ulong& display) {
+    if (display < 32768UL) {
+        const uint bits = uint(display);
+
+        display = ((bits >> 12) & 7u) * 10000u + ((bits >> 9) & 7u) * 1000u + ((bits >> 6) & 7u) * 100u +
+                  ((bits >> 3) & 7u) * 10u + (bits & 7u);
+        return true;
+    }
+
     constexpr int kTopDigitShift = 63;  // 64 bits make 22 octal digits; the top one holds 1 bit
     ulong decimal = 0;
 
@@ -49,6 +59,26 @@ bool octalAsDecimal(thread ulong& display) {
 /// `[A->B]`: left to right, every occurrence of A's digits (leading zeros included) in `display`
 /// becomes B's. False when the result leaves 64 bits.
 bool replaceDigits(thread ulong& display, Day05Button button) {
+    // Fast path: 1-digit -> 1-digit on a value under 10^9 uses 32-bit math and cannot overflow.
+    if (button.aDigits == 1 && button.bDigits == 1 && display < 1000000000UL) {
+        const uint target = uint(button.a);
+        const uint replacement = uint(button.b);
+        uint rest = uint(display);
+        uint place = 1;
+        uint replaced = 0;
+
+        do {
+            const uint digit = rest % 10;
+
+            replaced += (digit == target ? replacement : digit) * place;
+            rest /= 10;
+            place *= 10;
+        } while (rest != 0);
+
+        display = replaced;
+        return true;
+    }
+
     // The display's decimal digits, most significant first ("0" for 0).
     constexpr uint kMaxDigits = 20;  // 2^64 has 20 decimal digits
     uchar digits[kMaxDigits];
@@ -120,7 +150,13 @@ bool press(thread ulong& display, Day05Button button) {
                 return true;
             }
 
-            const ulong largestThatFits = (kOverflow - button.a) / button.pow10a;
+            // Below 10^9 with at most 9 appended digits, the result is < 10^18 and cannot overflow.
+            if (display < 1000000000UL && button.aDigits <= 9u) {
+                display = display * button.pow10a + button.a;
+                return true;
+            }
+
+            const ulong largestThatFits = (kMaxDisplay - button.a) / button.pow10a;
 
             if (display > largestThatFits) {
                 return false;
@@ -131,7 +167,7 @@ bool press(thread ulong& display, Day05Button button) {
         }
 
         case DAY05_MUL: {
-            const bool overflows = mulhi(display, button.a) != 0;
+            const bool overflows = mulhi(display, button.a) != 0 || display * button.a == kOverflow;
 
             if (overflows) {
                 return false;
@@ -142,11 +178,15 @@ bool press(thread ulong& display, Day05Button button) {
         }
 
         case DAY05_DIV:
-            display /= button.a;
+            if (display <= 0xffffffffUL) {
+                display = button.a <= 0xffffffffUL ? ulong(uint(display) / uint(button.a)) : 0;
+            } else {
+                display /= button.a;
+            }
             return true;
 
         case DAY05_BKSP:
-            display /= 10;
+            display = display <= 0xffffffffUL ? ulong(uint(display) / 10u) : display / 10;
             return true;
 
         case DAY05_OCT:
@@ -162,9 +202,9 @@ bool press(thread ulong& display, Day05Button button) {
 
 }  // namespace
 
-/// Plays every press sequence of length 0...presses.
+/// Plays every press sequence in `0..<params.sequences`.
 ///
-/// Inputs (from `Day05.part1` / `part2`):
+/// Inputs (from `Day05.part1` / `Day05Scene`):
 ///   buttons [buffer(0)]  `params.buttons` buttons parsed in `Day05.init`.
 ///   values  [buffer(1)]  `params.padded` slots for the displayed values.
 ///   result  [buffer(2)]  `Day05Result` as atomic words; word 4 is the overflow flag.
@@ -221,7 +261,7 @@ bool press(thread ulong& display, Day05Button button) {
 /// One compare-exchange step of a bitonic sort (ascending).
 ///
 /// Inputs: `values [buffer(0)]` (`params.padded` slots, a power of two), `params [buffer(1)]`
-/// with the stage `k` and step `j` set by `Day05.part*`'s dispatch loop.
+/// with the stage `k` and step `j` set by `Day05.part1`'s dispatch loop.
 ///
 /// GPU computation:
 ///   Thread i swaps with `i ^ j` when the pair is out of order for its run's direction.
@@ -322,6 +362,11 @@ bool press(thread ulong& display, Day05Button button) {
 
                 if (!fits) {
                     continue;  // the button does nothing
+                }
+
+                // Skip screens already claimed by an earlier round (avoids contended atomic RMWs).
+                if (atomic_load_explicit(level + next, memory_order_relaxed) != kUnreached) {
+                    continue;
                 }
 
                 // Claim `next` for the next round, unless some thread already reached it.

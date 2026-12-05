@@ -21,10 +21,45 @@ struct Day05Tests {
     }
 
     @Test func rejectsMalformedInput() {
-        #expect(throws: SolutionError.self) { _ = try Day05(input: "", gpu: .shared) }
-        #expect(throws: SolutionError.self) { _ = try Day05(input: "[x]", gpu: .shared) }
-        #expect(throws: SolutionError.self) { _ = try Day05(input: "[/0]", gpu: .shared) }
-        #expect(throws: SolutionError.self) { _ = try Day05(input: "[1->]", gpu: .shared) }
+        for bad in ["", "[x]", "[/0]", "[1->]", "[9", "[9] [oct", "[]", "[[9]]", "foo [9]", "[9] bar", "[9]]", "] [9]"]
+        {
+            #expect(throws: SolutionError.self, "\(bad)") { _ = try Day05(input: Input(bad), gpu: .shared) }
+        }
+    }
+
+    @Test func flagsOverflowAndSentinelCollision() throws {
+        // Regular 64-bit overflows across append, mul, oct and replace.
+        for overflowing in [
+            "[999999999]",
+            "[1000000000] [*1000000000] [*100]",
+            "[999999999999999999] [oct]",
+            "[9999999999] [9->999]",
+            // Exact UInt64.max (kOverflow sentinel) via append, mul and replace must flag overflow,
+            // never be silently dropped from the distinct sum.
+            "[1844674407370955161] [5]",
+            "[6700417] [*65537] [*42006915]",
+            "[1844674407370955161] [3] [13->15]",
+            "[0->2] [2->1844674407370955161] [5]",
+        ] {
+            let solution = try Day05(input: Input(overflowing), gpu: .shared)
+            #expect(throws: SolutionError.self, "\(overflowing)") { _ = try solution.part1() }
+        }
+    }
+
+    /// Sums that exceed 64 bits (the low/high 32-bit split) and displays right at `UInt64.max - 1`.
+    @Test func sumsBeyond64BitsAndHandlesMaxDisplay() throws {
+        // Reachable distinct values: 0, x, 4x, 5x, 7x, 16x, 20x, 25x, 28x, 35x, 49x (sum = 190 * x > 3 * UInt64.max).
+        let x: UInt128 = 333_333_333_333_333_333
+        let large = try Day05(input: Input("[0->333333333333333333] [*4] [*5] [*7]"), gpu: .shared)
+        #expect(try large.part1() == "\(190 * x)")
+
+        // Reaches UInt64.max - 1 via both append and replace without any sequence overflowing.
+        let boundary = try Day05(input: Input("[0->2] [2->1844674407370955161] [4]"), gpu: .shared)
+        let expected: [UInt128] = [
+            0, 2, 4, 24, 44, 244, 444, 1_844_674_407_370_955_161, 1_844_674_427_372_955_161,
+            18_446_744_073_709_551_614,
+        ]
+        #expect(try boundary.part1() == "\(expected.reduce(0, +))")
     }
 
     /// The GPU against a CPU reference that presses buttons on the display's text, on random
