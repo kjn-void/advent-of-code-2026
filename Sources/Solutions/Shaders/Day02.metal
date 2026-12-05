@@ -28,10 +28,15 @@ using namespace metal;
 [[kernel]] void day02_travel(const device uchar* program [[buffer(0)]], device atomic_uint* total [[buffer(1)]],
                              constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     uint distance = 0;
+
     if (i < params.count) {
-        const uint from = i == 0 ? 0u : uint(program[i - 1]);
-        distance = (uint(program[i]) + DAY02_COLORS - 1u - from) % DAY02_COLORS + 1u;
+        constexpr uint kStartColor = 0;  // red
+        const uint from = i == 0 ? kStartColor : uint(program[i - 1]);
+        const uint to = program[i];
+
+        distance = (to + DAY02_COLORS - 1u - from) % DAY02_COLORS + 1u;
     }
+
     aoc::reduceAdd64(distance, total);
 }
 
@@ -50,7 +55,9 @@ using namespace metal;
 /// Output -> `day02_rearranged`, dispatched right after in the same encoder (`Day02.part2`).
 [[kernel]] void day02_counts(const device uchar* program [[buffer(0)]], device atomic_uint* counts [[buffer(1)]],
                              constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
-    const uint color = i < params.count ? uint(program[i]) : DAY02_COLORS;  // out of range: counts nowhere
+    constexpr uint kNoColor = DAY02_COLORS;  // out-of-range lanes count toward no color
+    const uint color = i < params.count ? uint(program[i]) : kNoColor;
+
     for (uint c = 0; c < DAY02_COLORS; ++c) {
         aoc::reduceAdd(color == c ? 1u : 0u, &counts[c]);
     }
@@ -77,17 +84,24 @@ using namespace metal;
     if (i != 0) {
         return;
     }
-    constexpr uint kOrder[DAY02_COLORS] = {0u, 5u, 4u, 3u, 2u, 1u};
-    uint at = 0;
+
+    constexpr uint kDrainOrder[DAY02_COLORS] = {0u, 5u, 4u, 3u, 2u, 1u};  // r, v, b, g, y, o
+    uint standingOn = 0;                                                  // red
     ulong distance = 0;
+
     for (uint k = 0; k < DAY02_COLORS; ++k) {
-        const uint color = kOrder[k];
+        const uint color = kDrainOrder[k];
         const ulong count = counts[color];
+
         if (count > 0) {
-            distance += (color + DAY02_COLORS - 1u - at) % DAY02_COLORS + 1u + DAY02_COLORS * (count - 1u);
-            at = color;
+            const ulong moveOnto = (color + DAY02_COLORS - 1u - standingOn) % DAY02_COLORS + 1u;
+            const ulong fullLaps = DAY02_COLORS * (count - 1u);  // every other one is a full lap
+
+            distance += moveOnto + fullLaps;
+            standingOn = color;
         }
     }
+
     total[0] = uint(distance);
     total[1] = uint(distance >> 32);
 }

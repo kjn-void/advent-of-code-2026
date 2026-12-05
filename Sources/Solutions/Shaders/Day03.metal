@@ -8,8 +8,9 @@ using namespace metal;
 
 /// Whether `cell` (x = column, y = row) is on the map and holds a tree.
 static bool isTree(const device uchar* grid, constant Day03Params& params, int2 cell) {
-    return cell.x >= 0 && cell.y >= 0 && cell.x < params.width && cell.y < params.height &&
-           grid[cell.y * params.width + cell.x] != 0;
+    const bool onMap = cell.x >= 0 && cell.y >= 0 && cell.x < params.width && cell.y < params.height;
+
+    return onMap && grid[cell.y * params.width + cell.x] != 0;
 }
 
 /// Counts squares with a tree on every corner.
@@ -35,17 +36,23 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
 [[kernel]] void day03_squares(const device int2* trees [[buffer(0)]], const device uchar* grid [[buffer(1)]],
                               device atomic_uint* total [[buffer(2)]], constant Day03Params& params [[buffer(3)]],
                               uint2 ij [[thread_position_in_grid]]) {
-    const uint n = params.treeCount;
     const uint i = ij.y;
     const uint j = ij.x;
-    uint square = 0;
-    if (i < j && j < n) {
+    uint squares = 0;
+
+    if (i < j && j < params.treeCount) {
         const int2 p = trees[i];
-        const int2 v = trees[j] - p;
-        if (v.x > 0 && (params.rotated != 0 || v.y == 0)) {
-            const int2 w = int2(v.y, -v.x);
-            square = isTree(grid, params, p + v + w) && isTree(grid, params, p + w) ? 1u : 0u;
+        const int2 q = trees[j];
+        const int2 v = q - p;  // the edge p -> q
+        const bool pointsRight = v.x > 0;
+        const bool axisAligned = v.y == 0;  // part 1 only counts these
+
+        if (pointsRight && (params.rotated != 0 || axisAligned)) {
+            const int2 w = int2(v.y, -v.x);  // v turned a quarter: the other two corners are q + w, p + w
+
+            squares = isTree(grid, params, q + w) && isTree(grid, params, p + w) ? 1u : 0u;
         }
     }
-    aoc::reduceAdd64(square, total);
+
+    aoc::reduceAdd64(squares, total);
 }

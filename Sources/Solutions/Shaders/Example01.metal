@@ -19,28 +19,35 @@ constant uint kWordLength[9] = {3, 3, 5, 4, 4, 3, 5, 5, 4};
 /// Digit value (0-9) of the token starting at byte `i`, or -1. `wordLength` receives the token
 /// length (1 for a plain digit). Spelled digits may overlap ("eightwo" holds 8 and 2).
 int digitAt(const device uchar* bytes, uint i, uint count, bool spelled, thread uint& wordLength) {
-    const uchar c = bytes[i];
+    const uchar first = bytes[i];
+
     wordLength = 1;
-    if (c >= '0' && c <= '9') {
-        return int(c - '0');
+    if (first >= '0' && first <= '9') {
+        return int(first - '0');
     }
     if (!spelled) {
         return -1;
     }
-    for (uint w = 0; w < 9; ++w) {
-        const uint len = kWordLength[w];
-        if (i + len > count || c != kWords[w][0]) {
+
+    for (uint word = 0; word < 9; ++word) {
+        const uint length = kWordLength[word];
+        const bool fits = i + length <= count;
+
+        if (!fits || first != kWords[word][0]) {
             continue;
         }
+
         bool match = true;
-        for (uint k = 1; k < len && match; ++k) {
-            match = bytes[i + k] == kWords[w][k];
+
+        for (uint k = 1; k < length && match; ++k) {
+            match = bytes[i + k] == kWords[word][k];
         }
         if (match) {
-            wordLength = len;
-            return int(w + 1);
+            wordLength = length;
+            return int(word + 1);  // "one" is 1
         }
     }
+
     return -1;
 }
 
@@ -72,11 +79,16 @@ int digitAt(const device uchar* bytes, uint i, uint count, bool spelled, thread 
     if (i >= params.byteCount) {
         return;
     }
-    uint length;
-    if (digitAt(bytes, i, params.byteCount, params.spelledDigits != 0, length) < 0) {
+
+    uint tokenLength;
+    const bool startsDigit = digitAt(bytes, i, params.byteCount, params.spelledDigits != 0, tokenLength) >= 0;
+
+    if (!startsDigit) {
         return;
     }
+
     const uint line = lineOf[i];
+
     atomic_fetch_min_explicit(&first[line], i, memory_order_relaxed);
     atomic_fetch_max_explicit(&last[line], i, memory_order_relaxed);
 }
@@ -108,14 +120,18 @@ int digitAt(const device uchar* bytes, uint i, uint count, bool spelled, thread 
     if (line >= params.lineCount) {
         return;
     }
+
     uint value = 0;
+
     if (first[line] != kNone) {
-        uint length;
+        uint tokenLength;
         const bool spelled = params.spelledDigits != 0;
-        const int tens = digitAt(bytes, first[line], params.byteCount, spelled, length);
-        const int ones = digitAt(bytes, last[line], params.byteCount, spelled, length);
+        const int tens = digitAt(bytes, first[line], params.byteCount, spelled, tokenLength);
+        const int ones = digitAt(bytes, last[line], params.byteCount, spelled, tokenLength);
+
         value = uint(tens * 10 + ones);
     }
+
     lineValue[line] = value;
     aoc::reduceAdd64(value, total);
 }

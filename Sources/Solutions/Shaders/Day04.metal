@@ -18,22 +18,32 @@ namespace {
 /// readable color must equal the nearest readable color a whole number of periods before it.
 /// Comparing with the nearest one is enough, since equality chains through the rest.
 bool repeatsEvery(const device uchar* codes, uint length, uint period) {
+    constexpr uchar kUnreadable = 0;  // `?`
+
     for (uint i = period; i < length; ++i) {
-        if (codes[i] == 0) {
+        const uchar color = codes[i];
+
+        if (color == kUnreadable) {
             continue;
         }
-        for (uint j = i - period;; j -= period) {
-            if (codes[j] != 0) {
-                if (codes[j] != codes[i]) {
+
+        // Walk back one period at a time to the nearest readable color in the same class.
+        for (uint earlier = i - period;; earlier -= period) {
+            if (codes[earlier] != kUnreadable) {
+                if (codes[earlier] != color) {
                     return false;
                 }
                 break;
             }
-            if (j < period) {
+
+            const bool firstInClass = earlier < period;
+
+            if (firstInClass) {
                 break;
             }
         }
     }
+
     return true;
 }
 
@@ -59,10 +69,12 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
                               device atomic_uint* total [[buffer(2)]], constant Day04Params& params [[buffer(3)]],
                               uint i [[thread_position_in_grid]]) {
     uint period = 0;
+
     if (i < params.count) {
         const uint2 barcode = barcodes[i];
         const device uchar* codes = colors + barcode.x;
         const uint length = barcode.y;
+
         period = length;  // the whole barcode always fits
         for (uint p = 1; p < length; ++p) {
             if (repeatsEvery(codes, length, p)) {
@@ -71,6 +83,7 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
             }
         }
     }
+
     aoc::reduceAdd64(period, total);
 }
 
@@ -93,9 +106,12 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
 [[kernel]] void day04_giant(const device uchar* colors [[buffer(0)]], device atomic_uint* best [[buffer(1)]],
                             constant Day04Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     const uint period = i + 1;
-    if (period >= params.count || period >= atomic_load_explicit(best, memory_order_relaxed)) {
+    const uint bestSoFar = atomic_load_explicit(best, memory_order_relaxed);
+
+    if (period >= params.count || period >= bestSoFar) {
         return;
     }
+
     if (repeatsEvery(colors, params.count, period)) {
         atomic_fetch_min_explicit(best, period, memory_order_relaxed);
     }

@@ -22,9 +22,11 @@ constant uchar kFullRow = 0x7F;
 /// Chamber rows `y..y+3` packed like a rock; rows at or above `count` are air.
 uint windowMask(const device uchar* chamber, uint count, uint y) {
     uint mask = 0;
+
     for (uint k = 0; k < 4 && y + k < count; ++k) {
         mask |= uint(chamber[y + k]) << (8 * k);
     }
+
     return mask;
 }
 
@@ -34,22 +36,30 @@ uint windowMask(const device uchar* chamber, uint count, uint y) {
 uint copyContour(const device uchar* chamber, uint count, device uchar* contour) {
     uint rows = 0;
     uchar air = kFullRow;
+
     for (uint y = count; y > 0; --y) {
         const uchar row = chamber[y - 1];
+
         contour[rows++] = row;
+
+        // Air spreads from above into this row's open cells, then sideways along it.
         const uchar open = ~row & kFullRow;
+
         air &= open;
         while (true) {
             const uchar expanded = (air | ((air << 1) & kFullRow) | (air >> 1)) & open;
+
             if (expanded == air) {
                 break;
             }
             air = expanded;
         }
+
         if (air == 0 || rows == EXAMPLE03_CONTOUR_ROWS) {
             break;
         }
     }
+
     return rows;
 }
 
@@ -57,13 +67,17 @@ uint copyContour(const device uchar* chamber, uint count, device uchar* contour)
 ulong keyHash(uint rockType, uint jetIndex, const device uchar* contour, uint rows) {
     constexpr ulong kPrime = 0x100000001B3ul;
     ulong hash = 0xCBF29CE484222325ul;
+
     hash = (hash ^ rockType) * kPrime;
+
     for (uint k = 0; k < 4; ++k) {
         hash = (hash ^ ((jetIndex >> (8 * k)) & 0xFF)) * kPrime;
     }
+
     for (uint k = 0; k < rows; ++k) {
         hash = (hash ^ contour[k]) * kPrime;
     }
+
     return hash;
 }
 
@@ -71,15 +85,18 @@ ulong keyHash(uint rockType, uint jetIndex, const device uchar* contour, uint ro
 bool sameKey(uint a, uint b, const device Example03Key* keys, const device uchar* contours) {
     const Example03Key ka = keys[a];
     const Example03Key kb = keys[b];
-    if (ka.hash != kb.hash || ka.jetIndex != kb.jetIndex || ka.rows != kb.rows ||
-        a % EXAMPLE03_SHAPES != b % EXAMPLE03_SHAPES) {
+    const bool sameShape = a % EXAMPLE03_SHAPES == b % EXAMPLE03_SHAPES;
+
+    if (ka.hash != kb.hash || ka.jetIndex != kb.jetIndex || ka.rows != kb.rows || !sameShape) {
         return false;
     }
+
     for (uint k = 0; k < ka.rows; ++k) {
         if (contours[ulong(a) * EXAMPLE03_CONTOUR_ROWS + k] != contours[ulong(b) * EXAMPLE03_CONTOUR_ROWS + k]) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -118,6 +135,7 @@ bool sameKey(uint a, uint b, const device Example03Key* keys, const device uchar
     if (i != 0) {
         return;
     }
+
     answer.status = 0;
     answer.cycleStart = 0;
     answer.cycleLength = 0;
@@ -125,26 +143,34 @@ bool sameKey(uint a, uint b, const device Example03Key* keys, const device uchar
     uint count = 0;  // chamber rows
     uint jet = 0;
     uint rocks = 0;
+
     while (ulong(rocks) < p.target) {
+        // Drop the next rock: a jet push, then a fall, until it can't fall.
+        constexpr uint kSpawnGap = 3;  // rows of air between the tower and a new rock
         const uint shape = rocks % EXAMPLE03_SHAPES;
         uint mask = kShapeMask[shape];
-        uint y = count + 3;
+        uint y = count + kSpawnGap;  // the rock's bottom row
+
         while (true) {
-            const char dir = jets[jet];
-            jet = jet + 1 == p.jetCount ? 0u : jet + 1;
+            const char push = jets[jet];
             const uint window = windowMask(chamber, count, y);
-            if (dir < 0) {
+
+            jet = jet + 1 == p.jetCount ? 0u : jet + 1;
+            if (push < 0) {
                 if ((mask & kLeftColumn) == 0 && ((mask >> 1) & window) == 0) {
                     mask >>= 1;
                 }
             } else if ((mask & kRightColumn) == 0 && ((mask << 1) & window) == 0) {
                 mask <<= 1;
             }
+
             if (y == 0 || (mask & windowMask(chamber, count, y - 1)) != 0) {
                 break;
             }
             --y;
         }
+
+        // Settle it into the chamber.
         for (; count < y + kShapeHeight[shape]; ++count) {
             chamber[count] = 0;
         }
@@ -155,23 +181,30 @@ bool sameKey(uint a, uint b, const device Example03Key* keys, const device uchar
         ++rocks;
         heights[rocks] = count;
 
+        // Key this state and look for an earlier rock with the same key.
         device uchar* contour = contours + ulong(rocks) * EXAMPLE03_CONTOUR_ROWS;
         const uint rows = copyContour(chamber, count, contour);
+
         keys[rocks] = Example03Key{keyHash(rocks % EXAMPLE03_SHAPES, jet, contour, rows), jet, rows};
 
         uint slot = uint(keys[rocks].hash) & p.tableMask;
+
         while (table[slot] != 0) {
             const uint previous = table[slot];
+
             if (sameKey(previous, rocks, keys, contours)) {
                 const int keyBottom = int(heights[previous]) - int(rows);
                 int deepest = lowest[previous];
+
                 for (uint r = previous + 1; r < rocks; ++r) {
                     deepest = min(deepest, lowest[r]);
                 }
+
                 if (deepest >= keyBottom) {
                     const uint length = rocks - previous;
                     const ulong cycleHeight = heights[rocks] - heights[previous];
                     const ulong remaining = p.target - previous;
+
                     answer.rocks = rocks;
                     answer.cycleStart = previous;
                     answer.cycleLength = length;
@@ -183,12 +216,14 @@ bool sameKey(uint a, uint b, const device Example03Key* keys, const device uchar
             slot = (slot + 1) & p.tableMask;
         }
         table[slot] = rocks;
+
         if (rocks >= p.maxRocks) {
             answer.status = 1;
             answer.rocks = rocks;
             return;
         }
     }
+
     answer.rocks = rocks;
     answer.height = count;
 }

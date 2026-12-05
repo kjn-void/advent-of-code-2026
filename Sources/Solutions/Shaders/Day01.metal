@@ -11,6 +11,9 @@
 
 using namespace metal;
 
+/// `kFlip - x` reverses the order of `x`: ranks and tiebreaks where smaller should win are stored flipped.
+constant uint kFlip = 0xFFFFFFFFu;
+
 /// Counts how many times each ID appears in the puzzle input.
 ///
 /// Inputs (from `Day01.init`):
@@ -28,7 +31,10 @@ using namespace metal;
     if (i >= params.count) {
         return;
     }
-    atomic_fetch_add_explicit(&counts[ids[i]], 1u, memory_order_relaxed);
+
+    const uint id = ids[i];
+
+    atomic_fetch_add_explicit(&counts[id], 1u, memory_order_relaxed);
 }
 
 /// One pass of a top-4 reduction over the histogram.
@@ -53,26 +59,39 @@ using namespace metal;
 [[kernel]] void day01_rank(const device uint* counts [[buffer(0)]], const device uint2* keys [[buffer(1)]],
                            device uint2* out [[buffer(2)]], constant Day01RankParams& params [[buffer(3)]],
                            uint i [[thread_position_in_grid]], uint lane [[thread_index_in_simdgroup]],
-                           uint width [[threads_per_simdgroup]]) {
-    uint2 key = uint2(0u);
+                           uint simdWidth [[threads_per_simdgroup]]) {
+    constexpr uint kKept = 4;  // keys each SIMD-group keeps, best first
+    uint2 key = uint2(0u);     // 0: nothing (out of range, or an ID that never appears)
+
     if (i < params.count) {
         if (params.fromCounts != 0) {
-            const uint count = counts[i];
+            const uint id = i;
+            const uint count = counts[id];
+
             if (count > 0) {
-                key = uint2(params.mostOften != 0 ? count : 0xFFFFFFFFu - count, 0xFFFFFFFFu - i);
+                const uint rank = params.mostOften != 0 ? count : kFlip - count;
+                const uint tiebreak = kFlip - id;  // equal counts: the smaller ID ranks higher
+
+                key = uint2(rank, tiebreak);
             }
         } else {
             key = keys[i];
         }
     }
-    const uint group = i / width;
-    for (uint round = 0; round < 4; ++round) {
-        const uint rank = simd_max(key.x);
-        const uint tiebreak = simd_max(key.x == rank ? key.y : 0u);
+
+    const uint simdGroup = i / simdWidth;
+
+    for (uint round = 0; round < kKept; ++round) {
+        const uint bestRank = simd_max(key.x);
+        const uint bestTiebreak = simd_max(key.x == bestRank ? key.y : 0u);
+
         if (lane == 0) {
-            out[group * 4 + round] = uint2(rank, tiebreak);
+            out[simdGroup * kKept + round] = uint2(bestRank, bestTiebreak);
         }
-        if (key.x == rank && key.y == tiebreak) {
+
+        const bool keptMine = key.x == bestRank && key.y == bestTiebreak;  // keys are unique: one lane
+
+        if (keptMine) {
             key = uint2(0u);
         }
     }
@@ -96,19 +115,27 @@ using namespace metal;
     if (i != 0) {
         return;
     }
+
+    const bool fewerThanThree = keys[2].x == 0u;
+    const bool tieForThird = keys[3].x != 0u && keys[3].x == keys[2].x;
     Day01Answer result = {};
-    if (keys[2].x == 0u) {
+
+    if (fewerThanThree) {
         result.status = 1u;
-    } else if (keys[3].x != 0u && keys[3].x == keys[2].x) {
+    } else if (tieForThird) {
         result.status = 2u;
     }
+
     ulong product = 1;
+
     for (uint k = 0; k < 3; ++k) {
-        result.ids[k] = 0xFFFFFFFFu - keys[k].y;
+        result.ids[k] = kFlip - keys[k].y;  // the tiebreak is kFlip - id
         product *= ulong(result.ids[k]);
     }
-    result.tied = 0xFFFFFFFFu - keys[3].y;
+
+    result.tied = kFlip - keys[3].y;
     result.productLo = uint(product);
     result.productHi = uint(product >> 32);
+
     *answer = result;
 }

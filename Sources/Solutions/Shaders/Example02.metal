@@ -24,6 +24,7 @@ uint runEnd(uint state, uint extra, const device uint* jumps, AoCGridSize size, 
     const uint direction = state & 3;
     const uint jump = jumps[direction * cells + cell];
     uint stop = jump & ~EXAMPLE02_EXIT_BIT;
+
     exits = (jump & EXAMPLE02_EXIT_BIT) != 0;
 
     // Does the extra obstruction sit on this run, before where it would have stopped?
@@ -34,10 +35,13 @@ uint runEnd(uint state, uint extra, const device uint* jumps, AoCGridSize size, 
     const int reach = toStop.x * dir.x + toStop.y * dir.y;
     const int ahead = toExtra.x * dir.x + toExtra.y * dir.y;
     const bool inLine = dir.x != 0 ? toExtra.y == 0 : toExtra.x == 0;
-    if (inLine && ahead >= 1 && ahead <= reach) {
+    const bool blocksRun = inLine && ahead >= 1 && ahead <= reach;
+
+    if (blocksRun) {
         exits = false;
         stop = aoc::index(from + dir * (ahead - 1), size);
     }
+
     return stop;
 }
 
@@ -45,7 +49,9 @@ uint runEnd(uint state, uint extra, const device uint* jumps, AoCGridSize size, 
 uint advance(uint state, uint extra, const device uint* jumps, AoCGridSize size) {
     bool exits;
     const uint stop = runEnd(state, extra, jumps, size, exits);
-    return exits ? EXAMPLE02_EXIT : (stop << 2) | (((state & 3) + 1) & 3);
+    const uint turnedRight = ((state & 3) + 1) & 3;
+
+    return exits ? EXAMPLE02_EXIT : (stop << 2) | turnedRight;
 }
 
 /// Brent's cycle detection over turn states. Leaving the map is a fixed point, so the search
@@ -55,18 +61,22 @@ bool loops(uint start, uint extra, const device uint* jumps, AoCGridSize size) {
     uint length = 1;
     uint tortoise = start;
     uint hare = advance(start, extra, jumps, size);
+
     while (hare != tortoise) {
         if (hare == EXAMPLE02_EXIT) {
             return false;
         }
+
         if (power == length) {
             tortoise = hare;
             power <<= 1;
             length = 0;
         }
+
         hare = advance(hare, extra, jumps, size);
         ++length;
     }
+
     return hare != EXAMPLE02_EXIT;
 }
 
@@ -96,8 +106,10 @@ bool loops(uint start, uint extra, const device uint* jumps, AoCGridSize size) {
                                 uint i [[thread_position_in_grid]]) {
     const uint width = p.size.width;
     const uint height = p.size.height;
+
     uint direction;
     uint line;
+
     if (i < 2 * height) {
         direction = i < height ? 0u : 2u;  // right, left
         line = i % height;
@@ -107,24 +119,30 @@ bool loops(uint start, uint extra, const device uint* jumps, AoCGridSize size) {
     } else {
         return;
     }
+
     const bool horizontal = (direction & 1) == 0;
     const bool forward = direction < 2;  // right and down step towards larger indices
     const uint length = horizontal ? width : height;
     const uint cells = width * height;
 
+    // Scan against the direction, from the edge the run leaves by, remembering what is ahead.
     enum { kOffMap, kObstacle, kFree } ahead = kOffMap;
     uint entry = 0;
+
     for (uint k = 0; k < length; ++k) {
         const uint along = forward ? length - 1 - k : k;
         const uint cell = horizontal ? line * width + along : along * width + line;
+
         if (direction == 0) {
             firstVisit[cell] = EXAMPLE02_NONE;
         }
+
         if (blocked[cell] != 0) {
             jumps[direction * cells + cell] = 0;
             ahead = kObstacle;
             continue;
         }
+
         if (ahead == kOffMap) {
             entry = cell | EXAMPLE02_EXIT_BIT;
         } else if (ahead == kObstacle) {
@@ -162,21 +180,27 @@ bool loops(uint start, uint extra, const device uint* jumps, AoCGridSize size) {
     if (i != 0) {
         return;
     }
+
     const uint cells = p.size.width * p.size.height;
     uint state = p.startState;
     uint tick = 0;
     uint found = 0;
     uint status = 0;
+
     ticks[0] = state;
     firstVisit[state >> 2] = 0;
+
     while (true) {
         const uint direction = state & 3;
         const int2 next = cellPoint(state >> 2, p.size) + aoc::kDirs4[direction];
+
         if (!aoc::inBounds(next, p.size)) {
             break;
         }
+
         const uint nextCell = aoc::index(next, p.size);
         const uint previous = state;
+
         if (blocked[nextCell] != 0) {
             state = (state & ~3u) | ((direction + 1) & 3);
         } else {
@@ -188,12 +212,14 @@ bool loops(uint start, uint extra, const device uint* jumps, AoCGridSize size) {
                 ++found;
             }
         }
+
         if (++tick > 4 * cells) {  // more ticks than states: one repeated
             status = 1;
             break;
         }
         ticks[tick] = state;
     }
+
     walk.status = status;
     walk.ticks = min(tick, 4 * cells) + 1;
     walk.visited = found + 1;
@@ -229,9 +255,11 @@ bool loops(uint start, uint extra, const device uint* jumps, AoCGridSize size) {
                                  const device Example02Walk& walk [[buffer(5)]],
                                  constant Example02Params& p [[buffer(6)]], uint i [[thread_position_in_grid]]) {
     uint found = 0;
+
     if (walk.status == 0 && i < walk.candidateCount) {
         found = loops(starts[i], candidates[i], jumps, p.size) ? 1u : 0u;
         loopFlags[i] = found;
     }
+
     aoc::reduceAdd(found, total);
 }

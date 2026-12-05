@@ -13,94 +13,148 @@ using namespace metal;
 
 namespace {
 
-constant ulong kMax = 0xffffffffffffffffUL;
+/// The largest 64-bit value: a display that overflowed, and the sort's padding (it sorts last).
+constant ulong kOverflow = 0xffffffffffffffffUL;
 
-/// `r * 10 + digit`, or false when it leaves 64 bits.
-bool pushDigit(thread ulong& r, ulong digit) {
-    if (r > (kMax - digit) / 10) {
+/// Appends a decimal digit to `number`, or returns false when that leaves 64 bits.
+bool appendDigit(thread ulong& number, ulong digit) {
+    const ulong largestThatFits = (kOverflow - digit) / 10;
+
+    if (number > largestThatFits) {
         return false;
     }
-    r = r * 10 + digit;
+
+    number = number * 10 + digit;
     return true;
 }
 
-/// Presses `button` on a display showing `v`. False when the display leaves 64 bits.
-bool press(thread ulong& v, Day05Button button) {
+/// `[oct]`: the digits of `display` in octal, read as a decimal number. False when that leaves
+/// 64 bits.
+bool octalAsDecimal(thread ulong& display) {
+    constexpr int kTopDigitShift = 63;  // 64 bits make 22 octal digits; the top one holds 1 bit
+    ulong decimal = 0;
+
+    for (int shift = kTopDigitShift; shift >= 0; shift -= 3) {
+        const ulong octalDigit = (display >> uint(shift)) & 7;
+
+        if (!appendDigit(decimal, octalDigit)) {
+            return false;
+        }
+    }
+
+    display = decimal;
+    return true;
+}
+
+/// `[A->B]`: left to right, every occurrence of A's digits (leading zeros included) in `display`
+/// becomes B's. False when the result leaves 64 bits.
+bool replaceDigits(thread ulong& display, Day05Button button) {
+    // The display's decimal digits, most significant first ("0" for 0).
+    constexpr uint kMaxDigits = 20;  // 2^64 has 20 decimal digits
+    uchar digits[kMaxDigits];
+    uint digitCount = 0;
+    ulong rest = display;
+
+    do {
+        digits[digitCount++] = uchar(rest % 10);
+        rest /= 10;
+    } while (rest != 0);
+
+    for (uint lo = 0, hi = digitCount - 1; lo < hi; ++lo, --hi) {
+        const uchar swap = digits[lo];
+
+        digits[lo] = digits[hi];
+        digits[hi] = swap;
+    }
+
+    // Place values of A's and B's leading digits: 10^(digits - 1).
+    const ulong aLeadingPlace = button.pow10a / 10;
+    ulong bLeadingPlace = 1;
+
+    for (uint k = 1; k < button.bDigits; ++k) {
+        bLeadingPlace *= 10;
+    }
+
+    ulong replaced = 0;
+
+    for (uint at = 0; at < digitCount;) {
+        bool matchesA = at + button.aDigits <= digitCount;
+        ulong aPlace = aLeadingPlace;
+
+        for (uint k = 0; matchesA && k < button.aDigits; ++k, aPlace /= 10) {
+            const uchar aDigit = uchar(button.a / aPlace % 10);
+
+            matchesA = digits[at + k] == aDigit;
+        }
+
+        if (!matchesA) {
+            if (!appendDigit(replaced, digits[at])) {
+                return false;
+            }
+            ++at;
+            continue;
+        }
+
+        ulong bPlace = bLeadingPlace;
+
+        for (uint k = 0; k < button.bDigits; ++k, bPlace /= 10) {
+            const ulong bDigit = button.b / bPlace % 10;
+
+            if (!appendDigit(replaced, bDigit)) {
+                return false;
+            }
+        }
+        at += button.aDigits;
+    }
+
+    display = replaced;
+    return true;
+}
+
+/// Presses `button` on `display`. False when the display leaves 64 bits.
+bool press(thread ulong& display, Day05Button button) {
     switch (button.kind) {
-        case DAY05_APPEND:
-            if (v == 0) {
-                v = button.a;  // 0 is replaced, not appended to
+        case DAY05_APPEND: {
+            if (display == 0) {
+                display = button.a;  // 0 is replaced, not appended to
                 return true;
             }
-            if (v > (kMax - button.a) / button.pow10a) {
+
+            const ulong largestThatFits = (kOverflow - button.a) / button.pow10a;
+
+            if (display > largestThatFits) {
                 return false;
             }
-            v = v * button.pow10a + button.a;
+
+            display = display * button.pow10a + button.a;
             return true;
-        case DAY05_MUL:
-            if (mulhi(v, button.a) != 0) {
+        }
+
+        case DAY05_MUL: {
+            const bool overflows = mulhi(display, button.a) != 0;
+
+            if (overflows) {
                 return false;
             }
-            v *= button.a;
+
+            display *= button.a;
             return true;
+        }
+
         case DAY05_DIV:
-            v /= button.a;
+            display /= button.a;
             return true;
+
         case DAY05_BKSP:
-            v /= 10;
+            display /= 10;
             return true;
-        case DAY05_OCT: {
-            ulong r = 0;
-            for (int shift = 63; shift >= 0; shift -= 3) {
-                if (!pushDigit(r, (v >> uint(shift)) & 7)) {
-                    return false;
-                }
-            }
-            v = r;
-            return true;
-        }
-        case DAY05_REPLACE: {
-            // The display's decimal digits, most significant first ("0" for 0).
-            uchar digits[20];
-            uint length = 0;
-            ulong rest = v;
-            do {
-                digits[length++] = uchar(rest % 10);
-                rest /= 10;
-            } while (rest != 0);
-            for (uint lo = 0, hi = length - 1; lo < hi; ++lo, --hi) {
-                const uchar swap = digits[lo];
-                digits[lo] = digits[hi];
-                digits[hi] = swap;
-            }
-            // Left to right, every occurrence of A's digits (leading zeros included) becomes B's.
-            ulong r = 0;
-            for (uint i = 0; i < length;) {
-                bool match = i + button.aDigits <= length;
-                ulong place = button.pow10a / 10;
-                for (uint k = 0; match && k < button.aDigits; ++k, place /= 10) {
-                    match = digits[i + k] == uchar(button.a / place % 10);
-                }
-                if (!match) {
-                    if (!pushDigit(r, digits[i++])) {
-                        return false;
-                    }
-                    continue;
-                }
-                ulong bPlace = 1;
-                for (uint k = 1; k < button.bDigits; ++k) {
-                    bPlace *= 10;
-                }
-                for (uint k = 0; k < button.bDigits; ++k, bPlace /= 10) {
-                    if (!pushDigit(r, button.b / bPlace % 10)) {
-                        return false;
-                    }
-                }
-                i += button.aDigits;
-            }
-            v = r;
-            return true;
-        }
+
+        case DAY05_OCT:
+            return octalAsDecimal(display);
+
+        case DAY05_REPLACE:
+            return replaceDigits(display, button);
+
         default:
             return true;
     }
@@ -117,40 +171,51 @@ bool press(thread ulong& v, Day05Button button) {
 ///   params  [buffer(3)]  `Day05Params`.
 ///
 /// GPU computation:
-///   Thread t picks its sequence's length (lengths are laid out shortest first, `buttons^len`
+///   Thread `sequence` picks its length (lengths are laid out shortest first, `buttons^length`
 ///   sequences each) and its buttons (the digits of its index within that length, base
-///   `buttons`), then plays it from 0. Threads past `sequences` pad the sort with kMax.
+///   `buttons`), then plays it from 0. Threads past `sequences` pad the sort with kOverflow.
 ///
-/// Output -> `day05_sort`: `values[t]`, kMax (and the flag) when a value left 64 bits.
+/// Output -> `day05_sort`: `values[sequence]`, kOverflow (and the flag) when a value left 64 bits.
 [[kernel]] void day05_press(const device Day05Button* buttons [[buffer(0)]], device ulong* values [[buffer(1)]],
                             device atomic_uint* result [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
-                            uint t [[thread_position_in_grid]]) {
-    if (t >= params.padded) {
+                            uint sequence [[thread_position_in_grid]]) {
+    constexpr uint kOverflowFlagWord = 4;  // Day05Result.overflow
+
+    if (sequence >= params.padded) {
         return;
     }
-    if (t >= params.sequences) {
-        values[t] = kMax;
+    if (sequence >= params.sequences) {
+        values[sequence] = kOverflow;  // padding: sorts last, never summed
         return;
     }
-    uint start = 0;
-    uint width = 1;
+
+    // Which length this sequence has: skip the shorter lengths, buttons^length sequences each.
+    uint firstOfLength = 0;
+    uint sequencesOfLength = 1;
     uint length = 0;
-    while (t >= start + width) {
-        start += width;
-        width *= params.buttons;
+
+    while (sequence >= firstOfLength + sequencesOfLength) {
+        firstOfLength += sequencesOfLength;
+        sequencesOfLength *= params.buttons;
         ++length;
     }
-    uint index = t - start;
-    ulong v = 0;
+
+    // Press p is digit p of the index within that length, base `buttons`, least significant first.
+    uint buttonDigits = sequence - firstOfLength;
+    ulong display = 0;
+
     for (uint p = 0; p < length; ++p) {
-        if (!press(v, buttons[index % params.buttons])) {
-            atomic_store_explicit(result + 4, 1u, memory_order_relaxed);
-            v = kMax;
+        const uint button = buttonDigits % params.buttons;
+
+        if (!press(display, buttons[button])) {
+            atomic_store_explicit(result + kOverflowFlagWord, 1u, memory_order_relaxed);
+            display = kOverflow;
             break;
         }
-        index /= params.buttons;
+        buttonDigits /= params.buttons;
     }
-    values[t] = v;
+
+    values[sequence] = display;
 }
 
 /// One compare-exchange step of a bitonic sort (ascending).
@@ -165,14 +230,20 @@ bool press(thread ulong& v, Day05Button button) {
 [[kernel]] void day05_sort(device ulong* values [[buffer(0)]], constant Day05Params& params [[buffer(1)]],
                            uint i [[thread_position_in_grid]]) {
     const uint partner = i ^ params.j;
-    if (i >= params.padded || partner <= i) {
+    const bool lowerOfPair = partner > i;  // each pair is handled once, by its lower index
+
+    if (i >= params.padded || !lowerOfPair) {
         return;
     }
-    const ulong a = values[i];
-    const ulong b = values[partner];
-    if ((a > b) == ((i & params.k) == 0)) {
-        values[i] = b;
-        values[partner] = a;
+
+    const ulong mine = values[i];
+    const ulong theirs = values[partner];
+    const bool ascendingRun = (i & params.k) == 0;
+    const bool outOfOrder = (mine > theirs) == ascendingRun;
+
+    if (outOfOrder) {
+        values[i] = theirs;
+        values[partner] = mine;
     }
 }
 
@@ -188,15 +259,23 @@ bool press(thread ulong& v, Day05Button button) {
 /// Output -> Final answer: the CPU reads `low + high << 32` (and throws on the overflow flag).
 [[kernel]] void day05_sum_distinct(const device ulong* values [[buffer(0)]], device atomic_uint* result [[buffer(1)]],
                                    constant Day05Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    constexpr uint kLowSumWord = 0;   // Day05Result.low
+    constexpr uint kHighSumWord = 2;  // Day05Result.high
+
     if (i >= params.sequences) {
         return;
     }
-    const ulong v = values[i];
-    if (v == kMax || (i > 0 && values[i - 1] == v)) {
+
+    const ulong value = values[i];
+    const bool overflowed = value == kOverflow;
+    const bool repeat = i > 0 && values[i - 1] == value;  // sorted, so equal values are neighbors
+
+    if (overflowed || repeat) {
         return;
     }
-    aoc::atomicAdd64(result, v & 0xffffffff);
-    aoc::atomicAdd64(result + 2, v >> 32);
+
+    aoc::atomicAdd64(result + kLowSumWord, value & 0xffffffff);
+    aoc::atomicAdd64(result + kHighSumWord, value >> 32);
 }
 
 /// Part 2: every screen reachable in any number of presses, summed.
@@ -220,51 +299,73 @@ bool press(thread ulong& v, Day05Button button) {
                             device atomic_uint* total [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
                             device uint2* parents [[buffer(4)]], uint tid [[thread_index_in_threadgroup]],
                             uint threads [[threads_per_threadgroup]]) {
-    threadgroup atomic_uint grew;  // whether the current round claimed any screen
+    constexpr uint kUnreached = 0;
+    constexpr uint kFirstRound = 1;  // the screen starts on 0
+    threadgroup atomic_uint grew;    // whether the current round claimed any screen
+
     if (tid == 0) {
-        atomic_store_explicit(level, 1u, memory_order_relaxed);  // 0 is on the screen to start with
+        atomic_store_explicit(level + 0, kFirstRound, memory_order_relaxed);
         atomic_store_explicit(&grew, 0u, memory_order_relaxed);
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-    for (uint round = 1;; ++round) {
-        for (uint v = tid; v < DAY05_SCREEN; v += threads) {
-            if (atomic_load_explicit(level + v, memory_order_relaxed) != round) {
+
+    for (uint round = kFirstRound;; ++round) {
+        // Each thread expands its share of the screens reached last round.
+        for (uint screen = tid; screen < DAY05_SCREEN; screen += threads) {
+            if (atomic_load_explicit(level + screen, memory_order_relaxed) != round) {
                 continue;
             }
-            for (uint b = 0; b < params.buttons; ++b) {
-                ulong w = v;
-                if (!press(w, buttons[b]) || w >= DAY05_SCREEN) {
+
+            for (uint button = 0; button < params.buttons; ++button) {
+                ulong next = screen;
+                const bool fits = press(next, buttons[button]) && next < DAY05_SCREEN;
+
+                if (!fits) {
                     continue;  // the button does nothing
                 }
-                uint expected = 0;
-                while (!atomic_compare_exchange_weak_explicit(level + w, &expected, round + 1, memory_order_relaxed,
+
+                // Claim `next` for the next round, unless some thread already reached it.
+                uint seen = kUnreached;
+
+                while (!atomic_compare_exchange_weak_explicit(level + next, &seen, round + 1, memory_order_relaxed,
                                                               memory_order_relaxed)) {
-                    if (expected != 0) {
+                    if (seen != kUnreached) {
                         break;
                     }
                 }
-                if (expected == 0) {
-                    parents[w] = uint2(v, b);  // only the claiming thread writes it
+
+                const bool claimed = seen == kUnreached;
+
+                if (claimed) {
+                    parents[next] = uint2(screen, button);  // only the claiming thread writes it
                     atomic_store_explicit(&grew, 1u, memory_order_relaxed);
                 }
             }
         }
+
         // Every claim and flag is in; every thread reads the flag before thread 0 resets it, and
         // the reset lands before the next round can set it again.
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-        const bool more = atomic_load_explicit(&grew, memory_order_relaxed) != 0;
+        const bool anyNew = atomic_load_explicit(&grew, memory_order_relaxed) != 0;
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (!more) {
+        if (!anyNew) {
             break;
         }
+
         if (tid == 0) {
             atomic_store_explicit(&grew, 0u, memory_order_relaxed);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
-    uint sum = 0;
-    for (uint v = tid; v < DAY05_SCREEN; v += threads) {
-        sum += atomic_load_explicit(level + v, memory_order_relaxed) != 0 ? v : 0;
+
+    uint reachedSum = 0;
+
+    for (uint screen = tid; screen < DAY05_SCREEN; screen += threads) {
+        const bool reached = atomic_load_explicit(level + screen, memory_order_relaxed) != kUnreached;
+
+        reachedSum += reached ? screen : 0;
     }
-    aoc::reduceAdd64(sum, total);
+
+    aoc::reduceAdd64(reachedSum, total);
 }
