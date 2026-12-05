@@ -11,12 +11,23 @@ struct Day01Tests {
     /// only for the parts an example applies to (part 2 often has its own example).
     static let examples = [
         Example(
-            "example", part1: "186276", part2: "193050", Day01.exampleInput ?? ""),
-        Example("only three IDs", part1: "\(1 * 2 * 3)", part2: "\(1 * 2 * 3)", "3\n1\n2\n3\n2\n3\n1"),
+            "example",
+            part1: "186276",
+            part2: "193050",
+            Day01.exampleInput ?? ""
+        ),
         Example(
-            "large IDs need 64 bits", part1: "\(2_000_000 * 1_999_999 * 1_999_998)",
+            "only three IDs",
+            part1: "\(1 * 2 * 3)",
+            part2: "\(1 * 2 * 3)",
+            "3\n1\n2\n3\n2\n3\n1"
+        ),
+        Example(
+            "large IDs need 64 bits",
+            part1: "\(2_000_000 * 1_999_999 * 1_999_998)",
             part2: "\(2_000_000 * 1_999_999 * 1_999_998)",
-            "2000000\n2000000\n2000000\n1999999\n1999999\n1999998"),
+            "2000000\n2000000\n2000000\n1999999\n1999999\n1999998"
+        ),
     ]
 
     @Test(arguments: examples)
@@ -31,7 +42,9 @@ struct Day01Tests {
         #expect(throws: SolutionError.self) { try rareTie.part2() }
         let tooFew = try Day01(input: "", gpu: .shared)
         #expect(throws: SolutionError.self) { try tooFew.part1() }
-        #expect(throws: SolutionError.self) { try Day01(input: Input("\(Day01.maxID + 1)"), gpu: .shared) }
+        #expect(throws: SolutionError.self) {
+            try Day01(input: Input("\(Day01.maxID + 1)"), gpu: .shared)
+        }
         #expect(throws: SolutionError.self) { try Day01(input: "-5\n", gpu: .shared) }
         #expect(throws: SolutionError.self) { try Day01(input: "12\nabc\n", gpu: .shared) }
     }
@@ -42,7 +55,9 @@ struct Day01Tests {
         let input = try #require(realInput(Day01.id))
         let solution = try Day01(input: input, gpu: .shared)
         let tally = Dictionary(input.integers.map { ($0, 1) }, uniquingKeysWith: +)
-        let byCount = tally.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }
+        let byCount = tally.sorted {
+            $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key)
+        }
         #expect(try solution.part1() == "\(byCount.prefix(3).map(\.key).reduce(1, *))")
         #expect(try solution.part2() == "\(byCount.suffix(3).map(\.key).reduce(1, *))")
     }

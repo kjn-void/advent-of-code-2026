@@ -71,7 +71,9 @@ final class AppModel {
 
     /// A login in the puzzle browser produced a session cookie: fetch every input still missing.
     private func sessionFound(_ cookie: String) {
-        guard cookie != loginSession else { return }
+        guard cookie != loginSession else {
+            return
+        }
         loginSession = cookie
         Task { await fetchMissingInputs() }
     }
@@ -120,20 +122,26 @@ final class AppModel {
     }
 
     func setSource(_ source: InputSource, for type: any Solution.Type) {
-        guard source != self.source(for: type) else { return }
+        guard source != self.source(for: type) else {
+            return
+        }
         sources[type.id] = source
         states[type.id] = nil
         Task { await load() }
     }
 
     func caption() -> String {
-        guard let scene = renderer?.scene else { return "" }
+        guard let scene = renderer?.scene else {
+            return ""
+        }
         return scene.caption(step: playback.step, part: playback.part)
     }
 
     /// Loads input (downloading if needed), builds the scene and solves both parts.
     func load(refresh: Bool = false) async {
-        guard let type = selectedType else { return }
+        guard let type = selectedType else {
+            return
+        }
         let id = type.id
         loadGeneration &+= 1
         let generation = loadGeneration
@@ -143,56 +151,96 @@ final class AppModel {
         states[id, default: PuzzleState()].error = nil
         sceneError = nil
 
-        let input: Input
-        do {
-            if source(for: type) == .example, let example = type.exampleInput {
-                input = Input(example)
-            } else {
-                input = try await store.load(id, refresh: refresh, session: loginSession)
-            }
-        } catch {
-            if puzzleLoadGeneration[id] == generation {
-                states[id, default: PuzzleState()].isSolving = false
-            }
-            guard loadGeneration == generation else { return }
-            // A failed re-download leaves the cached input as it was: keep showing it.
-            if refresh, hasScene {
-                sceneError = "Re-download failed: \(error). Still showing the cached input."
-                return
-            }
-            states[id, default: PuzzleState()].error =
-                if case AoCClient.FetchError.missingSession = error {
-                    "No puzzle input yet. Press the Puzzle button (compass) and log in to Advent of Code, "
-                        + "or switch to Example."
-                } else {
-                    "Input: \(error)"
-                }
-            clearScene()
+        guard let input = await loadInput(for: type, generation: generation, refresh: refresh)
+        else {
             return
         }
-        guard loadGeneration == generation else {
-            if puzzleLoadGeneration[id] == generation {
-                states[id, default: PuzzleState()].isSolving = false
-            }
+        guard isCurrentLoad(generation, for: id) else {
             return
         }
 
         await buildScene(type, input: input)
-        guard loadGeneration == generation else {
-            if puzzleLoadGeneration[id] == generation {
-                states[id, default: PuzzleState()].isSolving = false
-            }
+        guard isCurrentLoad(generation, for: id) else {
             return
         }
 
+        await solveInBackground(type, input: input, generation: generation)
+    }
+
+    private func loadInput(
+        for type: any Solution.Type,
+        generation: UInt64,
+        refresh: Bool
+    ) async -> Input? {
+        do {
+            if source(for: type) == .example, let example = type.exampleInput {
+                return Input(example)
+            }
+            return try await store.load(type.id, refresh: refresh, session: loginSession)
+        } catch {
+            handleInputError(error, for: type.id, generation: generation, refresh: refresh)
+            return nil
+        }
+    }
+
+    private func handleInputError(
+        _ error: any Error,
+        for id: PuzzleID,
+        generation: UInt64,
+        refresh: Bool
+    ) {
+        if puzzleLoadGeneration[id] == generation {
+            states[id, default: PuzzleState()].isSolving = false
+        }
+        guard loadGeneration == generation else {
+            return
+        }
+        // A failed re-download leaves the cached input as it was: keep showing it.
+        if refresh, hasScene {
+            sceneError = "Re-download failed: \(error). Still showing the cached input."
+            return
+        }
+        states[id, default: PuzzleState()].error =
+            if case AoCClient.FetchError.missingSession = error {
+                "No puzzle input yet. Press the Puzzle button (compass) and log in to Advent of Code, "
+                    + "or switch to Example."
+            } else {
+                "Input: \(error)"
+            }
+        clearScene()
+    }
+
+    private func isCurrentLoad(_ generation: UInt64, for id: PuzzleID) -> Bool {
+        if loadGeneration == generation {
+            return true
+        }
+        if puzzleLoadGeneration[id] == generation {
+            states[id, default: PuzzleState()].isSolving = false
+        }
+        return false
+    }
+
+    private func solveInBackground(
+        _ type: any Solution.Type,
+        input: Input,
+        generation: UInt64
+    ) async {
+        let id = type.id
         let gpu = gpu
-        let result = await Task.detached { () -> Result<SolveReport, SolveFailure> in
-            Result { try Runner.solve(type, input: input, gpu: gpu, stableBelow: .milliseconds(100)) }
+        let result =
+            await Task.detached { () -> Result<SolveReport, SolveFailure> in
+                Result {
+                    try Runner.solve(type, input: input, gpu: gpu, stableBelow: .milliseconds(100))
+                }
                 .mapError(SolveFailure.init)
-        }.value
-        guard puzzleLoadGeneration[id] == generation else { return }
+            }
+            .value
+        guard puzzleLoadGeneration[id] == generation else {
+            return
+        }
         switch result {
         case .success(let report): states[id, default: PuzzleState()].report = report
+
         case .failure(let error): states[id, default: PuzzleState()].error = error.description
         }
         states[id, default: PuzzleState()].isSolving = false
@@ -201,7 +249,9 @@ final class AppModel {
     /// Builds the scene off the main actor (it may simulate the whole puzzle) and shows it, unless
     /// another load started meanwhile.
     private func buildScene(_ type: any Solution.Type, input: Input) async {
-        guard let renderer else { return }
+        guard let renderer else {
+            return
+        }
         guard let visual = type as? any Visualizable.Type else {
             sceneError = "\(type.id) has no visualization yet (conform it to Visualizable)."
             clearScene()
@@ -209,10 +259,14 @@ final class AppModel {
         }
         let generation = loadGeneration
         let gpu = gpu
-        let built = await Task.detached { () -> Result<any VisualizationScene, SolveFailure> in
-            Result { try visual.makeScene(input: input, gpu: gpu) }.mapError(SolveFailure.init)
-        }.value
-        guard loadGeneration == generation else { return }
+        let built =
+            await Task.detached { () -> Result<any VisualizationScene, SolveFailure> in
+                Result { try visual.makeScene(input: input, gpu: gpu) }.mapError(SolveFailure.init)
+            }
+            .value
+        guard loadGeneration == generation else {
+            return
+        }
         do {
             let scene = try built.get()
             renderer.scene = scene
@@ -234,7 +288,9 @@ final class AppModel {
 
     /// Applies `--hold` and `--quit-at-end` to the first scene.
     private func startFirstScene(_ playback: Playback) {
-        guard launch.hold > 0 || launch.quitAtEnd else { return }
+        guard launch.hold > 0 || launch.quitAtEnd else {
+            return
+        }
         playback.isPlaying = launch.hold == 0
         let hold = launch.hold
         let quitAtEnd = launch.quitAtEnd
@@ -243,7 +299,9 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(hold))
                 playback.isPlaying = true
             }
-            guard quitAtEnd else { return }
+            guard quitAtEnd else {
+                return
+            }
             while playback.isPlaying || playback.position < Double(playback.stepCount) {
                 try? await Task.sleep(for: .milliseconds(50))
             }

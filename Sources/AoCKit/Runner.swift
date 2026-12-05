@@ -38,7 +38,9 @@ public enum Runner {
         stableBelow: Duration? = nil
     ) throws -> SolveReport {
         let first = try solveOnce(type, input: input, gpu: gpu, parts: parts)
-        guard let threshold = stableBelow, first.parse + first.part1.elapsed + first.part2.elapsed < threshold else {
+        guard let threshold = stableBelow,
+            first.parse + first.part1.elapsed + first.part2.elapsed < threshold
+        else {
             return first
         }
         return try retime(first, type, input: input, gpu: gpu, budget: threshold)
@@ -59,24 +61,37 @@ public enum Runner {
         options.minIterations = 3
         options.maxIterations = 1000
 
-        let parse = try Benchmark.measure(gpu, options) { _ = try type.init(input: input, gpu: gpu) }
+        let parse = try Benchmark.measure(gpu, options) {
+            _ = try type.init(input: input, gpu: gpu)
+        }
         let solution = try type.init(input: input, gpu: gpu)
         var runs = parse.iterations
-        func stable(_ part: SolveReport.Part, _ body: () throws -> String) throws -> SolveReport.Part {
-            guard case .success = part.answer else { return part }
+        func stable(
+            _ part: SolveReport.Part,
+            _ body: () throws -> String
+        ) throws -> SolveReport.Part {
+            guard case .success = part.answer else {
+                return part
+            }
             let stats = try Benchmark.measure(gpu, options) { _ = try body() }
             runs = min(runs, stats.iterations)
             return .init(answer: part.answer, elapsed: stats.min)
         }
         var report = SolveReport(
-            id: first.id, parse: parse.min,
-            part1: try stable(first.part1, solution.part1), part2: try stable(first.part2, solution.part2))
+            id: first.id,
+            parse: parse.min,
+            part1: try stable(first.part1, solution.part1),
+            part2: try stable(first.part2, solution.part2)
+        )
         report.runs = runs
         return report
     }
 
     private static func solveOnce(
-        _ type: any Solution.Type, input: Input, gpu: GPU, parts: Set<Int>
+        _ type: any Solution.Type,
+        input: Input,
+        gpu: GPU,
+        parts: Set<Int>
     ) throws -> SolveReport {
         let clock = ContinuousClock()
         var solution: (any Solution)?
@@ -89,7 +104,9 @@ public enum Runner {
             }
             var result: Result<String, SolveFailure> = .failure(SolveFailure(SkippedPart()))
             let elapsed = clock.measure {
-                do { result = .success(try body()) } catch { result = .failure(SolveFailure(error)) }
+                do { result = .success(try body()) } catch {
+                    result = .failure(SolveFailure(error))
+                }
             }
             return .init(answer: result, elapsed: elapsed)
         }

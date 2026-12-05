@@ -53,11 +53,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.activate()
-        guard LaunchOptions.current.windowSize != nil else { return }
+        guard LaunchOptions.current.windowSize != nil else {
+            return
+        }
         // SwiftUI creates (and may restore the frame of) its window after launch: size the window
         // once it first becomes key.
         NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
         ) { [weak self] notification in
             let window = notification.object as? NSWindow
             MainActor.assumeIsolated { self?.sizeOnce(window) }
@@ -67,7 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isSized = false
 
     private func sizeOnce(_ window: NSWindow?) {
-        guard !isSized, let window, let size = LaunchOptions.current.windowSize else { return }
+        guard !isSized, let window, let size = LaunchOptions.current.windowSize else {
+            return
+        }
         isSized = true
         window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
         window.center()
@@ -76,8 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
 }
 
-@MainActor
-func snapshot(_ arguments: [String]) async throws {
+struct SnapshotOptions {
     var puzzle: String?
     var position = 0.5
     var part = 1
@@ -85,71 +90,115 @@ func snapshot(_ arguments: [String]) async throws {
     var out = "snapshot.png"
     var inputFile: String?
     var example = false
-    var iterator = arguments.makeIterator()
-    while let argument = iterator.next() {
+
+    init(_ arguments: [String]) throws {
+        var iterator = arguments.makeIterator()
+        while let argument = iterator.next() {
+            try apply(argument, iterator: &iterator)
+        }
+    }
+
+    private mutating func apply(
+        _ argument: String,
+        iterator: inout IndexingIterator<[String]>
+    ) throws {
         switch argument {
-        case "--at":
-            guard let raw = iterator.next(), let parsed = Double(raw), parsed.isFinite, parsed >= 0 else {
-                throw VizError.usage("--at requires a non-negative number")
-            }
-            position = parsed
-        case "--part":
-            guard let raw = iterator.next(), let parsed = Int(raw), [1, 2].contains(parsed) else {
-                throw VizError.usage("--part must be 1 or 2")
-            }
-            part = parsed
-        case "--out":
-            guard let raw = iterator.next() else { throw VizError.usage("--out requires a path") }
-            out = raw
-        case "--input":
-            guard let raw = iterator.next() else { throw VizError.usage("--input requires a path") }
-            inputFile = raw
+        case "--at": position = try Self.parsePosition(iterator.next())
+
+        case "--part": part = try Self.parsePart(iterator.next())
+
+        case "--out": out = try Self.requireValue(iterator.next(), flag: "--out")
+
+        case "--input": inputFile = try Self.requireValue(iterator.next(), flag: "--input")
+
         case "--example": example = true
-        case "--size":
-            let raw = iterator.next() ?? ""
-            let rawParts = raw.split(separator: "x", omittingEmptySubsequences: false)
-            guard rawParts.count == 2, let w = Int(rawParts[0]), w > 0, let h = Int(rawParts[1]), h > 0 else {
-                throw VizError.usage("--size must be WxH with positive integers")
-            }
-            size = (w, h)
+
+        case "--size": size = try Self.parseSize(iterator.next())
+
         case let option where option.hasPrefix("-"):
             throw VizError.usage("unknown option \(option)")
+
         default:
-            guard puzzle == nil else { throw VizError.usage("more than one puzzle given (\(argument))") }
+            guard puzzle == nil else {
+                throw VizError.usage("more than one puzzle given (\(argument))")
+            }
             puzzle = argument
         }
     }
-    guard let name = puzzle, let type = Registry.solution(named: name) else {
+
+    private static func requireValue(_ raw: String?, flag: String) throws -> String {
+        guard let raw else { throw VizError.usage("\(flag) requires a path") }
+        return raw
+    }
+
+    private static func parsePosition(_ raw: String?) throws -> Double {
+        guard let raw, let parsed = Double(raw), parsed.isFinite, parsed >= 0 else {
+            throw VizError.usage("--at requires a non-negative number")
+        }
+        return parsed
+    }
+
+    private static func parsePart(_ raw: String?) throws -> Int {
+        guard let raw, let parsed = Int(raw), [1, 2].contains(parsed) else {
+            throw VizError.usage("--part must be 1 or 2")
+        }
+        return parsed
+    }
+
+    private static func parseSize(_ raw: String?) throws -> (Int, Int) {
+        let rawParts = (raw ?? "").split(separator: "x", omittingEmptySubsequences: false)
+        guard rawParts.count == 2, let w = Int(rawParts[0]), w > 0, let h = Int(rawParts[1]), h > 0
+        else {
+            throw VizError.usage("--size must be WxH with positive integers")
+        }
+        return (w, h)
+    }
+}
+
+func loadSnapshotInput(
+    for type: any Solution.Type,
+    options: SnapshotOptions,
+    store: InputStore
+) async throws -> Input {
+    if options.example {
+        guard let text = type.exampleInput else {
+            throw VizError.usage("\(type.id) has no example input")
+        }
+        return Input(text)
+    }
+    if let inputFile = options.inputFile {
+        return try store.load(file: inputFile)
+    }
+    return try await store.load(type.id)
+}
+
+@MainActor
+func snapshot(_ arguments: [String]) async throws {
+    let options = try SnapshotOptions(arguments)
+    guard let name = options.puzzle, let type = Registry.solution(named: name) else {
         throw VizError.usage(
-            "usage: aoc2026-viz --snapshot <puzzle> [--at N] [--part N] [--example] [--out f.png]")
+            "usage: aoc2026-viz --snapshot <puzzle> [--at N] [--part N] [--example] [--out f.png]"
+        )
     }
     guard let visual = type as? any Visualizable.Type else {
         throw VizError.usage("\(type.id) is not Visualizable")
     }
 
     let gpu = GPU.shared
-    let store = InputStore()
-    let input: Input
-    if example {
-        guard let text = type.exampleInput else {
-            throw VizError.usage("\(type.id) has no example input")
-        }
-        input = Input(text)
-    } else if let inputFile {
-        input = try store.load(file: inputFile)
-    } else {
-        input = try await store.load(type.id)
-    }
+    let input = try await loadSnapshotInput(for: type, options: options, store: InputStore())
     let renderer = try Renderer(gpu: gpu)
     let scene = try visual.makeScene(input: input, gpu: gpu)
     renderer.scene = scene
-    renderer.playback.part = part
+    renderer.playback.part = options.part
     renderer.playback.reset(for: scene)
     renderer.playback.isPlaying = false
-    renderer.playback.position = position
+    renderer.playback.position = options.position
 
-    try writePNG(try renderer.snapshot(width: size.0, height: size.1), to: out)
-    print("\(out): \(scene.caption(step: renderer.playback.step, part: part))")
+    try writePNG(
+        try renderer.snapshot(width: options.size.0, height: options.size.1),
+        to: options.out
+    )
+    print("\(options.out): \(scene.caption(step: renderer.playback.step, part: options.part))")
 }
 
 /// Errors from the command-line modes (`--snapshot`, `--icon`).
@@ -170,7 +219,14 @@ enum VizError: Error, CustomStringConvertible {
 /// Writes `cgImage` as a PNG to `path`.
 func writePNG(_ cgImage: CGImage, to path: String) throws {
     let url = URL(filePath: path) as CFURL
-    guard let destination = CGImageDestinationCreateWithURL(url, UTType.png.identifier as CFString, 1, nil) else {
+    guard
+        let destination = CGImageDestinationCreateWithURL(
+            url,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        )
+    else {
         throw VizError.cannotWrite(path)
     }
     CGImageDestinationAddImage(destination, cgImage, nil)
@@ -185,14 +241,19 @@ func exportIcon(_ arguments: [String]) throws {
     while let argument = iterator.next() {
         switch argument {
         case "--size":
-            guard let raw = iterator.next(), let parsed = Double(raw), parsed.isFinite, parsed > 0 else {
+            guard let raw = iterator.next(), let parsed = Double(raw), parsed.isFinite, parsed > 0
+            else {
                 throw VizError.usage("--size must be a positive number of pixels")
             }
             size = CGFloat(parsed)
+
         case let option where option.hasPrefix("-"):
             throw VizError.usage("unknown option \(option)")
+
         default:
-            guard out == nil else { throw VizError.usage("more than one output path given (\(argument))") }
+            guard out == nil else {
+                throw VizError.usage("more than one output path given (\(argument))")
+            }
             out = argument
         }
     }

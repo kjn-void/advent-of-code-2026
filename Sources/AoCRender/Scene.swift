@@ -213,7 +213,9 @@ public final class Playback {
     /// then restarts at 0 (a step of one part means nothing in the other).
     public var part = 1 {
         didSet {
-            guard part != oldValue, timelines.indices.contains(part - 1) else { return }
+            guard part != oldValue, timelines.indices.contains(part - 1) else {
+                return
+            }
             remember(part: oldValue)
             let timeline = timelines[part - 1]
             if timeline.steps != stepCount {
@@ -242,7 +244,9 @@ public final class Playback {
     /// The speed each scene and part was left at this session, keyed by "sceneKey/part".
     private var rememberedSpeeds: [String: Double] = [:]
     private var chapterIndex = 0
-    private var chapters: [Chapter] { timelines.indices.contains(part - 1) ? timelines[part - 1].chapters : [] }
+    private var chapters: [Chapter] {
+        timelines.indices.contains(part - 1) ? timelines[part - 1].chapters : []
+    }
 
     public init() {}
 
@@ -253,7 +257,9 @@ public final class Playback {
 
     /// Advances by `seconds` of wall time; stops at the end of the timeline.
     public func advance(by seconds: Double) {
-        guard isPlaying, stepCount > 0 else { return }
+        guard isPlaying, stepCount > 0 else {
+            return
+        }
         position = min(position + seconds * stepsPerSecond, Double(stepCount))
         if position >= Double(stepCount) { isPlaying = false }
         if index(at: position) != chapterIndex { enterChapter(at: position) }
@@ -266,14 +272,20 @@ public final class Playback {
     /// Takes on the speed cued for the chapter at `position`, if any.
     private func enterChapter(at position: Double) {
         chapterIndex = index(at: position)
-        guard let chapter else { return }
-        if let speed = speedOverrides[chapter.name] ?? (followsChapterSpeeds ? chapter.stepsPerSecond : nil) {
+        guard let chapter else {
+            return
+        }
+        if let speed = speedOverrides[chapter.name]
+            ?? (followsChapterSpeeds ? chapter.stepsPerSecond : nil)
+        {
             stepsPerSecond = speed
         }
     }
 
     private func remember(part: Int) {
-        if let sceneKey, !timelines.isEmpty { rememberedSpeeds["\(sceneKey)/\(part)"] = stepsPerSecond }
+        if let sceneKey, !timelines.isEmpty {
+            rememberedSpeeds["\(sceneKey)/\(part)"] = stepsPerSecond
+        }
     }
 
     private func rememberedSpeed(part: Int) -> Double? {
@@ -296,9 +308,13 @@ public final class Playback {
     public func reset(for scene: any VisualizationScene, key: String? = nil) {
         remember(part: part)
         sceneKey = key
-        timelines = [1, 2].map {
-            (scene.stepCount(part: $0), scene.preferredStepsPerSecond(part: $0), scene.chapters(part: $0))
-        }
+        timelines = [1, 2]
+            .map {
+                (
+                    scene.stepCount(part: $0), scene.preferredStepsPerSecond(part: $0),
+                    scene.chapters(part: $0)
+                )
+            }
         stepCount = timelines[part - 1].steps
         position = 0
         stepsPerSecond = rememberedSpeed(part: part) ?? timelines[part - 1].speed

@@ -80,10 +80,16 @@ public final class Day05: Solution, Sendable {
         labels = parsed.map(\.label)
         let n = parsed.count
         sequences = 1 + n + n * n + n * n * n
-        guard sequences <= 1 << 30 else { throw SolutionError.malformedInput("\(n) buttons is too many") }
+        guard sequences <= 1 << 30 else {
+            throw SolutionError.malformedInput("\(n) buttons is too many")
+        }
         padded = 1 << (Int.bitWidth - (sequences - 1).leadingZeroBitCount)
         values = gpu.buffer(count: padded, of: UInt64.self, label: "values")
-        result = gpu.buffer(count: MemoryLayout<Day05Result>.stride / 4, of: UInt32.self, label: "result")
+        result = gpu.buffer(
+            count: MemoryLayout<Day05Result>.stride / 4,
+            of: UInt32.self,
+            label: "result"
+        )
         pressPipeline = try gpu.kernel("day05_press")
         sortPipeline = try gpu.kernel("day05_sort")
         sumPipeline = try gpu.kernel("day05_sum_distinct")
@@ -117,7 +123,8 @@ public final class Day05: Solution, Sendable {
     static func button(_ label: Substring) throws -> Day05Button {
         /// A digit string as (value, digits, 10^digits).
         func number(_ digits: Substring) throws -> (UInt64, UInt32, UInt64) {
-            guard (1...19).contains(digits.count), digits.allSatisfy(\.isASCIIDigit), let value = UInt64(digits)
+            guard (1...19).contains(digits.count), digits.allSatisfy(\.isASCIIDigit),
+                let value = UInt64(digits)
             else { throw SolutionError.malformedInput("bad number in button [\(label)]") }
             var power: UInt64 = 1
             for _ in digits { power *= 10 }
@@ -127,6 +134,7 @@ public final class Day05: Solution, Sendable {
         switch label {
         case "oct": button.kind = UInt32(DAY05_OCT)
         case "bksp": button.kind = UInt32(DAY05_BKSP)
+
         default:
             if let arrow = label.firstRange(of: "->") {
                 button.kind = UInt32(DAY05_REPLACE)
@@ -147,10 +155,21 @@ public final class Day05: Solution, Sendable {
     public func part1() throws -> String {
         result.clear()
         let params = Day05Params(
-            buttons: UInt32(buttons.count), sequences: UInt32(sequences), padded: UInt32(padded), k: 0, j: 0)
+            buttons: UInt32(buttons.count),
+            sequences: UInt32(sequences),
+            padded: UInt32(padded),
+            k: 0,
+            j: 0
+        )
         try gpu.run("Day05 part 1") { encoder in
             encoder.dispatch(
-                pressPipeline, count: padded, .buffer(buttons), .buffer(values), .buffer(result), .value(params))
+                pressPipeline,
+                count: padded,
+                .buffer(buttons),
+                .buffer(values),
+                .buffer(result),
+                .value(params)
+            )
             var stage = params
             stage.k = 2
             while stage.k <= stage.padded {
@@ -161,21 +180,41 @@ public final class Day05: Solution, Sendable {
                 }
                 stage.k *= 2
             }
-            encoder.dispatch(sumPipeline, count: sequences, .buffer(values), .buffer(result), .value(params))
+            encoder.dispatch(
+                sumPipeline,
+                count: sequences,
+                .buffer(values),
+                .buffer(result),
+                .value(params)
+            )
         }
-        guard result[4] == 0 else { throw SolutionError.malformedInput("a reachable value overflows 64 bits") }
+        guard result[4] == 0 else {
+            throw SolutionError.malformedInput("a reachable value overflows 64 bits")
+        }
         return "\(UInt128(result.uint64(at: 0)) + UInt128(result.uint64(at: 2)) << 32)"
     }
 
     public func part2() throws -> String {
         level.clear()
         result.clear()
-        let params = Day05Params(buttons: UInt32(buttons.count), sequences: 0, padded: 0, k: 0, j: 0)
+        let params = Day05Params(
+            buttons: UInt32(buttons.count),
+            sequences: 0,
+            padded: 0,
+            k: 0,
+            j: 0
+        )
         try gpu.run("Day05 part 2") { encoder in
             // Exactly one threadgroup: the search's rounds are separated by threadgroup barriers.
             encoder.dispatch(
-                floodPipeline, count: floodPipeline.maxTotalThreadsPerThreadgroup, .buffer(buttons), .buffer(level),
-                .buffer(result), .value(params), .buffer(parents))
+                floodPipeline,
+                count: floodPipeline.maxTotalThreadsPerThreadgroup,
+                .buffer(buttons),
+                .buffer(level),
+                .buffer(result),
+                .value(params),
+                .buffer(parents)
+            )
         }
         return "\(result.uint64())"
     }

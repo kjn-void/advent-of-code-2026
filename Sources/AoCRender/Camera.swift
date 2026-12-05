@@ -18,11 +18,17 @@ public struct OrbitCamera: Sendable {
     public init() {}
 
     /// Frames `bounds` in a view `aspect` wide (width / height).
-    public mutating func frame(_ bounds: SceneBounds, view: CameraView = CameraView(), aspect: Float = 1) {
+    public mutating func frame(
+        _ bounds: SceneBounds,
+        view: CameraView = CameraView(),
+        aspect: Float = 1
+    ) {
         isFollowing = true
         zoomBias = 1
         target = bounds.center
-        distance = max(fittingDistance(radius: bounds.radius, aspect: aspect), 1) * 1.05 * view.distanceScale
+        distance =
+            max(fittingDistance(radius: bounds.radius, aspect: aspect), 1) * 1.05
+            * view.distanceScale
         yaw = view.yaw
         pitch = view.pitch
     }
@@ -40,12 +46,17 @@ public struct OrbitCamera: Sendable {
         var needed: Float = 0
         for corner in 0..<8 {
             let point = SIMD3(
-                corner & 1 == 0 ? bounds.min.x : bounds.max.x, corner & 2 == 0 ? bounds.min.y : bounds.max.y,
-                corner & 4 == 0 ? bounds.min.z : bounds.max.z)
+                corner & 1 == 0 ? bounds.min.x : bounds.max.x,
+                corner & 2 == 0 ? bounds.min.y : bounds.max.y,
+                corner & 4 == 0 ? bounds.min.z : bounds.max.z
+            )
             let offset = point - bounds.center
             let depth = simd_dot(offset, toCamera)
             needed = max(
-                needed, abs(simd_dot(offset, right)) / tanX + depth, abs(simd_dot(offset, up)) / tanY + depth)
+                needed,
+                abs(simd_dot(offset, right)) / tanX + depth,
+                abs(simd_dot(offset, up)) / tanY + depth
+            )
         }
         distance = max(needed * view.distanceScale, 0.5)
     }
@@ -75,8 +86,15 @@ public struct OrbitCamera: Sendable {
 
     /// Moves `target` a fraction `amount` (0...1) of the way to `focus`, if following, and the
     /// distance as far toward keeping `radius` around it in a view `aspect` wide.
-    public mutating func follow(_ focus: SIMD3<Float>, radius: Float? = nil, aspect: Float = 1, amount: Float) {
-        guard isFollowing else { return }
+    public mutating func follow(
+        _ focus: SIMD3<Float>,
+        radius: Float? = nil,
+        aspect: Float = 1,
+        amount: Float
+    ) {
+        guard isFollowing else {
+            return
+        }
         let amount = min(max(amount, 0), 1)
         target += (focus - target) * amount
         if let radius {
@@ -113,7 +131,8 @@ public struct OrbitCamera: Sendable {
                 SIMD4(x.y, y.y, z.y, 0),
                 SIMD4(x.z, y.z, z.z, 0),
                 SIMD4(-simd_dot(x, eye), -simd_dot(y, eye), -simd_dot(z, eye), 1)
-            ))
+            )
+        )
     }
 
     /// Right-handed perspective projection with Metal's [0, 1] depth range.
@@ -127,6 +146,7 @@ public struct OrbitCamera: Sendable {
                 SIMD4(0, y, 0, 0),
                 SIMD4(0, 0, z, -1),
                 SIMD4(0, 0, z * near, 0)
-            ))
+            )
+        )
     }
 }

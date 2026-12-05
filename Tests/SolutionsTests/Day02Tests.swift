@@ -42,9 +42,11 @@ struct Day02Tests {
             var left = counts
             var at = 0
             var total = 0
-            while let next = left.indices.filter({ left[$0] > 0 }).max(by: {
-                Day02.distance(from: at, to: $0) < Day02.distance(from: at, to: $1)
-            }) {
+            while let next = left.indices.filter({ left[$0] > 0 })
+                .max(by: {
+                    Day02.distance(from: at, to: $0) < Day02.distance(from: at, to: $1)
+                })
+            {
                 total += Day02.distance(from: at, to: next)
                 left[next] -= 1
                 at = next
@@ -61,10 +63,11 @@ struct Day02Tests {
     /// A program long enough for many SIMD-groups and threadgroups, against a CPU reference.
     @Test func matchesCPUReference() throws {
         var state: UInt64 = 0x2545_f491_4f6c_dd1d
-        let colors = (0..<100_003).map { _ in
-            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            return Int(state >> 33) % 6
-        }
+        let colors = (0..<100_003)
+            .map { _ in
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return Int(state >> 33) % 6
+            }
         let letters = Array("roygbv")
         let text = String(colors.map { letters[$0] })
         let reference = Day02Route(program: colors).total
@@ -86,8 +89,9 @@ struct Day02Tests {
     }
 
     @Test func chaptersCountFlags() {
-        let drive = Day02Drive(program: [1, 4, 4, 5, 4, 0, 3, 2, 1])  // stops 0 1 4 10 11 16 18 21 26 31
-        #expect(drive.chapters.map(\.start) == [0, 16, 21])  // after flag 5; on the way to flags 8, 9
+        // Stops: 0 1 4 10 11 16 18 21 26 31 (main after flag 5; ending on the way to flags 8, 9).
+        let drive = Day02Drive(program: [1, 4, 4, 5, 4, 0, 3, 2, 1])
+        #expect(drive.chapters.map(\.start) == [0, 16, 21])
         let short = Day02Drive(program: [1, 4, 4])
         #expect(short.chapters.map(\.name) == [.intro, .ending])
         #expect(short.chapters.map(\.start) == [0, 10])

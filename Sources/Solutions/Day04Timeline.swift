@@ -69,52 +69,66 @@ struct Day04Race: Sendable {
         let near = (1..<max(answer, 1)).max { (fail($0), $0) < (fail($1), $1) }
         self.near = near
 
-        // One color at a time from `first` to the clash at `last`: a readable color takes 1.2
-        // steps and a `?` 0.4; then a hold on the clash, just after it lands.
-        func stepThrough(_ keys: inout [SIMD2<Double>], _ time: inout Double, from first: Int, to last: Int) {
+        // The demo: a beat, then every color up to the clash.
+        var builder = KeyframeBuilder(count: count, colors: colors)
+        if let demo {
+            builder.addBeat(1.5, at: 0)
+            builder.stepThrough(from: 0, to: fail(demo))
+        }
+        demoKeys = builder.keys
+        raceStart = builder.time
+
+        // The race: a beat, fast until the near miss starts checking (its second row), one color
+        // at a time to its clash, then fast to the end.
+        builder.keys = [SIMD2(builder.time, 0)]
+        builder.advance(1.5, value: 0)
+        var nearStepping = builder.time
+        if let near, fail(near) < count {
+            builder.advance(6, value: Double(near))
+            nearStepping = builder.time
+            builder.stepThrough(from: near, to: fail(near))
+        }
+        switchTime = builder.time
+        builder.advance(12, value: Double(count))
+        raceKeys = builder.keys
+        self.nearStepping = nearStepping
+        bestStart = builder.time
+        end = builder.time + 4
+    }
+
+    private struct KeyframeBuilder {
+        let count: Int
+        let colors: [UInt8]
+        var keys: [SIMD2<Double>] = []
+        var time = 0.0
+
+        mutating func addBeat(_ duration: Double, at value: Double) {
+            keys.append(SIMD2(time, value))
+            advance(duration, value: value)
+        }
+
+        mutating func advance(_ duration: Double, value: Double) {
+            time += duration
+            keys.append(SIMD2(time, value))
+        }
+
+        /// One color at a time from `first` to the clash at `last`: a readable color takes 1.2
+        /// steps and a `?` 0.4; then a hold on the clash, just after it lands.
+        mutating func stepThrough(from first: Int, to last: Int) {
             for i in first...max(first, min(last, count - 1)) {
                 time += i < colors.count && colors[i] == 0 ? 0.4 : 1.2
                 keys.append(SIMD2(time, Double(i + 1)))
             }
             keys[keys.count - 1] = SIMD2(time, Double(last) + 0.8)
-            time += 2.5
-            keys.append(SIMD2(time, Double(last) + 0.8))
+            advance(2.5, value: Double(last) + 0.8)
         }
-
-        // The demo: a beat, then every color up to the clash.
-        var demoKeys: [SIMD2<Double>] = []
-        var time = 0.0
-        if let demo {
-            demoKeys = [SIMD2(0, 0), SIMD2(1.5, 0)]
-            time = 1.5
-            stepThrough(&demoKeys, &time, from: 0, to: fail(demo))
-        }
-        self.demoKeys = demoKeys
-        raceStart = time
-        // The race: a beat, fast until the near miss starts checking (its second row), one color
-        // at a time to its clash, then fast to the end.
-        var raceKeys = [SIMD2(time, 0), SIMD2(time + 1.5, 0)]
-        time += 1.5
-        var nearStepping = time
-        if let near, fail(near) < count {
-            time += 6
-            raceKeys.append(SIMD2(time, Double(near)))
-            nearStepping = time
-            stepThrough(&raceKeys, &time, from: near, to: fail(near))
-        }
-        let switchTime = time
-        time += 12
-        raceKeys.append(SIMD2(time, Double(count)))
-        self.raceKeys = raceKeys
-        self.switchTime = switchTime
-        self.nearStepping = nearStepping
-        bestStart = time
-        end = time + 4
     }
 
     /// Piecewise-linear `keys` (time, value) at `time`.
     private static func value(_ keys: [SIMD2<Double>], at time: Double) -> Double {
-        guard let first = keys.first, time > first.x else { return keys.first?.y ?? 0 }
+        guard let first = keys.first, time > first.x else {
+            return keys.first?.y ?? 0
+        }
         for (a, b) in zip(keys, keys.dropFirst()) where time < b.x {
             return a.y + (b.y - a.y) * (time - a.x) / (b.x - a.x)
         }
@@ -140,23 +154,42 @@ struct Day04Race: Sendable {
         if time < raceStart, let demo {
             let fail = fail(demo)
             return State(
-                phase: .demo, thread: demo, threadFail: fail, head: Self.value(demoKeys, at: time), clock: 0,
-                bestLane: nil, finale: 0, stepping: true)
+                phase: .demo,
+                thread: demo,
+                threadFail: fail,
+                head: Self.value(demoKeys, at: time),
+                clock: 0,
+                bestLane: nil,
+                finale: 0,
+                stepping: true
+            )
         }
         if time < bestStart {
             let clock = Self.value(raceKeys, at: time)
             let thread = time < switchTime ? near ?? answer : answer
             let fail = fail(thread)
             return State(
-                phase: .race, thread: thread, threadFail: fail, head: min(clock, Double(fail) + 0.8), clock: clock,
-                bestLane: nil, finale: 0, stepping: time >= nearStepping && time < switchTime)
+                phase: .race,
+                thread: thread,
+                threadFail: fail,
+                head: min(clock, Double(fail) + 0.8),
+                clock: clock,
+                bestLane: nil,
+                finale: 0,
+                stepping: time >= nearStepping && time < switchTime
+            )
         }
         let rise = min(max((time - bestStart - 0.5) / 2, 0), 1)
         let eased = rise * rise * (3 - 2 * rise)
         let top = Double(fits.last ?? count) + 0.5
         return State(
-            phase: time < end ? .best : .done, thread: answer, threadFail: fail(answer), head: Double(count),
-            clock: Double(count), bestLane: top + (Double(answer) - top) * eased,
-            finale: Float(min(max((time - end) / 2, 0), 1)))
+            phase: time < end ? .best : .done,
+            thread: answer,
+            threadFail: fail(answer),
+            head: Double(count),
+            clock: Double(count),
+            bestLane: top + (Double(answer) - top) * eased,
+            finale: Float(min(max((time - end) / 2, 0), 1))
+        )
     }
 }

@@ -98,7 +98,9 @@ private struct PuzzleDetail: View {
                     Picker(
                         "Input",
                         selection: Binding(
-                            get: { model.source(for: type) }, set: { model.setSource($0, for: type) })
+                            get: { model.source(for: type) },
+                            set: { model.setSource($0, for: type) }
+                        )
                     ) {
                         Text("Example").tag(AppModel.InputSource.example)
                         Text("Puzzle input").tag(AppModel.InputSource.puzzle)
@@ -116,10 +118,14 @@ private struct PuzzleDetail: View {
                 Button("Re-download Input", systemImage: "arrow.down.circle") {
                     Task { await model.load(refresh: true) }
                 }
-                .help("Download this puzzle's input from adventofcode.com again (needs login or AOC_SESSION)")
+                .help(
+                    "Download this puzzle's input from adventofcode.com again (needs login or AOC_SESSION)"
+                )
                 .disabled(model.source(for: type) == .example)
                 Button("Puzzle", systemImage: "safari") { model.isShowingPuzzleBrowser = true }
-                    .help("Open the puzzle page. Log in there and the app downloads all missing inputs.")
+                    .help(
+                        "Open the puzzle page. Log in there and the app downloads all missing inputs."
+                    )
             }
         }
     }
@@ -169,11 +175,14 @@ private struct AlgorithmView: View {
 
     /// Paragraphs and bullets: one per non-empty line.
     private static func lines(of text: String) -> [String] {
-        text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 
     private static func markdown(_ line: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace
+        )
         return (try? AttributedString(markdown: line, options: options)) ?? AttributedString(line)
     }
 }
@@ -187,12 +196,16 @@ private struct AnswerPanel: View {
             if let report = state.report {
                 answer("Part 1", report.part1)
                 answer("Part 2", report.part2)
-                Text("parse \(report.parse.pretty)" + (report.runs > 1 ? " · fastest of ≥ \(report.runs) runs" : ""))
-                    .font(.caption).foregroundStyle(.secondary)
-                    .help(
-                        report.runs > 1
-                            ? "Fast solve: each phase was re-run warm for ~100 ms; the fastest run is shown"
-                            : "Single cold run (the solve took over 100 ms)")
+                Text(
+                    "parse \(report.parse.pretty)"
+                        + (report.runs > 1 ? " · fastest of ≥ \(report.runs) runs" : "")
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                .help(
+                    report.runs > 1
+                        ? "Fast solve: each phase was re-run warm for ~100 ms; the fastest run is shown"
+                        : "Single cold run (the solve took over 100 ms)"
+                )
             } else if let error = state.error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             } else {
@@ -208,10 +221,12 @@ private struct AnswerPanel: View {
 
     private func answer(_ label: String, _ part: SolveReport.Part) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .leading)
             switch part.answer {
             case .success(let value):
                 Text(value).font(.title3.monospacedDigit().bold()).textSelection(.enabled)
+
             case .failure(let error):
                 Text(error.description).foregroundStyle(.orange)
             }
@@ -247,7 +262,8 @@ private struct TimelineBar: View {
 
                 // Space is handled by the key monitor below, so it works whatever has focus.
                 Button(action: togglePlay) {
-                    Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill").frame(width: 16)
+                    Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
+                        .frame(width: 16)
                 }
                 .help("Play / pause (Space)")
 
@@ -256,11 +272,15 @@ private struct TimelineBar: View {
                 }
                 .labelStyle(.iconOnly)
                 Button("Next step", systemImage: "forward.frame.fill") {
-                    playback.position = max(0, min(Double(playback.stepCount) - 0.0001, Double(playback.step + 1)))
+                    playback.position = max(
+                        0,
+                        min(Double(playback.stepCount) - 0.0001, Double(playback.step + 1))
+                    )
                 }
                 .labelStyle(.iconOnly)
 
-                Slider(value: $playback.position, in: 0...Double(max(playback.stepCount, 1))) { editing in
+                Slider(value: $playback.position, in: 0...Double(max(playback.stepCount, 1))) {
+                    editing in
                     if editing { arrowTarget = .timeline }
                 }
                 .tint(arrowTarget == .timeline ? .accentColor : .secondary)
@@ -284,9 +304,14 @@ private struct TimelineBar: View {
                 .frame(width: 110)
                 Image(systemName: "hare").foregroundStyle(.secondary)
                 // %g alone switches to exponents at 100 ("1e+02/s").
-                Text(String(format: playback.stepsPerSecond >= 10 ? "%.0f/s" : "%.2g/s", playback.stepsPerSecond))
-                    .font(.caption.monospacedDigit())
-                    .frame(minWidth: 56, alignment: .leading)
+                Text(
+                    String(
+                        format: playback.stepsPerSecond >= 10 ? "%.0f/s" : "%.2g/s",
+                        playback.stepsPerSecond
+                    )
+                )
+                .font(.caption.monospacedDigit())
+                .frame(minWidth: 56, alignment: .leading)
             }
         }
         .padding(10)
@@ -318,7 +343,10 @@ private struct TimelineBar: View {
     private var speedExponent: Binding<Double> {
         Binding(
             get: {
-                min(max(log10(max(playback.stepsPerSecond, 1e-6)), speedRange.lowerBound), speedRange.upperBound)
+                min(
+                    max(log10(max(playback.stepsPerSecond, 1e-6)), speedRange.lowerBound),
+                    speedRange.upperBound
+                )
             },
             set: { playback.stepsPerSecond = pow(10, $0) }
         )
@@ -339,7 +367,9 @@ private struct TimelineBar: View {
         // Arrow keys carry .numericPad and .function; any other modifier means "not for us".
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             .subtracting([.numericPad, .function])
-        guard modifiers.isSubset(of: .shift), !(event.window?.firstResponder is NSText) else { return false }
+        guard modifiers.isSubset(of: .shift), !(event.window?.firstResponder is NSText) else {
+            return false
+        }
 
         if event.charactersIgnoringModifiers == " ", modifiers.isEmpty {
             if !event.isARepeat { togglePlay() }  // holding Space must not flicker play/pause
@@ -359,9 +389,13 @@ private struct TimelineBar: View {
         switch arrowTarget {
         case .timeline:
             playback.position = min(max(playback.position + amount, 0), Double(playback.stepCount))
+
         case .speed:
             let exponent = log10(max(playback.stepsPerSecond, 1e-6)) + amount * 0.1
-            playback.stepsPerSecond = pow(10, min(max(exponent, speedRange.lowerBound), speedRange.upperBound))
+            playback.stepsPerSecond = pow(
+                10,
+                min(max(exponent, speedRange.lowerBound), speedRange.upperBound)
+            )
         }
     }
 }

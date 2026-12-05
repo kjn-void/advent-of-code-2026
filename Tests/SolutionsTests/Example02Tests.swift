@@ -11,13 +11,16 @@ struct Example02Tests {
         Example("walks straight off", part1: "3", part2: "0", "..>.."),
         Example("facing down", part1: "2", part2: "0", ".#.\n.v.\n..."),
         Example(
-            "one obstruction closes a square", part1: "7", part2: "1",
+            "one obstruction closes a square",
+            part1: "7",
+            part2: "1",
             """
             .#...
             ....#
             .^...
             ...#.
-            """),
+            """
+        ),
     ]
 
     @Test(arguments: examples)
@@ -30,7 +33,9 @@ struct Example02Tests {
         #expect(throws: SolutionError.self) { _ = try Example02(input: "^..^", gpu: .shared) }
         #expect(throws: SolutionError.self) { _ = try Example02(input: "^.x.", gpu: .shared) }
         // Boxed in: she turns forever.
-        #expect(throws: SolutionError.self) { _ = try Example02(input: ".#.\n#^#\n.#.", gpu: .shared).part1() }
+        #expect(throws: SolutionError.self) {
+            _ = try Example02(input: ".#.\n#^#\n.#.", gpu: .shared).part1()
+        }
     }
 
     /// The GPU loop search (jump table + Brent) must agree with a plain step-by-step simulation on
@@ -42,7 +47,8 @@ struct Example02Tests {
             let width = Int(random.next() % 14) + 3
             let height = Int(random.next() % 14) + 3
             var cells = (0..<(width * height)).map { _ in random.next() % 100 < 18 ? "#" : "." }
-            cells[Int(random.next() % UInt64(cells.count))] = ["^", ">", "v", "<"][Int(random.next() % 4)]
+            cells[Int(random.next() % UInt64(cells.count))] =
+                ["^", ">", "v", "<"][Int(random.next() % 4)]
             let text = stride(from: 0, to: cells.count, by: width)
                 .map { cells[$0..<($0 + width)].joined() }.joined(separator: "\n")
             guard let expected = Self.reference(text) else { continue }  // the original walk loops
@@ -70,7 +76,9 @@ struct Example02Tests {
         let (width, height) = (rows[0].count, rows.count)
         let grid = rows.flatMap(\.self)
         let headings: [UInt8] = Array(">v<^".utf8)
-        guard let start = grid.firstIndex(where: headings.contains) else { return nil }
+        guard let start = grid.firstIndex(where: headings.contains) else {
+            return nil
+        }
         let startDirection = headings.firstIndex(of: grid[start]) ?? 0
         var seen = [Int](repeating: -1, count: 4 * grid.count)
 
@@ -80,11 +88,15 @@ struct Example02Tests {
             var (cell, direction) = (start, startDirection)
             while true {
                 visited[cell] = true
-                if seen[cell * 4 + direction] == run { return nil }
+                if seen[cell * 4 + direction] == run {
+                    return nil
+                }
                 seen[cell * 4 + direction] = run
                 let step = Direction.four[direction]
                 let (x, y) = (cell % width + step.x, cell / width + step.y)
-                if x < 0 || y < 0 || x >= width || y >= height { return visited }
+                if x < 0 || y < 0 || x >= width || y >= height {
+                    return visited
+                }
                 let next = y * width + x
                 if grid[next] == UInt8(ascii: "#") || next == extra {
                     direction = (direction + 1) % 4
@@ -94,9 +106,12 @@ struct Example02Tests {
             }
         }
 
-        guard let visited = walk(extra: -1, run: 0) else { return nil }
+        guard let visited = walk(extra: -1, run: 0) else {
+            return nil
+        }
         let candidates = visited.indices.filter { visited[$0] && $0 != start }
-        let loops = candidates.enumerated().filter { walk(extra: $0.element, run: $0.offset + 1) == nil }.count
+        let loops = candidates.enumerated()
+            .filter { walk(extra: $0.element, run: $0.offset + 1) == nil }.count
         return (visited.count(where: \.self), loops)
     }
 }

@@ -59,10 +59,14 @@ public struct AoCClient: Sendable {
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
         guard status == 200 else {
-            let body = String(validating: data.prefix(200), as: UTF8.self) ?? "<\(data.count) bytes, not UTF-8>"
+            let body =
+                String(validating: data.prefix(200), as: UTF8.self)
+                ?? "<\(data.count) bytes, not UTF-8>"
             throw FetchError.http(status: status, body: body)
         }
-        guard let text = String(validating: data, as: UTF8.self) else { throw FetchError.notUTF8(bytes: data.count) }
+        guard let text = String(validating: data, as: UTF8.self) else {
+            throw FetchError.notUTF8(bytes: data.count)
+        }
         return text
     }
 
@@ -76,12 +80,16 @@ public struct AoCClient: Sendable {
             switch self {
             case .notUnlocked(let day, let unlock):
                 "day \(day) unlocks at \(unlock.formatted(date: .abbreviated, time: .shortened))"
+
             case .http(400, _), .http(500, _):
                 "the AoC server rejected the session cookie (expired?); grab a fresh one from your browser"
+
             case .http(let status, let body):
                 "HTTP \(status): \(body.trimmingCharacters(in: .whitespacesAndNewlines))"
+
             case .missingSession:
                 "no AoC session found: set AOC_SESSION, or put the cookie in .aoc-session or ~/.config/aoc/session"
+
             case .notUTF8(let bytes):
                 "the downloaded input (\(bytes) bytes) is not valid UTF-8"
             }

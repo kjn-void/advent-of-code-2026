@@ -42,17 +42,23 @@ struct FrameworkTests {
         #expect(Registry.solution(named: "e1")?.id == Example01.id)
         #expect(Registry.solution(named: "example1")?.id == Example01.id)
         #expect(Registry.solution(named: "E01")?.id == Example01.id)
-        #expect(Registry.solution(named: "1") == nil || Registry.solution(named: "1")?.id.kind == .day)
+        #expect(
+            Registry.solution(named: "1") == nil || Registry.solution(named: "1")?.id.kind == .day
+        )
         for junk in ["part2", "x1", "p2", "e", "day", "", "1x", "e-1", "e١"] {
             #expect(Registry.solution(named: junk) == nil, "'\(junk)'")
         }
     }
 
     @Test func sessionCookieMustComeFromAdventOfCode() {
-        for domain in ["adventofcode.com", ".adventofcode.com", "www.adventofcode.com", "AdventOfCode.com"] {
+        for domain in [
+            "adventofcode.com", ".adventofcode.com", "www.adventofcode.com", "AdventOfCode.com",
+        ] {
             #expect(AoCClient.isAoCCookieDomain(domain), "\(domain)")
         }
-        for domain in ["notadventofcode.com", ".evil-adventofcode.com", "adventofcode.com.evil.io", ""] {
+        for domain in [
+            "notadventofcode.com", ".evil-adventofcode.com", "adventofcode.com.evil.io", "",
+        ] {
             #expect(!AoCClient.isAoCCookieDomain(domain), "\(domain)")
         }
     }
@@ -67,7 +73,9 @@ struct FrameworkTests {
         let unlock = AoCClient.unlockDate(day: 1, year: 2026)
         let utc = Calendar(identifier: .gregorian)
         let components = utc.dateComponents(
-            in: TimeZone(secondsFromGMT: 0)!, from: unlock)
+            in: TimeZone(secondsFromGMT: 0)!,
+            from: unlock
+        )
         #expect(components.year == 2026)
         #expect(components.month == 12)
         #expect(components.day == 1)
@@ -84,7 +92,9 @@ struct FrameworkTests {
             func preferredStepsPerSecond(part: Int) -> Double { part == 2 ? 4 : 1 }
             func update(_: FrameContext) throws {}
         }
-        guard GPU.isAvailable else { return }
+        guard GPU.isAvailable else {
+            return
+        }
         let playback = Playback()
         playback.reset(for: DummyScene())
         #expect(playback.stepsPerSecond == 1)
@@ -126,7 +136,12 @@ struct FrameworkGPUTests {
 
     @Test func runnerAndBenchmarkWorkOnExample() throws {
         let input = Input(try #require(Example01.exampleInput))
-        let report = try Runner.solve(Example01.self, input: input, gpu: .shared, stableBelow: .milliseconds(5))
+        let report = try Runner.solve(
+            Example01.self,
+            input: input,
+            gpu: .shared,
+            stableBelow: .milliseconds(5)
+        )
         #expect(try report.part2.answer.get() == "281")
 
         var options = Benchmark.Options()

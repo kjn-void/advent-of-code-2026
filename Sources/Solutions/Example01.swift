@@ -94,15 +94,31 @@ public final class Example01: Solution, Sendable {
         let lineValue = gpu.buffer(count: lineCount, of: UInt32.self, label: "lineValue")
         let total = gpu.buffer(count: 2, of: UInt32.self, label: "total")
         let params = Example01Params(
-            byteCount: UInt32(bytes.count), lineCount: UInt32(lineCount), spelledDigits: spelledDigits ? 1 : 0)
+            byteCount: UInt32(bytes.count),
+            lineCount: UInt32(lineCount),
+            spelledDigits: spelledDigits ? 1 : 0
+        )
 
         try gpu.run("Example01 part \(spelledDigits ? 2 : 1)") { encoder in
             encoder.dispatch(
-                scan, count: bytes.count,
-                .buffer(bytes), .buffer(lineOf), .buffer(first), .buffer(last), .value(params))
+                scan,
+                count: bytes.count,
+                .buffer(bytes),
+                .buffer(lineOf),
+                .buffer(first),
+                .buffer(last),
+                .value(params)
+            )
             encoder.dispatch(
-                combine, count: lineCount,
-                .buffer(bytes), .buffer(first), .buffer(last), .buffer(lineValue), .buffer(total), .value(params))
+                combine,
+                count: lineCount,
+                .buffer(bytes),
+                .buffer(first),
+                .buffer(last),
+                .buffer(lineValue),
+                .buffer(total),
+                .value(params)
+            )
         }
         return Evaluation(first: first, last: last, lineValue: lineValue, total: total.uint64())
     }
@@ -139,17 +155,26 @@ final class Example01Scene: VisualizationScene {
 
     nonisolated init(solution: Example01) throws {
         self.solution = solution
-        parts = [try solution.evaluate(spelledDigits: false), try solution.evaluate(spelledDigits: true)]
-        prefix = parts.map { part in part.lineValue.array.reduce(into: [0]) { $0.append($0.last! + UInt64($1)) } }
+        parts = [
+            try solution.evaluate(spelledDigits: false), try solution.evaluate(spelledDigits: true),
+        ]
+        prefix = parts.map { part in
+            part.lineValue.array.reduce(into: [0]) { $0.append($0.last! + UInt64($1)) }
+        }
         pipeline = try solution.gpu.kernel("example01_instances")
 
         let maxLength = max(solution.longestLine, 1)
         slots = (queuedLines + 1) * maxLength + 2 + Int(EXAMPLE01_TOTAL_DIGITS)
         instances = solution.gpu.buffer(
-            count: slots * Int(EXAMPLE01_GLYPH_PIXELS), of: AoCInstance.self, label: "instances")
+            count: slots * Int(EXAMPLE01_GLYPH_PIXELS),
+            of: AoCInstance.self,
+            label: "instances"
+        )
 
         // Frame a typical line, not the longest one; long lines may run off-screen at the edges.
-        let averageLength = Float(solution.lines.reduce(0) { $0 + $1.utf8.count }) / Float(max(solution.lines.count, 1))
+        let averageLength =
+            Float(solution.lines.reduce(0) { $0 + $1.utf8.count })
+            / Float(max(solution.lines.count, 1))
         let halfWidth = averageLength * 3 + 6
         bounds = SceneBounds(min: SIMD3(-halfWidth, -24, -10), max: SIMD3(halfWidth, 30, 4))
     }
@@ -168,21 +193,31 @@ final class Example01Scene: VisualizationScene {
             maxLineLength: UInt32(max(solution.longestLine, 1)),
             queuedLines: UInt32(queuedLines),
             totalBefore: UInt32(clamping: totalBefore),
-            totalAfter: UInt32(clamping: totalAfter))
+            totalAfter: UInt32(clamping: totalAfter)
+        )
 
         let evaluation = parts[part]
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
-                pipeline, width: Int(EXAMPLE01_GLYPH_PIXELS), height: slots,
-                .buffer(solution.bytes), .buffer(solution.lineStart),
-                .buffer(evaluation.first), .buffer(evaluation.last), .buffer(instances), .value(params))
+                pipeline,
+                width: Int(EXAMPLE01_GLYPH_PIXELS),
+                height: slots,
+                .buffer(solution.bytes),
+                .buffer(solution.lineStart),
+                .buffer(evaluation.first),
+                .buffer(evaluation.last),
+                .buffer(instances),
+                .value(params)
+            )
         }
     }
 
     func caption(step: Int, part: Int) -> String {
         let index = part == 2 ? 1 : 0
         let lines = solution.lines
-        guard step < lines.count else { return "" }
+        guard step < lines.count else {
+            return ""
+        }
         let sums = prefix[index]
         let value = sums[step + 1] - sums[step]
         let tokens = Self.tokens(in: lines[step], spelled: part == 2)

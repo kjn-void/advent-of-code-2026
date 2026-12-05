@@ -21,7 +21,9 @@ final class AoCLogin: NSObject, WKHTTPCookieStoreObserver {
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         Task { @MainActor in
             let cookies = await cookieStore.allCookies()
-            let session = cookies.first { $0.name == "session" && AoCClient.isAoCCookieDomain($0.domain) }
+            let session = cookies.first {
+                $0.name == "session" && AoCClient.isAoCCookieDomain($0.domain)
+            }
             if let value = session?.value, !value.isEmpty { self.onSession?(value) }
         }
     }
@@ -44,7 +46,8 @@ struct PuzzleBrowser: View {
                     Label(
                         "Log in to Advent of Code here and the app downloads all your missing inputs "
                             + "(the cookie stays in memory, never on disk)",
-                        systemImage: "person.badge.key")
+                        systemImage: "person.badge.key"
+                    )
                 }
                 Spacer()
                 Link("Open in Browser", destination: url)

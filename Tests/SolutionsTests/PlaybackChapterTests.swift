@@ -23,7 +23,9 @@ struct PlaybackChapterTests {
     }
 
     @Test func speedHoldsThroughChaptersByDefault() {
-        guard GPU.isAvailable else { return }
+        guard GPU.isAvailable else {
+            return
+        }
         let playback = Playback()
         playback.reset(for: ChapterScene())
         #expect(playback.chapter?.name == .intro)
@@ -38,7 +40,9 @@ struct PlaybackChapterTests {
     }
 
     @Test func chapterCuesWhenAskedFor() {
-        guard GPU.isAvailable else { return }
+        guard GPU.isAvailable else {
+            return
+        }
         let playback = Playback()
         playback.speedOverrides = [.intro: 30, .main: 200]
         playback.reset(for: ChapterScene())
@@ -74,7 +78,9 @@ struct PlaybackChapterTests {
     /// Each scene and part keeps the speed it was left at; untouched ones start at their own default
     /// (the middle of the speed slider).
     @Test func speedIsRememberedPerSceneAndPart() {
-        guard GPU.isAvailable else { return }
+        guard GPU.isAvailable else {
+            return
+        }
         let playback = Playback()
         playback.reset(for: TwoPartScene(), key: "day 1")
         #expect(playback.stepsPerSecond == 3)

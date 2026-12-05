@@ -13,7 +13,8 @@ public enum Registry {
         Day04.self,
         Day05.self,
             // new-day: insert above
-    ].sorted { $0.id < $1.id }
+    ]
+    .sorted { $0.id < $1.id }
 
     /// `Identifiable` wrappers for SwiftUI lists. (Avoid `\.id` key paths on `any Solution.Type`:
     /// key paths through existential metatypes crash SILGen in Swift 6.4.2.)
@@ -38,7 +39,9 @@ public enum Registry {
             } else {
                 (.day, Substring(lower))
             }
-        guard !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }), let number = Int(digits) else {
+        guard !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }),
+            let number = Int(digits)
+        else {
             return nil
         }
         return all.first { $0.id.number == number && $0.id.kind == kind }

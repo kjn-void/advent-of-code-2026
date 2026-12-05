@@ -45,7 +45,10 @@ public enum Benchmark {
     }
 
     public static func run(
-        _ type: any Solution.Type, input: Input, gpu: GPU, options: Options = Options()
+        _ type: any Solution.Type,
+        input: Input,
+        gpu: GPU,
+        options: Options = Options()
     ) throws -> Result {
         let parse = try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu) }
         let solution = try type.init(input: input, gpu: gpu)
@@ -56,7 +59,14 @@ public enum Benchmark {
             _ = try fresh.part1()
             _ = try fresh.part2()
         }
-        return Result(id: type.id, title: type.title, parse: parse, part1: part1, part2: part2, full: full)
+        return Result(
+            id: type.id,
+            title: type.title,
+            parse: parse,
+            part1: part1,
+            part2: part2,
+            full: full
+        )
     }
 
     /// Warm-up run, then timed runs until `options.budget` is spent (within the iteration bounds).
@@ -82,7 +92,10 @@ public enum Benchmark {
     /// Terminal table: median wall-clock times and mean GPU times, as a bordered ASCII table.
     public static func table(_ results: [Result]) -> String {
         var rows = [
-            ["Puzzle", "Parse", "Parse GPU", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Full", "Iterations"]
+            [
+                "Puzzle", "Parse", "Parse GPU", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU",
+                "Full", "Iterations",
+            ]
         ]
         for r in results {
             rows.append([
@@ -106,19 +119,24 @@ public enum Benchmark {
     ///     +-----------+----------+
     static func asciiTable(_ rows: [[String]]) -> String {
         let widths = rows[0].indices.map { col in rows.map { $0[col].count }.max() ?? 0 }
-        let border = "+" + widths.map { String(repeating: "-", count: $0 + 2) }.joined(separator: "+") + "+"
+        let border =
+            "+" + widths.map { String(repeating: "-", count: $0 + 2) }.joined(separator: "+") + "+"
         let lines = rows.map { row in
-            let cells = row.enumerated().map { col, cell in
-                let fill = String(repeating: " ", count: widths[col] - cell.count)
-                return col == 0 ? cell + fill : fill + cell
-            }
+            let cells = row.enumerated()
+                .map { col, cell in
+                    let fill = String(repeating: " ", count: widths[col] - cell.count)
+                    return col == 0 ? cell + fill : fill + cell
+                }
             return "| " + cells.joined(separator: " | ") + " |"
         }
         return ([border, lines[0], border] + lines.dropFirst() + [border]).joined(separator: "\n")
     }
 
     /// Markdown summary in the same shape as the 2025 project's `benchmark_summary.md`.
-    public static func markdown(_ results: [Result], machine: String = Machine.description) -> String {
+    public static func markdown(
+        _ results: [Result],
+        machine: String = Machine.description
+    ) -> String {
         var out = "# Benchmark Summary — \(machine)\n\n"
         out += "Median wall-clock time per call in µs (GPU execution time in parentheses), "
         out += "release build.\n\n"
@@ -157,7 +175,11 @@ public enum Machine {
         sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
         var buffer = [CChar](repeating: 0, count: max(size, 1))
         sysctlbyname("machdep.cpu.brand_string", &buffer, &size, nil, 0)
-        let cpu = String(validating: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) ?? ""
+        let cpu =
+            String(
+                validating: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
+                as: UTF8.self
+            ) ?? ""
         let os = ProcessInfo.processInfo.operatingSystemVersion
         return "\(cpu.isEmpty ? "Unknown CPU" : cpu) (macOS \(os.majorVersion).\(os.minorVersion))"
     }

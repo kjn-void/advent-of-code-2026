@@ -41,7 +41,9 @@ struct Pace {
     func stepsPerItem(_ index: Int) -> Double {
         var first = 0
         for segment in segments {
-            if index < first + segment.items { return segment.stepsPerItem }
+            if index < first + segment.items {
+                return segment.stepsPerItem
+            }
             first += segment.items
         }
         return segments.last?.stepsPerItem ?? 1
@@ -52,7 +54,9 @@ struct Pace {
         var time = 0.0
         var first = 0
         for segment in segments {
-            if index < first + segment.items { return time + Double(index - first) * segment.stepsPerItem }
+            if index < first + segment.items {
+                return time + Double(index - first) * segment.stepsPerItem
+            }
             time += Double(segment.items) * segment.stepsPerItem
             first += segment.items
         }

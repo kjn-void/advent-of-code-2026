@@ -23,7 +23,9 @@ struct Example: Sendable, CustomTestStringConvertible {
 extension Trait where Self == ConditionTrait {
     /// Put on every suite that dispatches Metal work: on a machine without a Metal device (some CI
     /// VMs) the suite is skipped with a reason instead of crashing in `GPU.shared`.
-    static var requiresGPU: Self { .enabled(if: GPU.isAvailable, "no Metal device on this machine") }
+    static var requiresGPU: Self {
+        .enabled(if: GPU.isAvailable, "no Metal device on this machine")
+    }
 }
 
 /// Solves `example` with `type` and checks every expected answer it carries.

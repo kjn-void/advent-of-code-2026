@@ -7,8 +7,11 @@ import Testing
 struct Example03Tests {
     static let examples = [
         Example(
-            "puzzle example", part1: "3068", part2: "1514285714288",
-            Example03.exampleInput ?? "")
+            "puzzle example",
+            part1: "3068",
+            part2: "1514285714288",
+            Example03.exampleInput ?? ""
+        )
     ]
 
     @Test(arguments: examples)
@@ -25,7 +28,10 @@ struct Example03Tests {
     /// Cycle detection must match a brute-force cell-by-cell simulation on both the puzzle example
     /// (verified at intermediate rock counts) and random jet patterns.
     @Test func cycleDetectionMatchesBruteForceReference() throws {
-        let example = try Example03(input: Input(try #require(Example03.exampleInput)), gpu: .shared)
+        let example = try Example03(
+            input: Input(try #require(Example03.exampleInput)),
+            gpu: .shared
+        )
         for rocks in [0, 1, 10, 50, 200, 2022, 4000] {
             let fast = try example.height(after: UInt64(rocks))
             let brute = Self.bruteForceHeight(after: rocks, jets: example.jets)
@@ -51,10 +57,16 @@ struct Example03Tests {
         let solution = try Example03(input: Input(pattern), gpu: .shared)
         for rocks in [2022, 3001, 4999] {
             let fast = try solution.height(after: UInt64(rocks))
-            #expect(fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)), "\(rocks) rocks")
+            #expect(
+                fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)),
+                "\(rocks) rocks"
+            )
         }
         let recording = try PyroclasticSim.record(
-            jets: solution.jets, part1Rocks: 2022, part2Target: Example03.part2Rocks)
+            jets: solution.jets,
+            part1Rocks: 2022,
+            part2Target: Example03.part2Rocks
+        )
         #expect(try solution.part2() == "\(recording.part2Height)")
     }
 
@@ -64,10 +76,15 @@ struct Example03Tests {
     func matchesBruteForceOnRealInput() throws {
         let input = try #require(realInput(Example03.id))
         let solution = try Example03(input: input, gpu: .shared)
-        #expect(try solution.part1() == "\(Self.bruteForceHeight(after: 2022, jets: solution.jets))")
+        #expect(
+            try solution.part1() == "\(Self.bruteForceHeight(after: 2022, jets: solution.jets))"
+        )
         for rocks in [7_919, 12_345, 20_000] {
             let fast = try solution.height(after: UInt64(rocks))
-            #expect(fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)), "\(rocks) rocks")
+            #expect(
+                fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)),
+                "\(rocks) rocks"
+            )
         }
     }
 
@@ -86,8 +103,12 @@ struct Example03Tests {
         func fits(_ cells: [(Int, Int)], x: Int, y: Int) -> Bool {
             for (dx, dy) in cells {
                 let (cx, cy) = (x + dx, y + dy)
-                if cx < 0 || cx >= 7 || cy < 0 { return false }
-                if cy < occupied.count, occupied[cy][cx] { return false }
+                if cx < 0 || cx >= 7 || cy < 0 {
+                    return false
+                }
+                if cy < occupied.count, occupied[cy][cx] {
+                    return false
+                }
             }
             return true
         }

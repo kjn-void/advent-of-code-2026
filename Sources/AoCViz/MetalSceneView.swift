@@ -36,7 +36,9 @@ final class InteractiveMTKView: MTKView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let delta = Float(event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8)
+        let delta = Float(
+            event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
+        )
         renderer?.camera.zoom(exp(-delta * 0.01))
     }
 

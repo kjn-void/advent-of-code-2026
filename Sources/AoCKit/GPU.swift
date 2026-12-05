@@ -45,7 +45,9 @@ public final class GPU: @unchecked Sendable {
     /// produce `<TargetName>.metallib` in `Bundle.module`.
     public func library(named name: String, in bundle: Bundle) throws -> any MTLLibrary {
         let key = "\(bundle.bundlePath)#\(name)"
-        if let cached = caches.withLock({ $0.libraries[key] }) { return cached }
+        if let cached = caches.withLock({ $0.libraries[key] }) {
+            return cached
+        }
         guard let url = bundle.url(forResource: name, withExtension: "metallib") else {
             throw GPUError.missingLibrary(name)
         }
@@ -55,10 +57,17 @@ public final class GPU: @unchecked Sendable {
     }
 
     /// Compute pipeline for kernel `function` in `library` (cached by library + name).
-    public func pipeline(_ function: String, in library: any MTLLibrary) throws -> any MTLComputePipelineState {
+    public func pipeline(
+        _ function: String,
+        in library: any MTLLibrary
+    ) throws -> any MTLComputePipelineState {
         let key = "\(ObjectIdentifier(library))#\(function)"
-        if let cached = caches.withLock({ $0.pipelines[key] }) { return cached }
-        guard let fn = library.makeFunction(name: function) else { throw GPUError.missingFunction(function) }
+        if let cached = caches.withLock({ $0.pipelines[key] }) {
+            return cached
+        }
+        guard let fn = library.makeFunction(name: function) else {
+            throw GPUError.missingFunction(function)
+        }
         let pipeline = try device.makeComputePipelineState(function: fn)
         caches.withLock { $0.pipelines[key] = pipeline }
         return pipeline
@@ -81,7 +90,11 @@ public final class GPU: @unchecked Sendable {
     }
 
     /// Shared, zero-filled buffer of `count` elements.
-    public func buffer<T: BitwiseCopyable>(count: Int, of _: T.Type = T.self, label: String? = nil) -> GPUBuffer<T> {
+    public func buffer<T: BitwiseCopyable>(
+        count: Int,
+        of _: T.Type = T.self,
+        label: String? = nil
+    ) -> GPUBuffer<T> {
         let length = max(count, 1) * MemoryLayout<T>.stride
         let raw = device.makeBuffer(length: length, options: .storageModeShared).require()
         memset(raw.contents(), 0, length)
@@ -91,7 +104,9 @@ public final class GPU: @unchecked Sendable {
     /// Shared, uninitialized buffer of `count` elements. Use when every element will be written
     /// before the GPU reads it, to skip the zero-fill `memset`.
     public func buffer<T: BitwiseCopyable>(
-        uninitializedCount count: Int, of _: T.Type = T.self, label: String? = nil
+        uninitializedCount count: Int,
+        of _: T.Type = T.self,
+        label: String? = nil
     ) -> GPUBuffer<T> {
         let length = max(count, 1) * MemoryLayout<T>.stride
         let raw = device.makeBuffer(length: length, options: .storageModeShared).require()
@@ -112,9 +127,14 @@ public final class GPU: @unchecked Sendable {
         let length = max(capacity, 1) * MemoryLayout<T>.stride
         let raw = device.makeBuffer(length: length, options: .storageModeShared).require()
         let pointer = UnsafeMutableBufferPointer(
-            start: raw.contents().bindMemory(to: T.self, capacity: capacity), count: capacity)
+            start: raw.contents().bindMemory(to: T.self, capacity: capacity),
+            count: capacity
+        )
         let written = try fill(pointer)
-        precondition(written >= 0 && written <= capacity, "written count \(written) exceeds capacity \(capacity)")
+        precondition(
+            written >= 0 && written <= capacity,
+            "written count \(written) exceeds capacity \(capacity)"
+        )
         if written == 0 { memset(raw.contents(), 0, length) }
         return GPUBuffer(raw: raw, count: written, label: label)
     }
@@ -136,8 +156,13 @@ public final class GPU: @unchecked Sendable {
 
     /// Encodes compute work into an existing command buffer (used by the visualizer, which
     /// mixes compute and rendering in one frame).
-    public func encode(into commandBuffer: any MTLCommandBuffer, _ body: (ComputeEncoder) throws -> Void) throws {
-        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { throw GPUError.noEncoder }
+    public func encode(
+        into commandBuffer: any MTLCommandBuffer,
+        _ body: (ComputeEncoder) throws -> Void
+    ) throws {
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
+            throw GPUError.noEncoder
+        }
         defer { encoder.endEncoding() }
         try body(ComputeEncoder(encoder: encoder))
     }
@@ -166,8 +191,14 @@ public struct ComputeEncoder {
     public let encoder: any MTLComputeCommandEncoder
 
     /// Dispatches `pipeline` over a 1D grid of `count` threads.
-    public func dispatch(_ pipeline: any MTLComputePipelineState, count: Int, _ arguments: KernelArgument...) {
-        guard count > 0 else { return }
+    public func dispatch(
+        _ pipeline: any MTLComputePipelineState,
+        count: Int,
+        _ arguments: KernelArgument...
+    ) {
+        guard count > 0 else {
+            return
+        }
         bind(pipeline, arguments)
         let width = min(pipeline.maxTotalThreadsPerThreadgroup, count)
         encoder.dispatchThreads(
@@ -178,9 +209,14 @@ public struct ComputeEncoder {
 
     /// Dispatches `pipeline` over a 2D grid (`thread_position_in_grid` is a `uint2`).
     public func dispatch(
-        _ pipeline: any MTLComputePipelineState, width: Int, height: Int, _ arguments: KernelArgument...
+        _ pipeline: any MTLComputePipelineState,
+        width: Int,
+        height: Int,
+        _ arguments: KernelArgument...
     ) {
-        guard width > 0, height > 0 else { return }
+        guard width > 0, height > 0 else {
+            return
+        }
         bind(pipeline, arguments)
         let w = pipeline.threadExecutionWidth
         let h = max(1, pipeline.maxTotalThreadsPerThreadgroup / w)
@@ -199,10 +235,13 @@ public struct ComputeEncoder {
             switch argument {
             case .buffer(let buffer, let offset):
                 encoder.setBuffer(buffer, offset: offset, index: slot)
+
             case .bytes(let bytes):
                 guard !bytes.isEmpty else { continue }
                 bytes.withUnsafeBytes {
-                    if let base = $0.baseAddress { encoder.setBytes(base, length: $0.count, index: slot) }
+                    if let base = $0.baseAddress {
+                        encoder.setBytes(base, length: $0.count, index: slot)
+                    }
                 }
             }
         }
@@ -224,7 +263,10 @@ public struct GPUBuffer<Element: BitwiseCopyable>: @unchecked Sendable {
 
     /// CPU view of the contents. Only touch it while no GPU work using the buffer is in flight.
     public var contents: UnsafeMutableBufferPointer<Element> {
-        UnsafeMutableBufferPointer(start: raw.contents().bindMemory(to: Element.self, capacity: count), count: count)
+        UnsafeMutableBufferPointer(
+            start: raw.contents().bindMemory(to: Element.self, capacity: count),
+            count: count
+        )
     }
 
     public subscript(index: Int) -> Element {

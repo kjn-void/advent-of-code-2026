@@ -1,6 +1,6 @@
 {
   "version" : 1,
-  "lineLength" : 120,
+  "lineLength" : 100,
   "indentation" : {
     "spaces" : 4
   },
@@ -10,9 +10,9 @@
   "indentConditionalCompilationBlocks" : true,
   "indentSwitchCaseLabels" : false,
   "lineBreakBeforeControlFlowKeywords" : false,
-  "lineBreakBeforeEachArgument" : false,
+  "lineBreakBeforeEachArgument" : true,
   "lineBreakBeforeEachGenericRequirement" : false,
-  "lineBreakAroundMultilineExpressionChainComponents" : false,
+  "lineBreakAroundMultilineExpressionChainComponents" : true,
   "prioritizeKeepingFunctionOutputTogether" : true,
   "multiElementCollectionTrailingCommas" : true,
   "spacesAroundRangeFormationOperators" : false,

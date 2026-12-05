@@ -10,7 +10,9 @@ struct Day04Tests {
     /// Every example from the puzzle text, with the answers it states.
     static let examples = [
         Example(
-            "part 1 example", part1: "16", part2: nil,
+            "part 1 example",
+            part1: "16",
+            part2: nil,
             """
             rgbrgbrgbr
             ?rv
@@ -18,9 +20,12 @@ struct Day04Tests {
             ??bg?v??
             ??b?????
             ???
-            """),
+            """
+        ),
         Example(
-            "part 2 example", part1: nil, part2: "16",
+            "part 2 example",
+            part1: nil,
+            part2: "16",
             """
             rro??
             ?g
@@ -36,7 +41,8 @@ struct Day04Tests {
             ??
             ?????
             ?r??v?r
-            """),
+            """
+        ),
         Example("rgbrgbrgbr", part1: "3", part2: "3", "rgbrgbrgbr"),
         Example("?rv", part1: "2", part2: "2", "?rv"),
         Example("o??v???y", part1: "5", part2: "5", "o??v???y"),
@@ -61,7 +67,8 @@ struct Day04Tests {
     @Test @MainActor func sceneRendersEveryPhase() throws {
         let renderer = try Renderer(gpu: .shared)
         let inputs = [
-            Self.examples[0].input, "?", "r", "rg\nrg", "o??v???y\n" + String(repeating: "rgb?\n", count: 30),
+            Self.examples[0].input, "?", "r", "rg\nrg",
+            "o??v???y\n" + String(repeating: "rgb?\n", count: 30),
         ]
         for text in inputs {
             let scene = try Day04.makeScene(input: Input(text), gpu: .shared)
@@ -71,7 +78,10 @@ struct Day04Tests {
                 renderer.playback.part = part
                 let steps = Double(scene.stepCount(part: part))
                 // Slide-in, trials, repaint, lift (or wrap, marks, fill), the middle and the finale.
-                for position in [0, 0.05, 0.3, 0.6, 0.85, 0.95, 0.5 * steps, steps - 4.5, steps - 2.5, steps - 0.1]
+                for position in [
+                    0, 0.05, 0.3, 0.6, 0.85, 0.95, 0.5 * steps, steps - 4.5, steps - 2.5,
+                    steps - 0.1,
+                ]
                 where position >= 0 {
                     renderer.playback.position = position
                     _ = scene.caption(step: Int(position), part: part)
@@ -94,7 +104,10 @@ struct Day04Tests {
             let time = Double(k) * 0.25
             guard let (index, progress) = pace.item(at: time) else { continue }
             #expect((0..<1).contains(progress))
-            #expect(pace.start(of: index) <= time && time < pace.start(of: index) + pace.stepsPerItem(index))
+            #expect(
+                pace.start(of: index) <= time
+                    && time < pace.start(of: index) + pace.stepsPerItem(index)
+            )
             if seen.last != index { seen.append(index) }
         }
         #expect(seen == Array(0..<8))
@@ -106,9 +119,10 @@ struct Day04Tests {
     @Test func sceneVisitsEveryBarcodeOnce() throws {
         let text = Self.examples[0].input
         let solution = try Day04(input: Input(text), gpu: .shared)
-        let codes = text.split(separator: "\n").map { line in
-            line.map { UInt8(Array("?roygbv").firstIndex(of: $0)!) }
-        }
+        let codes = text.split(separator: "\n")
+            .map { line in
+                line.map { UInt8(Array("?roygbv").firstIndex(of: $0)!) }
+            }
         let periods = codes.map(Day04Scene.shortestPeriod)
         #expect(periods.reduce(0, +) == Int(try solution.part1()))
         let order = Day04Scene.visitOrder(codes, periods: periods)
@@ -128,10 +142,15 @@ struct Day04Tests {
             // Mostly periodic, then blur some colors and break a few on purpose.
             lines.append(
                 String(
-                    (0..<length).map { i -> Character in
-                        let roll = random.next() % 10
-                        return roll < 4 ? "?" : roll == 9 ? alphabet[Int(random.next() % 7)] : pattern[i % period]
-                    }))
+                    (0..<length)
+                        .map { i -> Character in
+                            let roll = random.next() % 10
+                            return roll < 4
+                                ? "?"
+                                : roll == 9 ? alphabet[Int(random.next() % 7)] : pattern[i % period]
+                        }
+                )
+            )
         }
         let solution = try Day04(input: Input(lines.joined(separator: "\n")), gpu: .shared)
         #expect(try solution.part1() == "\(lines.map(Self.shortestPeriod).reduce(0, +))")
@@ -152,7 +171,8 @@ struct Day04Tests {
             let period = Int(random.next() % 400) + 1
             let length = period * (Int(random.next() % 6) + 2) + Int(random.next() % UInt64(period))
             let pattern = (0..<period).map { _ in colors[Int(random.next() % 6)] }
-            var barcode = (0..<length).map { random.next().isMultiple(of: 3) ? "?" : pattern[$0 % period] }
+            var barcode = (0..<length)
+                .map { random.next().isMultiple(of: 3) ? "?" : pattern[$0 % period] }
             if round.isMultiple(of: 3) {
                 let at = Int(random.next() % UInt64(length))
                 barcode[at] = colors[((colors.firstIndex(of: pattern[at % period]) ?? 0) + 1) % 6]
@@ -165,7 +185,8 @@ struct Day04Tests {
             let solution = try Day04(input: Input(text), gpu: .shared)
             #expect(
                 try solution.part2() == "\(Self.shortestPeriod(String(barcode)))",
-                "period \(period), length \(length)")
+                "period \(period), length \(length)"
+            )
         }
     }
 
@@ -186,12 +207,20 @@ struct Day04Tests {
         let alphabet = Array("?roygbv")
         let pattern = (0..<23).map { _ in alphabet[Int(random.next() % 6) + 1] }
         let joined = String(
-            (0..<400).map { i -> Character in random.next().isMultiple(of: 3) ? pattern[i % 23] : "?" })
+            (0..<400)
+                .map { i -> Character in random.next().isMultiple(of: 3) ? pattern[i % 23] : "?" }
+        )
         for text in [Self.examples[0].input, joined] {
             let colors = Array(text.filter { $0 != "\n" })
-            let scene = try #require(try Day04.makeScene(input: Input(text), gpu: .shared) as? Day04Scene)
+            let scene = try #require(
+                try Day04.makeScene(input: Input(text), gpu: .shared) as? Day04Scene
+            )
             let race = scene.race
-            #expect(race.fails == (1..<colors.count).map { Self.firstClash(colors, period: $0) ?? colors.count })
+            #expect(
+                race.fails
+                    == (1..<colors.count)
+                    .map { Self.firstClash(colors, period: $0) ?? colors.count }
+            )
             let solution = try Day04(input: Input(text), gpu: .shared)
             #expect("\(race.answer)" == (try solution.part2()))
 
@@ -204,7 +233,10 @@ struct Day04Tests {
                 #expect(state.head <= Double(state.threadFail) + 0.8)
                 last = (state.thread, state.head)
             }
-            #expect(phases == (race.demo == nil ? [.race, .best, .done] : [.demo, .race, .best, .done]))
+            #expect(
+                phases
+                    == (race.demo == nil ? [.race, .best, .done] : [.demo, .race, .best, .done])
+            )
         }
     }
 
@@ -213,8 +245,12 @@ struct Day04Tests {
     static func firstClash(_ colors: [Character], period: Int) -> Int? {
         var instructions: [Int: Character] = [:]
         return colors.indices.first { i in
-            guard colors[i] != "?" else { return false }
-            if let chosen = instructions[i % period] { return chosen != colors[i] }
+            guard colors[i] != "?" else {
+                return false
+            }
+            if let chosen = instructions[i % period] {
+                return chosen != colors[i]
+            }
             instructions[i % period] = colors[i]
             return false
         }
@@ -227,12 +263,18 @@ struct Day04Tests {
         for period in 1...colors.count {
             var instructions: [Int: Character] = [:]  // grows only as far as the check gets
             let fits = colors.indices.allSatisfy { i in
-                guard colors[i] != "?" else { return true }
-                if let chosen = instructions[i % period] { return chosen == colors[i] }
+                guard colors[i] != "?" else {
+                    return true
+                }
+                if let chosen = instructions[i % period] {
+                    return chosen == colors[i]
+                }
                 instructions[i % period] = colors[i]
                 return true
             }
-            if fits { return period }
+            if fits {
+                return period
+            }
         }
         return colors.count
     }

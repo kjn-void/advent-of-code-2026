@@ -96,10 +96,14 @@ public final class Example02: Solution, Sendable {
             if byte == UInt8(ascii: "#") {
                 blocked[cell] = 1
             } else if let heading = headings[byte] {
-                guard start == nil else { throw SolutionError.malformedInput("more than one guard") }
+                guard start == nil else {
+                    throw SolutionError.malformedInput("more than one guard")
+                }
                 start = UInt32(cell) * 4 + heading
             } else if byte != UInt8(ascii: ".") {
-                throw SolutionError.malformedInput("unexpected '\(Character(Unicode.Scalar(byte)))' in the map")
+                throw SolutionError.malformedInput(
+                    "unexpected '\(Character(Unicode.Scalar(byte)))' in the map"
+                )
             }
         }
         guard let start else { throw SolutionError.malformedInput("no guard (^ > v <) on the map") }
@@ -134,37 +138,86 @@ public final class Example02: Solution, Sendable {
         let total: Int
     }
 
+    private struct PatrolBuffers {
+        let ticks: GPUBuffer<UInt32>
+        let firstVisit: GPUBuffer<UInt32>
+        let candidates: GPUBuffer<UInt32>
+        let starts: GPUBuffer<UInt32>
+        let loops: GPUBuffer<UInt32>
+        let summary: GPUBuffer<Example02Walk>
+        let total: GPUBuffer<UInt32>
+
+        init(cells: Int, gpu: GPU) {
+            ticks = gpu.buffer(count: 4 * cells + 1, of: UInt32.self, label: "ticks")
+            firstVisit = gpu.buffer(uninitializedCount: cells, of: UInt32.self, label: "firstVisit")
+            candidates = gpu.buffer(count: cells, of: UInt32.self, label: "candidates")
+            starts = gpu.buffer(count: cells, of: UInt32.self, label: "starts")
+            loops = gpu.buffer(count: cells, of: UInt32.self, label: "loops")
+            summary = gpu.buffer(count: 1, of: Example02Walk.self, label: "walk")
+            total = gpu.buffer(count: 1, of: UInt32.self, label: "total")
+        }
+    }
+
     /// Runs the whole puzzle in one encoder: jump table, walk (part 1) and, if asked, the loop
     /// search over every candidate (part 2). The CPU only reads the final counts.
     func solve(searchLoops: Bool) throws -> Patrol {
         let cells = cellCount
-        let ticks = gpu.buffer(count: 4 * cells + 1, of: UInt32.self, label: "ticks")
-        let firstVisit = gpu.buffer(uninitializedCount: cells, of: UInt32.self, label: "firstVisit")
-        let candidates = gpu.buffer(count: cells, of: UInt32.self, label: "candidates")
-        let starts = gpu.buffer(count: cells, of: UInt32.self, label: "starts")
-        let loops = gpu.buffer(count: cells, of: UInt32.self, label: "loops")
-        let summary = gpu.buffer(count: 1, of: Example02Walk.self, label: "walk")
-        let total = gpu.buffer(count: 1, of: UInt32.self, label: "total")
+        let buffers = PatrolBuffers(cells: cells, gpu: gpu)
         let params = Example02Params(size: size, startState: startState)
         try gpu.run("Example02") { encoder in
-            encoder.dispatch(
-                buildJumps, count: 2 * (width + height),
-                .buffer(blocked), .buffer(jumps), .buffer(firstVisit), .value(params))
-            encoder.dispatch(
-                walkPipeline, count: 1,
-                .buffer(blocked), .buffer(ticks), .buffer(firstVisit), .buffer(candidates), .buffer(starts),
-                .buffer(summary), .value(params))
+            encodeWalk(into: encoder, buffers: buffers, params: params)
             if searchLoops {
                 encoder.dispatch(
-                    search, count: cells,
-                    .buffer(jumps), .buffer(candidates), .buffer(starts), .buffer(loops), .buffer(total),
-                    .buffer(summary), .value(params))
+                    search,
+                    count: cells,
+                    .buffer(jumps),
+                    .buffer(buffers.candidates),
+                    .buffer(buffers.starts),
+                    .buffer(buffers.loops),
+                    .buffer(buffers.total),
+                    .buffer(buffers.summary),
+                    .value(params)
+                )
             }
         }
-        guard summary[0].status == 0 else { throw SolutionError.malformedInput("the guard never leaves the map") }
+        guard buffers.summary[0].status == 0 else {
+            throw SolutionError.malformedInput("the guard never leaves the map")
+        }
         return Patrol(
-            summary: summary[0], ticks: ticks, firstVisit: firstVisit, candidates: candidates, starts: starts,
-            loops: loops, total: Int(total[0]))
+            summary: buffers.summary[0],
+            ticks: buffers.ticks,
+            firstVisit: buffers.firstVisit,
+            candidates: buffers.candidates,
+            starts: buffers.starts,
+            loops: buffers.loops,
+            total: Int(buffers.total[0])
+        )
+    }
+
+    private func encodeWalk(
+        into encoder: ComputeEncoder,
+        buffers: PatrolBuffers,
+        params: Example02Params
+    ) {
+        encoder.dispatch(
+            buildJumps,
+            count: 2 * (width + height),
+            .buffer(blocked),
+            .buffer(jumps),
+            .buffer(buffers.firstVisit),
+            .value(params)
+        )
+        encoder.dispatch(
+            walkPipeline,
+            count: 1,
+            .buffer(blocked),
+            .buffer(buffers.ticks),
+            .buffer(buffers.firstVisit),
+            .buffer(buffers.candidates),
+            .buffer(buffers.starts),
+            .buffer(buffers.summary),
+            .value(params)
+        )
     }
 }
 
@@ -187,7 +240,9 @@ extension Example02: Visualizable {
         init(_ patrol: Patrol, startState: UInt32) {
             ticks = Array(patrol.ticks.array.prefix(Int(patrol.summary.ticks)))
             firstVisit = patrol.firstVisit.array
-            order = [startState >> 2] + patrol.candidates.array.prefix(Int(patrol.summary.candidateCount))
+            order =
+                [startState >> 2]
+                + patrol.candidates.array.prefix(Int(patrol.summary.candidateCount))
         }
     }
 
@@ -270,10 +325,16 @@ final class Example02Scene: VisualizationScene {
         firstHorizontal = gpu.buffer(timeline.firstHorizontal, label: "firstHorizontal")
         firstVertical = gpu.buffer(timeline.firstVertical, label: "firstVertical")
         var candidateOf = [UInt32](repeating: EXAMPLE02_NONE, count: cells)
-        for (index, cell) in loopSearch.candidates.enumerated() { candidateOf[Int(cell)] = UInt32(index) }
+        for (index, cell) in loopSearch.candidates.enumerated() {
+            candidateOf[Int(cell)] = UInt32(index)
+        }
         self.candidateOf = gpu.buffer(candidateOf, label: "candidateOf")
         route = gpu.buffer(count: 1, of: Example02Route.self, label: "route")
-        segments = gpu.buffer(count: Int(EXAMPLE02_MAX_SEGMENTS), of: Example02Segment.self, label: "segments")
+        segments = gpu.buffer(
+            count: Int(EXAMPLE02_MAX_SEGMENTS),
+            of: Example02Segment.self,
+            label: "segments"
+        )
         seen = gpu.buffer(count: 4 * cells, of: SIMD2<UInt32>.self, label: "seen")
         drawPipeline = try gpu.kernel("example02_instances")
         routePipeline = try gpu.kernel("example02_route")
@@ -286,9 +347,15 @@ final class Example02Scene: VisualizationScene {
 
         // Frame a window around the guard (the camera then follows her), not the whole map.
         let span = Float(min(max(solution.width, solution.height), 24))
-        let start = Self.world(Int(solution.startState >> 2), width: solution.width, height: solution.height)
+        let start = Self.world(
+            Int(solution.startState >> 2),
+            width: solution.width,
+            height: solution.height
+        )
         bounds = SceneBounds(
-            min: start - SIMD3(span / 2, 0, span / 2), max: start + SIMD3(span / 2, 2, span / 2))
+            min: start - SIMD3(span / 2, 0, span / 2),
+            max: start + SIMD3(span / 2, 2, span / 2)
+        )
 
         // Put the score near the top of the initial view, at a size that reads at that distance.
         let fieldOfView = Float.pi / 4
@@ -298,14 +365,18 @@ final class Example02Scene: VisualizationScene {
         scoreVoxel = halfHeight * 0.04
     }
 
-    func stepCount(part: Int) -> Int { part == 2 ? max(loopSearch.candidates.count, 1) : walk.ticks.count }
+    func stepCount(part: Int) -> Int {
+        part == 2 ? max(loopSearch.candidates.count, 1) : walk.ticks.count
+    }
 
     func preferredStepsPerSecond(part: Int) -> Double {
-        part == 2 ? (loopSearch.candidates.count <= 60 ? 0.6 : 3) : (walk.ticks.count <= 200 ? 6 : 15)
+        part == 2
+            ? (loopSearch.candidates.count <= 60 ? 0.6 : 3) : (walk.ticks.count <= 200 ? 6 : 15)
     }
 
     func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
-        guardPose(at: guardTime(step: step, progress: progress, part: part)).position * SIMD3(1, 0, 1)
+        guardPose(at: guardTime(step: step, progress: progress, part: part)).position
+            * SIMD3(1, 0, 1)
     }
 
     func update(_ frame: FrameContext) throws {
@@ -315,19 +386,37 @@ final class Example02Scene: VisualizationScene {
             if frame.part == 2, candidate < loopSearch.candidates.count {
                 stamp = stamp == .max ? 1 : stamp + 1
                 let routeParams = Example02RouteParams(
-                    size: solution.size, startState: loopSearch.starts[candidate],
-                    extra: loopSearch.candidates[candidate], stamp: stamp)
+                    size: solution.size,
+                    startState: loopSearch.starts[candidate],
+                    extra: loopSearch.candidates[candidate],
+                    stamp: stamp
+                )
                 encoder.dispatch(
-                    routePipeline, count: 1,
-                    .buffer(solution.jumps), .buffer(seen), .buffer(route), .buffer(segments), .value(routeParams))
+                    routePipeline,
+                    count: 1,
+                    .buffer(solution.jumps),
+                    .buffer(seen),
+                    .buffer(route),
+                    .buffer(segments),
+                    .value(routeParams)
+                )
                 encoder.barrier()
             } else {
                 params.candidateCell = EXAMPLE02_NONE
             }
             encoder.dispatch(
-                drawPipeline, count: instances.count,
-                .buffer(blocked), .buffer(firstHorizontal), .buffer(firstVertical), .buffer(candidateOf),
-                .buffer(loopSearch.loops), .buffer(route), .buffer(segments), .buffer(instances), .value(params))
+                drawPipeline,
+                count: instances.count,
+                .buffer(blocked),
+                .buffer(firstHorizontal),
+                .buffer(firstVertical),
+                .buffer(candidateOf),
+                .buffer(loopSearch.loops),
+                .buffer(route),
+                .buffer(segments),
+                .buffer(instances),
+                .value(params)
+            )
         }
     }
 
@@ -361,7 +450,9 @@ final class Example02Scene: VisualizationScene {
             let candidate = min(step, max(loopSearch.candidates.count - 1, 0))
             params.candidate = UInt32(candidate)
             params.progress = progress
-            guard candidate < loopSearch.candidates.count else { return params }
+            guard candidate < loopSearch.candidates.count else {
+                return params
+            }
             params.candidateCell = loopSearch.candidates[candidate]
             let loops = loopSearch.loops[candidate] != 0
             params.candidateLoops = loops ? 1 : 0
@@ -386,23 +477,39 @@ final class Example02Scene: VisualizationScene {
             ripples = event.ripples
         }
 
+        Self.packRipples(ripples, never: never, into: &params)
+        return params
+    }
+
+    private static func packRipples(
+        _ ripples: [(cell: UInt32, age: Float)],
+        never: Float,
+        into params: inout Example02VizParams
+    ) {
         withUnsafeMutableBytes(of: &params.rippleCell) { raw in
             let cells = raw.bindMemory(to: UInt32.self)
-            for index in cells.indices { cells[index] = index < ripples.count ? ripples[index].cell : EXAMPLE02_NONE }
+            for index in cells.indices {
+                cells[index] = index < ripples.count ? ripples[index].cell : EXAMPLE02_NONE
+            }
         }
         withUnsafeMutableBytes(of: &params.rippleAge) { raw in
             let ages = raw.bindMemory(to: Float.self)
-            for index in ages.indices { ages[index] = index < ripples.count ? ripples[index].age : never }
+            for index in ages.indices {
+                ages[index] = index < ripples.count ? ripples[index].age : never
+            }
         }
-        return params
     }
 
     /// Where the guard is on her original walk, in ticks. In part 2 she walks from one candidate's
     /// start to the next during the first 15 % of a step.
     private func guardTime(step: Int, progress: Float, part: Int) -> Double {
-        guard part == 2 else { return Double(step) + Double(progress) }
+        guard part == 2 else {
+            return Double(step) + Double(progress)
+        }
         let starts = timeline.candidateStartTicks
-        guard !starts.isEmpty else { return 0 }
+        guard !starts.isEmpty else {
+            return 0
+        }
         let candidate = min(step, starts.count - 1)
         let from = Double(candidate > 0 ? starts[candidate - 1] : 0)
         let to = Double(starts[candidate])
@@ -436,7 +543,9 @@ final class Example02Scene: VisualizationScene {
 
     private func partOneCaption(tick: Int) -> String {
         let ticks = walk.ticks
-        guard tick < ticks.count else { return "" }
+        guard tick < ticks.count else {
+            return ""
+        }
         let state = ticks[tick]
         let (x, y) = (Int(state >> 2) % solution.width, Int(state >> 2) / solution.width)
         let arrow = ["→", "↓", "←", "↑"][Int(state & 3)]
@@ -450,7 +559,9 @@ final class Example02Scene: VisualizationScene {
     }
 
     private func partTwoCaption(candidate: Int) -> String {
-        guard candidate < loopSearch.candidates.count else { return "No cells to obstruct" }
+        guard candidate < loopSearch.candidates.count else {
+            return "No cells to obstruct"
+        }
         let cell = Int(loopSearch.candidates[candidate])
         let loops = loopSearch.loops[candidate] != 0
         return "Obstruction \(candidate + 1)/\(loopSearch.candidates.count) at "
@@ -468,8 +579,10 @@ final class Example02Scene: VisualizationScene {
     /// Center of `cell` in world units: the map is centered on the origin, rows run toward +z.
     nonisolated static func world(_ cell: Int, width: Int, height: Int) -> SIMD3<Float> {
         SIMD3(
-            Float(cell % width) - Float(width) / 2 + 0.5, 0,
-            Float(cell / width) - Float(height) / 2 + 0.5)
+            Float(cell % width) - Float(width) / 2 + 0.5,
+            0,
+            Float(cell / width) - Float(height) / 2 + 0.5
+        )
     }
 }
 
@@ -518,7 +631,9 @@ struct Example02Timeline {
                 if score.isMultiple(of: 100) { milestones.append(tick) }
             }
             scoreAt.append(score)
-            lastIncrease.append(walk.firstVisit[cell] == UInt32(tick) ? tick : lastIncrease.last ?? 0)
+            lastIncrease.append(
+                walk.firstVisit[cell] == UInt32(tick) ? tick : lastIncrease.last ?? 0
+            )
             if moved, walk.firstVisit[cell] < UInt32(tick) {
                 revisits.append(tick)
                 revisitCells.append(UInt32(cell))
@@ -535,10 +650,11 @@ struct Example02Timeline {
         }
         candidateStartTicks = loops.candidates.map { Int(walk.firstVisit[Int($0)]) - 1 }
         var found = 0
-        loopsBefore = (0..<loops.candidates.count).map { index in
-            defer { found += Int(loops.loops[index]) }
-            return found
-        }
+        loopsBefore = (0..<loops.candidates.count)
+            .map { index in
+                defer { found += Int(loops.loops[index]) }
+                return found
+            }
     }
 
     /// What is going on at `time` ticks into part 1.
@@ -556,8 +672,13 @@ struct Example02Timeline {
         let tick = min(max(Int((time + 0.5).rounded(.down)), 0), scoreAt.count - 1)
         let since = { (eventTick: Int) in Float(time - (Double(eventTick) - 0.5)) }
         var events = Events(
-            score: scoreAt[tick], sinceIncrement: since(lastIncrease[tick]), sinceRevisit: 1e6,
-            sinceMilestone: 1e6, bump: nil, ripples: [])
+            score: scoreAt[tick],
+            sinceIncrement: since(lastIncrease[tick]),
+            sinceRevisit: 1e6,
+            sinceMilestone: 1e6,
+            bump: nil,
+            ripples: []
+        )
 
         var index = Self.lastIndex(in: revisits, atMost: time + 0.5)
         if let latest = index { events.sinceRevisit = since(revisits[latest]) }

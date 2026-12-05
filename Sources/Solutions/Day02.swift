@@ -80,7 +80,8 @@ public final class Day02: Solution {
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
         // Parse directly into a .storageModeShared GPU buffer (no intermediate Swift array copy).
-        program = try gpu.buffer(capacity: input.text.utf8.count, of: UInt8.self, label: "program") { dst in
+        program = try gpu.buffer(capacity: input.text.utf8.count, of: UInt8.self, label: "program")
+        { dst in
             var count = 0
             for byte in input.text.utf8 {
                 let color: UInt8
@@ -91,10 +92,14 @@ public final class Day02: Solution {
                 case UInt8(ascii: "g"): color = 3
                 case UInt8(ascii: "b"): color = 4
                 case UInt8(ascii: "v"): color = 5
+
                 case UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: "\n"), UInt8(ascii: "\r"):
                     continue
+
                 default:
-                    throw SolutionError.malformedInput("unexpected '\(Character(Unicode.Scalar(byte)))' in program")
+                    throw SolutionError.malformedInput(
+                        "unexpected '\(Character(Unicode.Scalar(byte)))' in program"
+                    )
                 }
                 dst[count] = color
                 count += 1
@@ -114,11 +119,19 @@ public final class Day02: Solution {
     }
 
     public func part1() throws -> String {
-        guard !program.isEmpty else { return "0" }
+        guard !program.isEmpty else {
+            return "0"
+        }
         total.clear()
         let params = Day02Params(count: UInt32(program.count))
         try gpu.run("Day02 part 1") { encoder in
-            encoder.dispatch(travel, count: program.count, .buffer(program), .buffer(total), .value(params))
+            encoder.dispatch(
+                travel,
+                count: program.count,
+                .buffer(program),
+                .buffer(total),
+                .value(params)
+            )
         }
         return "\(total.uint64())"
     }
@@ -126,12 +139,20 @@ public final class Day02: Solution {
     /// Counts the colors and turns the counts into the rearranged total, both on the GPU
     /// (`day02_counts`, then `day02_rearranged` in the same encoder).
     public func part2() throws -> String {
-        guard !program.isEmpty else { return "0" }
+        guard !program.isEmpty else {
+            return "0"
+        }
         counts.clear()
         total.clear()
         let params = Day02Params(count: UInt32(program.count))
         try gpu.run("Day02 part 2") { encoder in
-            encoder.dispatch(histogram, count: program.count, .buffer(program), .buffer(counts), .value(params))
+            encoder.dispatch(
+                histogram,
+                count: program.count,
+                .buffer(program),
+                .buffer(counts),
+                .value(params)
+            )
             encoder.dispatch(rearrange, count: 1, .buffer(counts), .buffer(total))
         }
         return "\(total.uint64())"
@@ -156,7 +177,13 @@ public final class Day02: Solution {
         if !program.isEmpty {
             let params = Day02Params(count: UInt32(program.count))
             try gpu.run("Day02 color counts") { encoder in
-                encoder.dispatch(histogram, count: program.count, .buffer(program), .buffer(counts), .value(params))
+                encoder.dispatch(
+                    histogram,
+                    count: program.count,
+                    .buffer(program),
+                    .buffer(counts),
+                    .value(params)
+                )
             }
         }
         return counts.contents.map(Int.init)
@@ -198,7 +225,9 @@ struct Day02Route: Sendable {
 
     /// Instruction under way at timeline position `time` (nil once the program has ended).
     func instruction(at time: Float) -> Int? {
-        guard time < Float(total) else { return nil }
+        guard time < Float(total) else {
+            return nil
+        }
         return max(stops.partitioningIndex { Float($0) > time } - 1, 0)
     }
 
@@ -289,7 +318,11 @@ final class Day02Scene: VisualizationScene {
             Day02Drive(program: Day02.rearranged(try solution.colorCounts())),
         ]
         pipeline = try solution.gpu.kernel("day02_instances")
-        instances = solution.gpu.buffer(count: Int(DAY02_INSTANCE_COUNT), of: AoCInstance.self, label: "road")
+        instances = solution.gpu.buffer(
+            count: Int(DAY02_INSTANCE_COUNT),
+            of: AoCInstance.self,
+            label: "road"
+        )
     }
 
     private func drive(_ part: Int) -> Day02Drive {
@@ -315,14 +348,22 @@ final class Day02Scene: VisualizationScene {
         // The next flag arrives after this leg: a pop that would not fit in it is scaled down.
         let leg = current.map { Float(route.stops[$0 + 1] - route.stops[$0]) } ?? .infinity
         let params = Day02VizParams(
-            robot: robot, target: Int32(current.map { route.stops[$0 + 1] } ?? -1), arrived: Int32(arrived),
-            arrivedDistance: UInt32(reached > 0 ? route.stops[reached] - route.stops[reached - 1] : 0),
+            robot: robot,
+            target: Int32(current.map { route.stops[$0 + 1] } ?? -1),
+            arrived: Int32(arrived),
+            arrivedDistance: UInt32(
+                reached > 0 ? route.stops[reached] - route.stops[reached - 1] : 0
+            ),
             arrivedAge: arrived < 0 ? 99 : age(since: arrived, lasting: Self.popSeconds),
-            carPop: min(1, 3 * leg / max(0.75, Self.popSeconds * speed)), score: UInt32(score),
-            milestoneAge: milestone == 0 ? 99 : age(since: milestone, lasting: Self.milestoneSeconds),
+            carPop: min(1, 3 * leg / max(0.75, Self.popSeconds * speed)),
+            score: UInt32(score),
+            milestoneAge: milestone == 0
+                ? 99 : age(since: milestone, lasting: Self.milestoneSeconds),
             incrementAge: score == 0 ? 99 : age(since: score, lasting: Self.hopSeconds),
-            finale: min(max((time - Float(route.total)) / Float(drive.finaleSteps), 0), 1), time: frame.time,
-            part: UInt32(frame.part))
+            finale: min(max((time - Float(route.total)) / Float(drive.finaleSteps), 0), 1),
+            time: frame.time,
+            part: UInt32(frame.part)
+        )
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(pipeline, count: instances.count, .buffer(instances), .value(params))
         }
@@ -338,7 +379,8 @@ final class Day02Scene: VisualizationScene {
         }
         let distance = route.stops[i + 1] - route.stops[i]
         let what = part == 1 ? "instruction" : "rearranged instruction"
-        return "\(what) \(i + 1)/\(route.program.count): next \(Day02.colorNames[route.program[i]]) waypoint, "
+        return
+            "\(what) \(i + 1)/\(route.program.count): next \(Day02.colorNames[route.program[i]]) waypoint, "
             + "distance \(distance) · traveled \(Int(route.robot(at: time)))"
     }
 }

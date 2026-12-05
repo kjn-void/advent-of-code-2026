@@ -9,17 +9,23 @@ import PackagePlugin
 @main
 struct MetalCompiler: BuildToolPlugin {
     func createBuildCommands(context: PluginContext, target: any Target) throws -> [Command] {
-        guard let target = target as? SourceModuleTarget else { return [] }
+        guard let target = target as? SourceModuleTarget else {
+            return []
+        }
 
         // Shaders/ is excluded from the target (see Package.swift), so enumerate it directly.
         let shaderDir = target.directoryURL.appending(path: "Shaders", directoryHint: .isDirectory)
         let shaderFiles = files(in: shaderDir)
-        let sources = shaderFiles.filter { $0.pathExtension == "metal" }.sorted { $0.path() < $1.path() }
-        guard !sources.isEmpty else { return [] }
+        let sources = shaderFiles.filter { $0.pathExtension == "metal" }
+            .sorted { $0.path() < $1.path() }
+        guard !sources.isEmpty else {
+            return []
+        }
 
         let includeDirs = target.recursiveTargetDependencies
             .compactMap { ($0 as? ClangSourceModuleTarget)?.publicHeadersDirectoryURL }
-        let headers = (includeDirs.flatMap { files(in: $0) } + shaderFiles).filter { $0.pathExtension == "h" }
+        let headers = (includeDirs.flatMap { files(in: $0) } + shaderFiles)
+            .filter { $0.pathExtension == "h" }
 
         let work = context.pluginWorkDirectoryURL
         let output = work.appending(path: "\(target.name).metallib")
@@ -52,7 +58,10 @@ struct MetalCompiler: BuildToolPlugin {
     }
 
     private func files(in directory: URL) -> [URL] {
-        let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)
+        let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: nil
+        )
         return enumerator?.allObjects as? [URL] ?? []
     }
 }

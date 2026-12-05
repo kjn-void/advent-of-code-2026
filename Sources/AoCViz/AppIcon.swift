@@ -45,7 +45,10 @@ private struct AppIconView: View {
             shape,
             with: .linearGradient(
                 Gradient(colors: [rgb(0.13, 0.17, 0.36), rgb(0.04, 0.05, 0.13)]),
-                startPoint: CGPoint(x: 512, y: 100), endPoint: CGPoint(x: 512, y: 924)))
+                startPoint: CGPoint(x: 512, y: 100),
+                endPoint: CGPoint(x: 512, y: 924)
+            )
+        )
 
         var inside = context
         inside.clip(to: shape)
@@ -55,7 +58,11 @@ private struct AppIconView: View {
             Path(ellipseIn: CGRect(x: 182, y: 170, width: 660, height: 660)),
             with: .radialGradient(
                 Gradient(colors: [rgb(1.0, 0.80, 0.35).opacity(0.28), .clear]),
-                center: CGPoint(x: 512, y: 440), startRadius: 0, endRadius: 340))
+                center: CGPoint(x: 512, y: 440),
+                startRadius: 0,
+                endRadius: 340
+            )
+        )
         drawFloor(in: &inside)
         for voxel in treeVoxels().sorted(by: { $0.depth < $1.depth }) {
             drawCube(voxel, in: &inside)
@@ -64,11 +71,18 @@ private struct AppIconView: View {
 
         // Thin highlight along the rim, like the system icons.
         context.stroke(
-            Path(roundedRect: body.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 184, style: .continuous),
+            Path(
+                roundedRect: body.insetBy(dx: 1.5, dy: 1.5),
+                cornerRadius: 184,
+                style: .continuous
+            ),
             with: .linearGradient(
                 Gradient(colors: [.white.opacity(0.22), .white.opacity(0.02)]),
-                startPoint: CGPoint(x: 512, y: 100), endPoint: CGPoint(x: 512, y: 924)),
-            lineWidth: 3)
+                startPoint: CGPoint(x: 512, y: 100),
+                endPoint: CGPoint(x: 512, y: 924)
+            ),
+            lineWidth: 3
+        )
     }
 
     // Isometric projection: x runs right-down, y left-down, z up. One cube is 2a wide.
@@ -98,18 +112,25 @@ private struct AppIconView: View {
         var depth: CGFloat { x + y + z }
     }
 
-    private static func cube(_ x: Int, _ y: Int, _ z: Int, base: (Double, Double, Double)) -> Voxel {
+    private static func cube(_ x: Int, _ y: Int, _ z: Int, base: (Double, Double, Double)) -> Voxel
+    {
         let (r, g, bl) = base
         return Voxel(
-            x: CGFloat(x), y: CGFloat(y), z: CGFloat(z),
+            x: CGFloat(x),
+            y: CGFloat(y),
+            z: CGFloat(z),
             top: rgb(min(r * 1.25 + 0.06, 1), min(g * 1.25 + 0.06, 1), min(bl * 1.25 + 0.06, 1)),
-            left: rgb(r * 0.85, g * 0.85, bl * 0.85), right: rgb(r * 0.55, g * 0.55, bl * 0.6))
+            left: rgb(r * 0.85, g * 0.85, bl * 0.85),
+            right: rgb(r * 0.55, g * 0.55, bl * 0.6)
+        )
     }
 
     /// A stepped tree: trunk, tiers that narrow upward, a two-cube spire, ornaments in some outer cubes.
     private static func treeVoxels() -> [Voxel] {
         let green = (0.16, 0.62, 0.34)
-        let ornaments = [(0.95, 0.22, 0.20), (1.0, 0.78, 0.22), (0.25, 0.78, 1.0), (1.0, 0.30, 0.75)]
+        let ornaments = [
+            (0.95, 0.22, 0.20), (1.0, 0.78, 0.22), (0.25, 0.78, 1.0), (1.0, 0.30, 0.75),
+        ]
         var voxels = [cube(0, 0, 0, base: (0.45, 0.28, 0.16))]
         let tiers: [(z: Int, radius: Int)] = [(1, 2), (2, 2), (3, 1), (4, 1), (5, 0), (6, 0)]
         for tier in tiers {
@@ -119,7 +140,9 @@ private struct AppIconView: View {
                     if tier.radius == 2, abs(x) == 2, abs(y) == 2 { continue }
                     let edge = max(abs(x), abs(y)) == tier.radius && tier.radius > 0
                     let pick = (x * 7 + y * 13 + tier.z * 5 + 40) % 9
-                    let color = edge && (x > 0 || y > 0) && pick < 3 ? ornaments[(pick + tier.z) % 4] : green
+                    let color =
+                        edge && (x > 0 || y > 0) && pick < 3
+                        ? ornaments[(pick + tier.z) % 4] : green
                     voxels.append(cube(x, y, tier.z, base: color))
                 }
             }
@@ -130,13 +153,16 @@ private struct AppIconView: View {
     private static func drawCube(_ v: Voxel, in context: inout GraphicsContext) {
         let (x, y, z) = (v.x - 0.5, v.y - 0.5, v.z)
         let top = polygon([
-            project(x, y, z + 1), project(x + 1, y, z + 1), project(x + 1, y + 1, z + 1), project(x, y + 1, z + 1),
+            project(x, y, z + 1), project(x + 1, y, z + 1), project(x + 1, y + 1, z + 1),
+            project(x, y + 1, z + 1),
         ])
         let right = polygon([
-            project(x + 1, y, z), project(x + 1, y + 1, z), project(x + 1, y + 1, z + 1), project(x + 1, y, z + 1),
+            project(x + 1, y, z), project(x + 1, y + 1, z), project(x + 1, y + 1, z + 1),
+            project(x + 1, y, z + 1),
         ])
         let left = polygon([
-            project(x, y + 1, z), project(x + 1, y + 1, z), project(x + 1, y + 1, z + 1), project(x, y + 1, z + 1),
+            project(x, y + 1, z), project(x + 1, y + 1, z), project(x + 1, y + 1, z + 1),
+            project(x, y + 1, z + 1),
         ])
         context.fill(top, with: .color(v.top))
         context.fill(right, with: .color(v.right))
@@ -150,11 +176,17 @@ private struct AppIconView: View {
         let n: CGFloat = 3.5
         let depth: CGFloat = 0.35
         context.fill(
-            polygon([project(n, -n, 0), project(n, n, 0), project(n, n, -depth), project(n, -n, -depth)]),
-            with: .color(rgb(0.07, 0.08, 0.16)))
+            polygon([
+                project(n, -n, 0), project(n, n, 0), project(n, n, -depth), project(n, -n, -depth),
+            ]),
+            with: .color(rgb(0.07, 0.08, 0.16))
+        )
         context.fill(
-            polygon([project(-n, n, 0), project(n, n, 0), project(n, n, -depth), project(-n, n, -depth)]),
-            with: .color(rgb(0.10, 0.11, 0.21)))
+            polygon([
+                project(-n, n, 0), project(n, n, 0), project(n, n, -depth), project(-n, n, -depth),
+            ]),
+            with: .color(rgb(0.10, 0.11, 0.21))
+        )
         for i in -3...3 {
             for j in -3...3 {
                 let (x, y) = (CGFloat(i) - 0.5, CGFloat(j) - 0.5)
@@ -163,7 +195,10 @@ private struct AppIconView: View {
                     project(x + 0.94, y + 0.94, 0), project(x + 0.06, y + 0.94, 0),
                 ])
                 let even = (i + j).isMultiple(of: 2)
-                context.fill(tile, with: .color(even ? rgb(0.17, 0.19, 0.31) : rgb(0.14, 0.16, 0.27)))
+                context.fill(
+                    tile,
+                    with: .color(even ? rgb(0.17, 0.19, 0.31) : rgb(0.14, 0.16, 0.27))
+                )
             }
         }
         // Trail: in along the front-left edge, turning right at the corner.
@@ -173,8 +208,10 @@ private struct AppIconView: View {
         glow.addFilter(.blur(radius: 6))
         glow.stroke(trail, with: .color(rgb(1.0, 0.85, 0.35).opacity(0.8)), lineWidth: 14)
         context.stroke(
-            trail, with: .color(rgb(1.0, 0.92, 0.55)),
-            style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+            trail,
+            with: .color(rgb(1.0, 0.92, 0.55)),
+            style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round)
+        )
     }
 
     private static func drawStar(in context: inout GraphicsContext) {
@@ -183,7 +220,10 @@ private struct AppIconView: View {
         for k in 0..<10 {
             let radius: CGFloat = k.isMultiple(of: 2) ? 92 : 38
             let angle = -CGFloat.pi / 2 + CGFloat(k) * .pi / 5
-            let point = CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
+            let point = CGPoint(
+                x: center.x + cos(angle) * radius,
+                y: center.y + sin(angle) * radius
+            )
             if k == 0 { star.move(to: point) } else { star.addLine(to: point) }
         }
         star.closeSubpath()
@@ -195,7 +235,10 @@ private struct AppIconView: View {
             star,
             with: .linearGradient(
                 Gradient(colors: [rgb(1.0, 0.95, 0.60), rgb(1.0, 0.72, 0.12)]),
-                startPoint: CGPoint(x: center.x, y: center.y - 92), endPoint: CGPoint(x: center.x, y: center.y + 60)))
+                startPoint: CGPoint(x: center.x, y: center.y - 92),
+                endPoint: CGPoint(x: center.x, y: center.y + 60)
+            )
+        )
         context.stroke(star, with: .color(rgb(0.75, 0.45, 0.05)), lineWidth: 3)
     }
 
@@ -208,7 +251,8 @@ private struct AppIconView: View {
             let r = 2 + CGFloat(seed >> 8 & 0x7) * 0.7
             context.fill(
                 Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)),
-                with: .color(.white.opacity(0.10 + Double(seed >> 4 & 0xf) / 15 * 0.35)))
+                with: .color(.white.opacity(0.10 + Double(seed >> 4 & 0xf) / 15 * 0.35))
+            )
         }
     }
 

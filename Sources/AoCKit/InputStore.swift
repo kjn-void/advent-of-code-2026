@@ -29,16 +29,24 @@ public struct InputStore: Sendable {
     ///   - refresh: re-download even if a cached file exists.
     ///   - session: cookie to download with (e.g. picked up by the visualizer's login, held only in
     ///     memory); falls back to `session()`.
-    public func load(_ id: PuzzleID, refresh: Bool = false, session: String? = nil) async throws -> Input {
+    public func load(
+        _ id: PuzzleID,
+        refresh: Bool = false,
+        session: String? = nil
+    ) async throws -> Input {
         let cached = cachedInputURL(for: id)
         if !refresh, let text = try? String(contentsOf: cached, encoding: .utf8) {
             return Input(text)
         }
-        guard let session = session ?? self.session() else { throw AoCClient.FetchError.missingSession }
+        guard let session = session ?? self.session() else {
+            throw AoCClient.FetchError.missingSession
+        }
 
         let text = try await AoCClient(session: session).fetchInput(year: id.year, day: id.aocDay)
         try FileManager.default.createDirectory(
-            at: cached.deletingLastPathComponent(), withIntermediateDirectories: true)
+            at: cached.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         try text.write(to: cached, atomically: true, encoding: .utf8)
         return Input(text)
     }
@@ -50,13 +58,18 @@ public struct InputStore: Sendable {
 
     /// Loads an explicit file (e.g. `--input example.txt`).
     public func load(file: String) throws -> Input {
-        let url = URL(filePath: file, relativeTo: URL(filePath: FileManager.default.currentDirectoryPath))
+        let url = URL(
+            filePath: file,
+            relativeTo: URL(filePath: FileManager.default.currentDirectoryPath)
+        )
         return Input(try String(contentsOf: url, encoding: .utf8))
     }
 
     /// Session cookie from `AOC_SESSION`, `<root>/.aoc-session` or `~/.config/aoc/session`.
     public func session() -> String? {
-        if let env = ProcessInfo.processInfo.environment["AOC_SESSION"], !env.isEmpty { return env }
+        if let env = ProcessInfo.processInfo.environment["AOC_SESSION"], !env.isEmpty {
+            return env
+        }
         let candidates = [
             root.appending(path: ".aoc-session"),
             FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/aoc/session"),
@@ -64,7 +77,9 @@ public struct InputStore: Sendable {
         for url in candidates {
             if let text = try? String(contentsOf: url, encoding: .utf8) {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { return trimmed }
+                if !trimmed.isEmpty {
+                    return trimmed
+                }
             }
         }
         return nil
@@ -83,12 +98,15 @@ public struct InputStore: Sendable {
             URL(filePath: fm.currentDirectoryPath, directoryHint: .isDirectory),
             Bundle.main.executableURL?.deletingLastPathComponent(),
             URL(filePath: #filePath).deletingLastPathComponent(),
-        ].compactMap(\.self)
+        ]
+        .compactMap(\.self)
 
         for start in starts {
             var dir = start.standardizedFileURL
             while dir.path(percentEncoded: false) != "/" {
-                if fm.fileExists(atPath: dir.appending(path: "Package.swift").path(percentEncoded: false)) {
+                if fm.fileExists(
+                    atPath: dir.appending(path: "Package.swift").path(percentEncoded: false)
+                ) {
                     return dir
                 }
                 dir = dir.deletingLastPathComponent()

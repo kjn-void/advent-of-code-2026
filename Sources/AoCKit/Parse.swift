@@ -14,7 +14,9 @@ public enum Parse {
     /// Streams every integer in `text` to `body` with zero intermediate array allocations,
     /// e.g. for parsing directly into a `.storageModeShared` `GPUBuffer`.
     public static func forEachInteger(
-        in text: some StringProtocol, signed: Bool = true, _ body: (Int) throws -> Void
+        in text: some StringProtocol,
+        signed: Bool = true,
+        _ body: (Int) throws -> Void
     ) rethrows {
         var value = 0
         var inNumber = false

@@ -15,7 +15,11 @@ public struct Grid<Element> {
     }
 
     public init(width: Int, height: Int, repeating value: Element) {
-        self.init(width: width, height: height, cells: Array(repeating: value, count: width * height))
+        self.init(
+            width: width,
+            height: height,
+            cells: Array(repeating: value, count: width * height)
+        )
     }
 
     /// Grid dimensions in the layout kernels expect.
@@ -50,7 +54,10 @@ public struct Grid<Element> {
     }
 
     /// In-bounds neighbors of `p` using the given offsets (defaults to 4-neighborhood).
-    public func neighbors(of p: SIMD2<Int>, _ offsets: [SIMD2<Int>] = Direction.four) -> [SIMD2<Int>] {
+    public func neighbors(
+        of p: SIMD2<Int>,
+        _ offsets: [SIMD2<Int>] = Direction.four
+    ) -> [SIMD2<Int>] {
         offsets.map { p &+ $0 }.filter(contains)
     }
 }
@@ -69,7 +76,9 @@ public extension Grid where Element == UInt8 {
         cells.reserveCapacity(width * lines.count)
         for (row, line) in lines.enumerated() {
             guard line.utf8.count == width else {
-                throw SolutionError.malformedInput("line \(row + 1) has \(line.utf8.count) columns, expected \(width)")
+                throw SolutionError.malformedInput(
+                    "line \(row + 1) has \(line.utf8.count) columns, expected \(width)"
+                )
             }
             cells.append(contentsOf: line.utf8)
         }
@@ -78,15 +87,20 @@ public extension Grid where Element == UInt8 {
 
     /// Index of the first cell equal to `ascii`, as a point.
     func firstPoint(of ascii: Character) -> SIMD2<Int>? {
-        guard let byte = ascii.asciiValue, let index = cells.firstIndex(of: byte) else { return nil }
+        guard let byte = ascii.asciiValue, let index = cells.firstIndex(of: byte) else {
+            return nil
+        }
         return point(at: index)
     }
 
     /// Text rendering, mostly for debugging and test failure messages.
     var text: String {
-        (0..<height).map { row in
-            String(validating: cells[(row * width)..<((row + 1) * width)], as: UTF8.self) ?? "<row \(row): not UTF-8>"
-        }.joined(separator: "\n")
+        (0..<height)
+            .map { row in
+                String(validating: cells[(row * width)..<((row + 1) * width)], as: UTF8.self)
+                    ?? "<row \(row): not UTF-8>"
+            }
+            .joined(separator: "\n")
     }
 }
 
