@@ -114,8 +114,9 @@ inline float3 heatColor(float t) {
 // Voxel text
 // ---------------------------------------------------------------------------------------------
 
-// 5x7 font, rows top to bottom, bit 4 = leftmost column. Index: '0'-'9' -> 0-9, 'a'-'z' -> 10-35.
-constant uchar kFont5x7[36][7] = {
+// 5x7 font, rows top to bottom, bit 4 = leftmost column. Index: '0'-'9' -> 0-9, 'a'-'z' -> 10-35,
+// then the symbols in kFontSymbols.
+constant uchar kFont5x7[41][7] = {
     {0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110},  // 0
     {0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110},  // 1
     {0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111},  // 2
@@ -152,16 +153,26 @@ constant uchar kFont5x7[36][7] = {
     {0b00000, 0b00000, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001},  // x
     {0b00000, 0b00000, 0b10001, 0b10001, 0b01111, 0b00001, 0b01110},  // y
     {0b00000, 0b00000, 0b11111, 0b00010, 0b00100, 0b01000, 0b11111},  // z
+    {0b00000, 0b00100, 0b10101, 0b01110, 0b10101, 0b00100, 0b00000},  // *
+    {0b00001, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b10000},  // /
+    {0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000},  // -
+    {0b01000, 0b00100, 0b00010, 0b00001, 0b00010, 0b00100, 0b01000},  // >
+    {0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000},  // +
 };
+constant uchar kFontSymbols[5] = {'*', '/', '-', '>', '+'};
 
 /// Whether pixel (`col` 0-4 from the left, `row` 0-6 from the top) of glyph `c` is set.
-/// Covers '0'-'9' and 'a'-'z'; anything else is blank.
+/// Covers '0'-'9', 'a'-'z' and `* / - > +`; anything else is blank.
 inline bool glyphPixel(uchar c, uint col, uint row) {
     int index = -1;
     if (c >= '0' && c <= '9') {
         index = int(c - '0');
     } else if (c >= 'a' && c <= 'z') {
         index = int(c - 'a') + 10;
+    } else {
+        for (int k = 0; k < 5; ++k) {
+            index = c == kFontSymbols[k] ? 36 + k : index;
+        }
     }
     return index >= 0 && ((kFont5x7[index][row] >> (4 - col)) & 1u) != 0;
 }

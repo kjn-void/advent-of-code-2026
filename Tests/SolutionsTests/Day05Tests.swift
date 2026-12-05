@@ -1,0 +1,141 @@
+import AoCKit
+import AoCRender
+import CoreGraphics
+import Testing
+
+@testable import Solutions
+
+@Suite("Day 5 — Rhythmic Factory", .requiresGPU)
+struct Day05Tests {
+    /// Every example from the puzzle text, with the answers it states. Use `part1:` / `part2:`
+    /// only for the parts an example applies to (part 2 often has its own example).
+    static let examples = [
+        Example("example", part1: "4268", part2: "35332647", "[9] [*9] [/2] [1->9] [oct] [bksp]"),
+        Example("appending to 0 replaces it", part1: "369", part2: "3702", "[3]"),
+        Example("oct twice", part1: "1393", part2: nil, "[9] [oct]"),
+    ]
+
+    @Test(arguments: examples)
+    func example(_ example: Example) throws {
+        try check(Day05.self, example)
+    }
+
+    @Test func rejectsMalformedInput() {
+        #expect(throws: SolutionError.self) { _ = try Day05(input: "", gpu: .shared) }
+        #expect(throws: SolutionError.self) { _ = try Day05(input: "[x]", gpu: .shared) }
+        #expect(throws: SolutionError.self) { _ = try Day05(input: "[/0]", gpu: .shared) }
+        #expect(throws: SolutionError.self) { _ = try Day05(input: "[1->]", gpu: .shared) }
+    }
+
+    /// The GPU against a CPU reference that presses buttons on the display's text, on random
+    /// microwaves (leading zeros and multi-digit replacements included).
+    @Test func matchesReferenceOnRandomButtons() throws {
+        var random = SplitMix64(seed: 2026_05)
+        func digits(_ count: UInt64) -> String {
+            String((0..<Int(random.next() % count) + 1).map { _ in Character("\(random.next() % 10)") })
+        }
+        for _ in 0..<40 {
+            let labels = (0..<Int(random.next() % 9) + 1).map { _ -> String in
+                switch random.next() % 6 {
+                case 0: digits(2)
+                case 1: "*\(random.next() % 30)"
+                case 2: "/\(random.next() % 9 + 1)"
+                case 3: "\(digits(2))->\(digits(2))"
+                case 4: "oct"
+                default: "bksp"
+                }
+            }
+            let solution = try Day05(input: Input(labels.map { "[\($0)]" }.joined(separator: " ")), gpu: .shared)
+            #expect(try solution.part1() == "\(Self.reachable(labels, presses: 3).reduce(0, +))", "\(labels)")
+            #expect(try solution.part2() == "\(Self.reachable(labels, screen: 10_000).reduce(0, +))", "\(labels)")
+        }
+    }
+
+    @Test(.enabled(if: hasRealInput(Day05.id), "input/2026/day05.txt not downloaded"))
+    func matchesReferenceOnRealInput() throws {
+        let input = try #require(realInput(Day05.id))
+        let labels = input.text.split(whereSeparator: \.isWhitespace).map { String($0.dropFirst().dropLast()) }
+        let solution = try Day05(input: input, gpu: .shared)
+        #expect(try solution.part1() == "\(Self.reachable(labels, presses: 3).reduce(0, +))")
+        #expect(try solution.part2() == "\(Self.reachable(labels, screen: 10_000).reduce(0, +))")
+    }
+
+    @Test @MainActor func sceneRendersEveryPhase() throws {
+        let renderer = try Renderer(gpu: .shared)
+        for text in [Self.examples[0].input, "[3]", "[oct]", "[1] [2] [3] [4] [5] [6] [7] [8] [9] [10] [11]"] {
+            let scene = try Day05.makeScene(input: Input(text), gpu: .shared)
+            renderer.scene = scene
+            renderer.playback.reset(for: scene)
+            for part in [1, 2] {
+                renderer.playback.part = part
+                let steps = Double(scene.stepCount(part: part))
+                for position in [0, 0.05, 0.5, 1.3, 2.9, 0.5 * steps, steps - 4.5, steps - 0.1] where position >= 0 {
+                    renderer.playback.position = position
+                    _ = scene.caption(step: Int(position), part: part)
+                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
+                }
+            }
+        }
+    }
+
+    /// The scene shows every number its part finds, once, each with a press sequence that really
+    /// reaches it (replayed on the CPU reference), shortest first.
+    @Test @MainActor func storiesReplayOnTheReference() throws {
+        let text = Self.examples[0].input
+        let labels = text.split(separator: " ").map { String($0.dropFirst().dropLast()) }
+        let scene = try #require(try Day05.makeScene(input: Input(text), gpu: .shared) as? Day05Scene)
+        let expected = [Self.reachable(labels, presses: 3), Self.reachable(labels, screen: 10_000)]
+        for (story, reachable) in zip(scene.stories, expected) {
+            #expect(Set(story.items.map(\.value)) == reachable)
+            #expect(story.items.count == reachable.count)
+            #expect(story.items.map(\.presses.count) == story.items.map(\.presses.count).sorted())
+            for item in story.items {
+                var display: UInt64 = 0
+                for press in item.presses {
+                    display = Self.press(labels[press.button], on: display)
+                    #expect(display == press.value)
+                }
+                #expect(display == item.value)
+            }
+        }
+    }
+
+    /// Every display reachable in at most `presses` presses, worked out on the display's text. On
+    /// a `screen` (part 2), a press whose result doesn't fit does nothing.
+    static func reachable(_ labels: [String], presses: Int = .max, screen: UInt64 = .max) -> Set<UInt64> {
+        var seen: Set<UInt64> = [0]
+        var frontier: Set<UInt64> = [0]
+        var pressed = 0
+        while pressed < presses, !frontier.isEmpty {
+            pressed += 1
+            let next = frontier.flatMap { value in labels.map { press($0, on: value) }.filter { $0 < screen } }
+            frontier = Set(next).subtracting(seen)
+            seen.formUnion(frontier)
+        }
+        return seen
+    }
+
+    static func press(_ label: String, on value: UInt64) -> UInt64 {
+        let display = String(value)
+        if label == "oct" { return UInt64(String(value, radix: 8))! }
+        if label == "bksp" { return value / 10 }
+        if label.hasPrefix("*") { return value * UInt64(label.dropFirst())! }
+        if label.hasPrefix("/") { return value / UInt64(label.dropFirst())! }
+        if let arrow = label.firstRange(of: "->") {
+            let from = Array(label[..<arrow.lowerBound])
+            let to = String(label[arrow.upperBound...])
+            var out = ""
+            var text = Array(display)[...]
+            while !text.isEmpty {
+                if text.starts(with: from) {
+                    out += to
+                    text = text.dropFirst(from.count)
+                } else {
+                    out.append(text.removeFirst())
+                }
+            }
+            return UInt64(out)!
+        }
+        return UInt64(value == 0 ? label : display + label)!
+    }
+}
