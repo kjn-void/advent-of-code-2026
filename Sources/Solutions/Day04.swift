@@ -181,7 +181,7 @@ final class Day04Scene: VisualizationScene {
     private let order: [Int]
     /// Total of the periods before each visit, plus the grand total.
     private let totals: [Int]
-    private let pace: Day04Pace
+    private let pace: Pace
     let race: Day04Race
     private let maxLength: Int
     private let bays: Int
@@ -215,7 +215,7 @@ final class Day04Scene: VisualizationScene {
         // Part 1: a few barcodes slowly, then faster; ~90 steps for the rest.
         let count = codes.count
         let rest = max(count - 10, 0)
-        pace = Day04Pace([
+        pace = Pace([
             .init(items: min(3, count), stepsPerItem: 3),
             .init(items: min(7, max(count - 3, 0)), stepsPerItem: 1),
             .init(items: rest, stepsPerItem: min(1, 90 / Double(max(rest, 1)))),

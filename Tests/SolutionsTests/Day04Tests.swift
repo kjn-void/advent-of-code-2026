@@ -83,7 +83,7 @@ struct Day04Tests {
 
     /// The time map visits every item once, in order, and ends where the finale starts.
     @Test func paceCoversEveryItem() {
-        let pace = Day04Pace([
+        let pace = Pace([
             .init(items: 3, stepsPerItem: 3), .init(items: 0, stepsPerItem: 1),
             .init(items: 5, stepsPerItem: 0.25),
         ])
