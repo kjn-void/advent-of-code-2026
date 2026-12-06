@@ -277,9 +277,19 @@ public struct GPUBuffer<Element: BitwiseCopyable>: @unchecked Sendable {
     public var array: [Element] { Array(contents) }
 
     /// Zero-fills the active elements of the buffer (CPU side).
-    public func clear() {
-        let bytes = count * MemoryLayout<Element>.stride
+    public func clear() { clear(first: count) }
+
+    /// Zero-fills the first `elements` elements (CPU side), for scratch sized for the largest
+    /// problem but used partially.
+    public func clear(first elements: Int) {
+        precondition(elements >= 0 && elements <= count, "clear(first:) out of range")
+        let bytes = elements * MemoryLayout<Element>.stride
         if bytes > 0 { memset(raw.contents(), 0, bytes) }
+    }
+
+    /// Sets every active element to `value` (CPU side), e.g. `.max` before an atomic min.
+    public func fill(_ value: Element) {
+        contents.update(repeating: value)
     }
 }
 

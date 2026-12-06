@@ -1,13 +1,18 @@
 import Foundation
 
-/// Benchmarks for a solution on its real input, modeled on the 2025 Go project's
-/// `benchmarkDay`: Parse (`init`), Part 1, Part 2 and the full pipeline
-/// (parse + both parts on a fresh instance).
+/// Benchmarks for a solution on its real input, in two modes:
+///
+/// * **Single run:** every iteration builds a fresh instance (parse, allocate every buffer),
+///   solves, then drops it (buffers freed). The cost of one problem of this size handed to the
+///   GPU from scratch. Phases: Parse alone, Part 1, Part 2 and Both parts.
+/// * **Stream:** one instance is built up front and every iteration only runs the part, reusing
+///   the buffers allocated in `init`. The cost per problem when a stream of problems of this size
+///   goes to the GPU and the setup is paid once.
 ///
 /// Each phase gets one untimed warm-up run (pipeline compilation, page faults), then repeats
 /// until `budget` is spent (bounded by `minIterations`...`maxIterations`). Every phase also
-/// records the GPU execution time reported by Metal for the command buffers it submitted, which
-/// matters for parse too: a solution may do all its GPU work in `init`.
+/// records the GPU execution time reported by Metal for the command buffers it submitted. In a
+/// single run that includes any GPU work `init` does.
 public enum Benchmark {
     public struct Stats: Sendable {
         public let iterations: Int
@@ -27,13 +32,27 @@ public enum Benchmark {
         }
     }
 
-    public struct Result: Sendable {
-        public let id: PuzzleID
-        public let title: String
+    /// Fresh instance per iteration: `init`, the part(s), then deallocation.
+    public struct SingleRun: Sendable {
+        /// `init` alone (parse, allocate buffers, any GPU work it does).
         public let parse: Stats
         public let part1: Stats
         public let part2: Stats
-        public let full: Stats
+        /// Parse and both parts on one fresh instance.
+        public let both: Stats
+    }
+
+    /// One instance for the whole phase: only the part runs, on buffers allocated in `init`.
+    public struct Stream: Sendable {
+        public let part1: Stats
+        public let part2: Stats
+    }
+
+    public struct Result: Sendable {
+        public let id: PuzzleID
+        public let title: String
+        public let single: SingleRun
+        public let stream: Stream
     }
 
     public struct Options: Sendable {
@@ -50,23 +69,25 @@ public enum Benchmark {
         gpu: GPU,
         options: Options = Options()
     ) throws -> Result {
-        let parse = try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu) }
-        let solution = try type.init(input: input, gpu: gpu)
-        let part1 = try measure(gpu, options) { _ = try solution.part1() }
-        let part2 = try measure(gpu, options) { _ = try solution.part2() }
-        let full = try measure(gpu, options) {
-            let fresh = try type.init(input: input, gpu: gpu)
-            _ = try fresh.part1()
-            _ = try fresh.part2()
-        }
-        return Result(
-            id: type.id,
-            title: type.title,
-            parse: parse,
-            part1: part1,
-            part2: part2,
-            full: full
+        // The fresh instance is a local of the timed closure, so its buffers are freed inside
+        // the measurement.
+        let single = SingleRun(
+            parse: try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu) },
+            part1: try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu).part1() },
+            part2: try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu).part2() },
+            both: try measure(gpu, options) {
+                let fresh = try type.init(input: input, gpu: gpu)
+                _ = try fresh.part1()
+                _ = try fresh.part2()
+            }
         )
+
+        let solution = try type.init(input: input, gpu: gpu)
+        let stream = Stream(
+            part1: try measure(gpu, options) { _ = try solution.part1() },
+            part2: try measure(gpu, options) { _ = try solution.part2() }
+        )
+        return Result(id: type.id, title: type.title, single: single, stream: stream)
     }
 
     /// Warm-up run, then timed runs until `options.budget` is spent (within the iteration bounds).
@@ -89,24 +110,42 @@ public enum Benchmark {
 
     // MARK: Reporting
 
-    /// Terminal table: median wall-clock times and mean GPU times, as a bordered ASCII table.
+    /// Terminal tables, one per mode: median wall-clock times and mean GPU times.
     public static func table(_ results: [Result]) -> String {
-        var rows = [
-            [
-                "Puzzle", "Parse", "Parse GPU", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU",
-                "Full", "Iterations",
-            ]
+        let single = asciiTable([singleHeader] + results.map(singleRow))
+        let stream = asciiTable([streamHeader] + results.map(streamRow))
+        return
+            "Single run (fresh instance per iteration: parse, allocate, solve, free)\n\(single)\n\n"
+            + "Stream (one instance, buffers reused; only the part runs)\n\(stream)"
+    }
+
+    static let singleHeader = [
+        "Puzzle", "Parse", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Both", "Iterations",
+    ]
+    static let streamHeader = [
+        "Puzzle", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Iterations",
+    ]
+
+    static func singleRow(_ result: Result) -> [String] {
+        let run = result.single
+        let fewest = [run.parse, run.part1, run.part2, run.both].map(\.iterations).min() ?? 0
+        return [
+            result.id.description,
+            format(run.parse.median),
+            format(run.part1.median), format(run.part1.gpuMean),
+            format(run.part2.median), format(run.part2.gpuMean),
+            format(run.both.median), "\(fewest)",
         ]
-        for r in results {
-            rows.append([
-                r.id.description,
-                format(r.parse.median), format(r.parse.gpuMean),
-                format(r.part1.median), format(r.part1.gpuMean),
-                format(r.part2.median), format(r.part2.gpuMean),
-                format(r.full.median), "\(r.full.iterations)",
-            ])
-        }
-        return asciiTable(rows)
+    }
+
+    static func streamRow(_ result: Result) -> [String] {
+        let stream = result.stream
+        return [
+            result.id.description,
+            format(stream.part1.median), format(stream.part1.gpuMean),
+            format(stream.part2.median), format(stream.part2.gpuMean),
+            "\(min(stream.part1.iterations, stream.part2.iterations))",
+        ]
     }
 
     /// Bordered ASCII table (MySQL-client style). The first row is the header; the first column is
@@ -132,23 +171,31 @@ public enum Benchmark {
         return ([border, lines[0], border] + lines.dropFirst() + [border]).joined(separator: "\n")
     }
 
-    /// Markdown summary in the same shape as the 2025 project's `benchmark_summary.md`.
+    /// Markdown summary: one table per mode, same columns as the terminal tables.
     public static func markdown(
         _ results: [Result],
         machine: String = Machine.description
     ) -> String {
         var out = "# Benchmark Summary — \(machine)\n\n"
-        out += "Median wall-clock time per call in µs (GPU execution time in parentheses), "
-        out += "release build.\n\n"
-        out += "| Puzzle | Parse (µs) | Part 1 (µs) | Part 2 (µs) | Full pipeline (µs) |\n"
-        out += "|--------|-----------:|------------:|------------:|-------------------:|\n"
-        for r in results {
-            out += "| \(r.id) | \(micros(r.parse.median)) (\(micros(r.parse.gpuMean))) "
-            out += "| \(micros(r.part1.median)) (\(micros(r.part1.gpuMean))) "
-            out += "| \(micros(r.part2.median)) (\(micros(r.part2.gpuMean))) "
-            out += "| \(micros(r.full.median)) |\n"
-        }
+        out += "Release build. Median wall-clock time per call, mean GPU execution time, and the "
+        out += "smallest iteration count of the row's phases.\n\n"
+        out += "## Single run\n\n"
+        out += "A fresh instance per iteration: parse, allocate every buffer, solve, free.\n\n"
+        out += markdownTable([singleHeader] + results.map(singleRow))
+        out += "\n## Stream\n\n"
+        out += "One instance per phase: only the part runs, reusing the buffers from `init`.\n\n"
+        out += markdownTable([streamHeader] + results.map(streamRow))
         return out
+    }
+
+    /// Markdown table: the first row is the header; the first column is left-aligned, the others
+    /// right-aligned.
+    static func markdownTable(_ rows: [[String]]) -> String {
+        let header = rows[0]
+        let rule = header.indices.map { $0 == 0 ? "--------" : "------:" }
+        return ([header, rule] + rows.dropFirst())
+            .map { "| " + $0.joined(separator: " | ") + " |\n" }
+            .joined()
     }
 
     static func format(_ d: Duration) -> String {
@@ -160,11 +207,6 @@ public enum Benchmark {
         case ..<1e9: return String(format: "%.2f ms", ns / 1e6)
         default: return String(format: "%.2f s", ns / 1e9)
         }
-    }
-
-    static func micros(_ d: Duration) -> String {
-        let us = Double(d.components.seconds) * 1e6 + Double(d.components.attoseconds) / 1e12
-        return us < 10 ? String(format: "%.2f", us) : String(format: "%.1f", us)
     }
 }
 

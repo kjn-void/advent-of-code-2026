@@ -14,7 +14,7 @@ the input into GPU-friendly buffers and reads the final value back. `scripts/gpu
 | Where | Allowed |
 |-------|---------|
 | `init(input:gpu:)` | Parsing and validation: build flat buffers (`gpu.buffer(capacity:…) { dst in … }`, `Grid`, structs from `DayNNTypes.h`), allocate scratch, create pipelines. |
-| `part1()` / `part2()` and everything they call | Allocate or clear buffers, set up params, **one `gpu.run`** with all dispatches, read the final answer (an O(1) decode of a small result struct, throwing on a status flag). |
+| `part1()` / `part2()` and everything they call | Clear the buffers allocated in `init` (never allocate here: the stream benchmark reuses one instance), set up params, **one `gpu.run`** with all dispatches, read the final answer (an O(1) decode of a small result struct, throwing on a status flag). |
 | Inside `gpu.run { encoder in … }` | Anything that encodes work, including loops over passes. |
 | The visualization (`DayNNScene`) | CPU data prep is fine; drawing runs on the GPU. |
 
@@ -60,6 +60,8 @@ summing results. If it computes part of the answer, it belongs in a kernel.
 
 ## When the linter complains
 
+- `GPU buffer allocated on the solve path`: move the `gpu.buffer` into `init` (size it for the
+  largest call) and reset it in the part with `.clear()`, `.clear(first:)` or `.fill(_:)`.
 - `partN() never reaches gpu.run`: the part computes on the CPU, or the GPU work was done in
   `init`. Move it into `partN`'s `gpu.run`.
 - `CPU \`for\` loop on the solve path` / `CPU \`.map\` …`: move that work into a kernel (see the

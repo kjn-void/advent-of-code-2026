@@ -73,6 +73,8 @@ public final class Example02: Solution, Sendable {
     /// `EXAMPLE02_EXIT_BIT` set if the run then leaves the map. Filled by `example02_jumps` in
     /// every `solve`.
     let jumps: GPUBuffer<UInt32>
+    /// Walk and search output, allocated once and reset by every `solve`.
+    private let buffers: PatrolBuffers
     private let buildJumps: any MTLComputePipelineState
     private let walkPipeline: any MTLComputePipelineState
     private let search: any MTLComputePipelineState
@@ -110,6 +112,7 @@ public final class Example02: Solution, Sendable {
         self.blocked = gpu.buffer(blocked, label: "blocked")
         startState = start
         jumps = gpu.buffer(count: 4 * grid.count, of: UInt32.self, label: "jumps")
+        buffers = PatrolBuffers(cells: grid.count, gpu: gpu)
         buildJumps = try gpu.kernel("example02_jumps")
         walkPipeline = try gpu.kernel("example02_walk")
         search = try gpu.kernel("example02_search")
@@ -138,6 +141,8 @@ public final class Example02: Solution, Sendable {
         let total: Int
     }
 
+    /// `ticks`, `firstVisit`, `candidates` and `starts` are overwritten by the kernels before
+    /// they are read; `loops`, `summary` and `total` are cleared by `reset`.
     private struct PatrolBuffers {
         let ticks: GPUBuffer<UInt32>
         let firstVisit: GPUBuffer<UInt32>
@@ -156,13 +161,19 @@ public final class Example02: Solution, Sendable {
             summary = gpu.buffer(count: 1, of: Example02Walk.self, label: "walk")
             total = gpu.buffer(count: 1, of: UInt32.self, label: "total")
         }
+
+        func reset() {
+            loops.clear()
+            summary.clear()
+            total.clear()
+        }
     }
 
     /// Runs the whole puzzle in one encoder: jump table, walk (part 1) and, if asked, the loop
     /// search over every candidate (part 2). The CPU only reads the final counts.
     func solve(searchLoops: Bool) throws -> Patrol {
         let cells = cellCount
-        let buffers = PatrolBuffers(cells: cells, gpu: gpu)
+        buffers.reset()
         let params = Example02Params(size: size, startState: startState)
         try gpu.run("Example02") { encoder in
             encodeWalk(into: encoder, buffers: buffers, params: params)

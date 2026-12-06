@@ -48,6 +48,8 @@ public final class Example01: Solution, Sendable {
     let lineStart: GPUBuffer<UInt32>
     let lines: [Substring]
     let longestLine: Int
+    /// Per-line results, one set per part (index `part - 1`) so the scene can keep both.
+    private let scratch: [LineScratch]
 
     private let scan: any MTLComputePipelineState
     private let combine: any MTLComputePipelineState
@@ -72,6 +74,9 @@ public final class Example01: Solution, Sendable {
         bytes = gpu.buffer(raw, label: "bytes")
         self.lineOf = gpu.buffer(lineOf, label: "lineOf")
         self.lineStart = gpu.buffer(lineStart, label: "lineStart")
+        scratch = [
+            LineScratch(lines: lines.count, gpu: gpu), LineScratch(lines: lines.count, gpu: gpu),
+        ]
         scan = try gpu.kernel("example01_scan")
         combine = try gpu.kernel("example01_combine")
     }
@@ -87,12 +92,35 @@ public final class Example01: Solution, Sendable {
         let total: UInt64
     }
 
+    /// Buffers `evaluate` writes, allocated once in `init` and reset per call.
+    private struct LineScratch {
+        /// Smallest digit offset per line (atomic min, starts at `.max`).
+        let first: GPUBuffer<UInt32>
+        /// Largest digit offset per line (atomic max, starts at 0).
+        let last: GPUBuffer<UInt32>
+        /// `10 × first + last` per line, written by every line's thread.
+        let lineValue: GPUBuffer<UInt32>
+        /// 64-bit `{lo, hi}` sum of the line values (atomic add, starts at 0).
+        let total: GPUBuffer<UInt32>
+
+        init(lines: Int, gpu: GPU) {
+            first = gpu.buffer(uninitializedCount: lines, of: UInt32.self, label: "first")
+            last = gpu.buffer(uninitializedCount: lines, of: UInt32.self, label: "last")
+            lineValue = gpu.buffer(uninitializedCount: lines, of: UInt32.self, label: "lineValue")
+            total = gpu.buffer(uninitializedCount: 2, of: UInt32.self, label: "total")
+        }
+    }
+
     func evaluate(spelledDigits: Bool) throws -> Evaluation {
         let lineCount = lines.count
-        let first = gpu.buffer([UInt32](repeating: .max, count: lineCount), label: "first")
-        let last = gpu.buffer(count: lineCount, of: UInt32.self, label: "last")
-        let lineValue = gpu.buffer(count: lineCount, of: UInt32.self, label: "lineValue")
-        let total = gpu.buffer(count: 2, of: UInt32.self, label: "total")
+        let buffers = scratch[spelledDigits ? 1 : 0]
+        let (first, last, lineValue, total) = (
+            buffers.first, buffers.last, buffers.lineValue, buffers.total
+        )
+        first.fill(.max)
+        last.clear()
+        total.clear()
+
         let params = Example01Params(
             byteCount: UInt32(bytes.count),
             lineCount: UInt32(lineCount),

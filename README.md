@@ -281,9 +281,10 @@ Guidelines:
   (plus `Parse.forEachInteger`) to skip intermediate Swift arrays and copies, or upload flat arrays
   (`Grid`, `[SIMD2<Int32>]`, structs from `DayNNTypes.h`). Shared structs must live in
   `AoCShared/include` so Swift and Metal agree on the layout.
-* **Pre-allocate output and scratch buffers in `init`** and reset them with `.clear()` before
-  dispatching in `part1()` / `part2()`. Avoiding per-call `makeBuffer` allocations keeps fast GPU
-  solves close to the ~100 µs command-buffer floor.
+* **Pre-allocate output and scratch buffers in `init`** and reset them with `.clear()`,
+  `.clear(first:)` or `.fill(_:)` before dispatching in `part1()` / `part2()`. Parts never
+  allocate (`scripts/gpu-lint.py` checks), so the stream benchmark measures the solve, not the
+  allocator, and fast GPU solves stay close to the ~100 µs command-buffer floor.
 * **Kernel arguments** bind to `[[buffer(0)]]`, `[[buffer(1)]]`, … in the order passed to
   `dispatch`. Use `.value(x)` for small constants (≤ 4 KB).
 * **64-bit answers:** Apple GPUs only have 32-bit atomic add. `aoc::atomicAdd64` and
@@ -314,35 +315,24 @@ the image.
 
 ## Benchmarks
 
-Modeled on the 2025 Go project's `benchmarkDay`: for each puzzle, on its real input, the runner
-measures
+Each puzzle is measured on its real input in two modes, because neither one is the whole story:
 
-| Phase | Measures |
-|-------|----------|
-| Parse | `init(input:gpu:)` |
-| Part 1 / Part 2 | each part on an already-parsed instance |
-| Full | parse + both parts on a fresh instance |
+| Mode | Each iteration | Measures |
+|------|----------------|----------|
+| **Single run** | a fresh instance: `init` (parse, allocate every buffer), the part(s), then the instance is dropped and its buffers freed | the cost of one problem of this size handed to the GPU from scratch |
+| **Stream** | only the part, on one instance built before the phase, reusing the buffers from `init` | the cost per problem when a stream of problems of this size goes to the GPU and the setup is paid once |
 
-Parse and both parts also show their GPU execution time (from Metal's command-buffer timestamps).
-A solution that does all its GPU work in `init` shows it under Parse GPU only.
+Single run reports Parse (`init` alone), Part 1, Part 2 and Both (parse + both parts on one
+fresh instance). Stream reports Part 1 and Part 2. The parts and their GPU columns show the mean
+GPU execution time (from Metal's command-buffer timestamps); in a single run that includes any GPU
+work `init` does.
 
 Each phase gets an untimed warm-up and then repeats until its time budget (default 500 ms) is
-spent, at least 5 times. Medians are reported.
+spent, at least 5 times. Medians are reported; Iterations is the smallest sample count in the row.
 
 ```bash
-make bench P=all                 # table on stdout
+make bench P=all                 # tables on stdout
 make bench-md P=all              # also writes BENCHMARKS.md
-```
-
-Median wall-clock time per phase, plus the mean GPU execution time of parse and each part:
-
-```text
-+-----------+----------+-----------+----------+------------+----------+------------+----------+------------+
-| Puzzle    |    Parse | Parse GPU |   Part 1 | Part 1 GPU |   Part 2 | Part 2 GPU |     Full | Iterations |
-+-----------+----------+-----------+----------+------------+----------+------------+----------+------------+
-| Example 1 | 513.9 µs |         - | 227.0 µs |    33.4 µs | 222.5 µs |    16.7 µs | 960.2 µs |        505 |
-| Day 01    | 311.0 µs |    6.0 µs |   1.2 µs |          - |   1.2 µs |          - | 308.5 µs |       1562 |
-+-----------+----------+-----------+----------+------------+----------+------------+----------+------------+
 ```
 
 Always benchmark release builds (`-c release`); the CLI warns otherwise.
@@ -353,7 +343,7 @@ Always benchmark release builds (`-c release`); the CLI warns otherwise.
 |----------|-----------|-----------------------|
 | Swift | `swift-format` (ships with Xcode), config `.swift-format` | `swift-format lint --strict`, **SwiftLint** (`.swiftlint.yml`, the Swift counterpart of clippy) and a `-warnings-as-errors` build in Swift 6 strict-concurrency mode |
 | Metal (MSL = C++14 + extensions) and shared C headers | `clang-format`, config `.clang-format` | Metal compiler with `-Weverything -Werror` (minus C++98-compat noise), syntax only |
-| Solutions (GPU purity) | — | `scripts/gpu-lint.py`: every solution has a compute kernel, `part1()` / `part2()` reach `gpu.run`, and nothing on their path loops or runs collection algorithms on the CPU outside `gpu.run` (escape hatch: `// gpu-lint: allow <reason>`) |
+| Solutions (GPU purity) | — | `scripts/gpu-lint.py`: every solution has a compute kernel, `part1()` / `part2()` reach `gpu.run`, nothing on their path loops or runs collection algorithms on the CPU outside `gpu.run`, and they allocate no GPU buffers (escape hatch: `// gpu-lint: allow <reason>`) |
 
 ```bash
 make format        # scripts/format.sh: format everything in place
@@ -385,24 +375,44 @@ to their creator and are not covered: `input/` is gitignored and must not be com
 
 ## Benchmark results
 
-Release builds (`swift run -c release aoc2026 --bench all`), median wall-clock time per phase and
+Release builds (`swift run -c release aoc2026 --bench all`), median wall-clock time per call and
 mean GPU execution time on personal inputs.
 
 ### Apple M3 Max (macOS 27.2.1)
 
-| Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
-|--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
-| Example 1 | 507.6 µs | - | 171.5 µs | 9.3 µs | 189.4 µs | 17.6 µs | 858.0 µs | 564 |
-| Example 2 | 322.1 µs | - | 1.95 ms | 1.74 ms | 2.26 ms | 2.04 ms | 4.68 ms | 106 |
-| Example 3 | 36.1 µs | - | 10.02 ms | 9.67 ms | 12.84 ms | 11.74 ms | 22.87 ms | 22 |
-| Day 01 | 193.2 µs | 5.1 µs | 157.3 µs | 7.9 µs | 148.2 µs | 7.4 µs | 508.3 µs | 938 |
-| Day 02 | 20.4 µs | - | 145.0 µs | 4.3 µs | 153.5 µs | 6.8 µs | 336.9 µs | 1435 |
-| Day 03 | 59.6 µs | - | 153.8 µs | 9.8 µs | 220.9 µs | 63.1 µs | 459.5 µs | 1053 |
-| Day 04 | 83.2 µs | - | 155.4 µs | 13.0 µs | 482.2 µs | 322.0 µs | 830.1 µs | 589 |
-| Day 05 | 42.4 µs | - | 235.6 µs | 50.2 µs | 444.7 µs | 249.8 µs | 756.4 µs | 644 |
-| Day 06 | 200.3 µs | - | 430.3 µs | 244.2 µs | 440.4 µs | 250.3 µs | 1.70 ms | 244 |
+Single run (fresh instance per iteration: parse, allocate, solve, free):
+
+| Puzzle | Parse | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Both | Iterations |
+| -------- | ------: | ------: | ------: | ------: | ------: | ------: | ------: |
+| Example 1 | 529.8 µs | 782.9 µs | 47.2 µs | 796.1 µs | 32.8 µs | 936.0 µs | 532 |
+| Example 2 | 382.7 µs | 2.26 ms | 1.66 ms | 2.51 ms | 1.86 ms | 4.38 ms | 114 |
+| Example 3 | 176.2 µs | 10.83 ms | 9.81 ms | 12.91 ms | 11.86 ms | 22.51 ms | 23 |
+| Day 01 | 236.6 µs | 429.0 µs | 12.3 µs | 426.0 µs | 12.2 µs | 609.2 µs | 813 |
+| Day 02 | 21.4 µs | 231.3 µs | 3.9 µs | 235.0 µs | 5.8 µs | 394.5 µs | 1296 |
+| Day 03 | 61.1 µs | 272.3 µs | 10.2 µs | 335.1 µs | 64.4 µs | 542.0 µs | 919 |
+| Day 04 | 80.4 µs | 297.5 µs | 14.3 µs | 618.1 µs | 320.1 µs | 826.5 µs | 599 |
+| Day 05 | 47.0 µs | 265.7 µs | 48.9 µs | 481.1 µs | 247.5 µs | 775.2 µs | 640 |
+| Day 06 | 208.5 µs | 691.4 µs | 270.7 µs | 696.5 µs | 264.6 µs | 1.13 ms | 438 |
+
+Stream (one instance, buffers reused; only the part runs):
+
+| Puzzle | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Iterations |
+| -------- | ------: | ------: | ------: | ------: | ------: |
+| Example 1 | 167.6 µs | 23.6 µs | 209.2 µs | 34.2 µs | 2371 |
+| Example 2 | 1.87 ms | 1.61 ms | 2.12 ms | 1.86 ms | 236 |
+| Example 3 | 9.80 ms | 9.54 ms | 11.59 ms | 11.33 ms | 44 |
+| Day 01 | 170.8 µs | 12.9 µs | 163.7 µs | 7.7 µs | 2650 |
+| Day 02 | 157.4 µs | 3.2 µs | 163.3 µs | 5.5 µs | 3059 |
+| Day 03 | 161.6 µs | 8.2 µs | 226.3 µs | 62.9 µs | 2191 |
+| Day 04 | 168.0 µs | 11.1 µs | 495.9 µs | 321.8 µs | 990 |
+| Day 05 | 245.8 µs | 46.2 µs | 449.4 µs | 246.0 µs | 1101 |
+| Day 06 | 435.1 µs | 229.2 µs | 446.7 µs | 238.0 µs | 1108 |
 
 ### Apple M6 (macOS 27.2.1)
+
+Measured before the single-run / stream split, needs a re-run. Part 1 / Part 2 there are the
+stream mode (except Example 1-3 and Day 01, which still allocated per call); Full is single-run
+Both.
 
 | Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
 |--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|

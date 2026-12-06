@@ -11,6 +11,9 @@ For every solution file Sources/Solutions/{Day,Example}NN.swift it checks:
      loop (`for`, `while`, `repeat`) or run collection algorithms (`.map`, `.reduce`, `.sorted`,
      `.array`, ...). Loops whose body dispatches GPU work (`gpu.run` / `.dispatch`) are allowed:
      they drive the GPU instead of computing.
+  4. No GPU buffer allocation on the solve path (`gpu.buffer(`, `makeBuffer(`): allocate output
+     and scratch buffers once in `init` and reset them per call, so repeated parts measure the
+     solve, not the allocator (the "stream" benchmark).
 
 Escape hatch for a deliberate exception, on the offending line or the line above it:
 
@@ -38,6 +41,7 @@ COLLECTION_OPS = re.compile(
     r"\.(map|flatMap|compactMap|reduce|filter|sorted|sort|forEach|min|max|contains|allSatisfy|"
     r"first|last|firstIndex|lastIndex|count|enumerated|reversed)(?=\s*[({])|\.(array)\b"
 )
+ALLOCATION = re.compile(r"\bgpu\.buffer\s*\(|\.makeBuffer\s*\(")
 GPU_WORK = re.compile(r"\bgpu\.run\s*\(|\.dispatch\s*\(")
 FUNC = re.compile(r"\bfunc\s+(\w+)\s*(<[^>]*>)?\s*\(")
 
@@ -236,6 +240,12 @@ def lint_file(path: Path) -> list[Finding]:
                     findings.append(
                         Finding(path, line, f"CPU `.{match.group(1) or match.group(2)}` on the solve path: compute it in a kernel")
                     )
+            for match in ALLOCATION.finditer(body):
+                line = line_of(code, start + match.start())
+                if not allowed(lines, line):
+                    findings.append(
+                        Finding(path, line, "GPU buffer allocated on the solve path: allocate it in init and reset it per call")
+                    )
     return findings
 
 
@@ -250,6 +260,7 @@ public final class Day99: Solution {
     }
     public func part2() throws -> String { "\\(helper())" }
     func helper() -> Int {
+        let scratch = gpu.buffer(count: 4, of: UInt32.self)  // allocated per call
         var sum = 0
         for value in values { sum += value }         // CPU solve, never on the GPU
         return sum
@@ -286,9 +297,9 @@ def self_test() -> int:
             path.write_text(source)
             results[name] = lint_file(path)
     bad = [f.message for f in results["Day99"]]
-    expected = ["`.array`", "`.reduce`", "never reaches gpu.run", "`for` loop"]
+    expected = ["`.array`", "`.reduce`", "never reaches gpu.run", "`for` loop", "buffer allocated"]
     missing = [e for e in expected if not any(e in m for m in bad)]
-    ok = not missing and len(bad) == 4 and not results["Day98"]
+    ok = not missing and len(bad) == 5 and not results["Day98"]
     if not ok:
         print("gpu-lint self-test failed", file=sys.stderr)
         print("  bad file findings:", *bad, sep="\n    ", file=sys.stderr)

@@ -148,8 +148,14 @@ struct FrameworkGPUTests {
         options.budget = .milliseconds(5)
         options.minIterations = 2
         let result = try Benchmark.run(Example01.self, input: input, gpu: .shared, options: options)
-        #expect(result.part1.iterations >= 2)
-        #expect(result.part2.iterations >= 2)
+        #expect(result.single.parse.iterations >= 2)
+        #expect(result.single.part1.iterations >= 2)
+        #expect(result.single.part2.iterations >= 2)
+        #expect(result.single.both.iterations >= 2)
+        #expect(result.stream.part1.iterations >= 2)
+        #expect(result.stream.part2.iterations >= 2)
+        #expect(Benchmark.table([result]).contains("Stream"))
+        #expect(Benchmark.markdown([result]).contains("## Single run"))
     }
 
     @Test @MainActor func rendererSnapshotsScenesIncludingEmptyInput() throws {

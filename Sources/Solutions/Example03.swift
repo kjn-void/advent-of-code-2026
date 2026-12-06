@@ -63,6 +63,10 @@ public final class Example03: Solution, Sendable {
     /// Gas jet directions: `-1` for `<`, `+1` for `>`.
     let jets: [Int8]
     private let jetBuffer: GPUBuffer<Int8>
+    /// Simulation scratch for the longest run (`maxRocksWithoutCycle` rocks), shared by every
+    /// target: allocated once here, only the hash table needs clearing per call.
+    private let scratch: HeightScratch
+    private let answer: GPUBuffer<Example03Answer>
     private let simulate: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
@@ -86,6 +90,13 @@ public final class Example03: Solution, Sendable {
         guard !jets.isEmpty else { throw SolutionError.malformedInput("empty jet pattern") }
         self.jets = jets
         jetBuffer = gpu.buffer(jets, label: "jets")
+        let capacity = PyroclasticSim.maxRocksWithoutCycle
+        scratch = HeightScratch(
+            capacity: capacity,
+            slots: Self.tableSlots(rocks: capacity),
+            gpu: gpu
+        )
+        answer = gpu.buffer(count: 1, of: Example03Answer.self, label: "answer")
         simulate = try gpu.kernel("example03_height")
     }
 
@@ -128,14 +139,18 @@ public final class Example03: Solution, Sendable {
         }
     }
 
+    /// Hash table size for `rocks` keys: a power of two at least twice as large, minimum 16.
+    private static func tableSlots(rocks: Int) -> Int {
+        max(1 << (Int.bitWidth - (2 * rocks).leadingZeroBitCount), 16)
+    }
+
     /// Exact tower height after `target` rocks, computed entirely by `example03_height`.
     func height(after target: UInt64) throws -> UInt64 {
         let limit = PyroclasticSim.maxRocksWithoutCycle
         // The kernel stops at `target` or `limit` rocks, whichever comes first.
-        let capacity = Int(min(target, UInt64(limit)))
-        let slots = max(1 << (Int.bitWidth - (2 * capacity).leadingZeroBitCount), 16)
-        let scratch = HeightScratch(capacity: capacity, slots: slots, gpu: gpu)
-        let answer = gpu.buffer(count: 1, of: Example03Answer.self, label: "answer")
+        // Size the table for this target's run so short runs only clear (and probe) a small one.
+        let slots = Self.tableSlots(rocks: Int(min(target, UInt64(limit))))
+        scratch.table.clear(first: slots)
         let params = Example03Params(
             jetCount: UInt32(jets.count),
             maxRocks: UInt32(limit),

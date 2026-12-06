@@ -68,6 +68,8 @@ public final class Day01: Solution, Sendable {
     let counts: GPUBuffer<UInt32>
     /// Ping-pong buffers for the top-k passes: the first pass's output, and the second's.
     private let keys: (GPUBuffer<SIMD2<UInt32>>, GPUBuffer<SIMD2<UInt32>>)
+    /// `day01_answer` output, overwritten whole by every part.
+    private let answer: GPUBuffer<Day01Answer>
     private let rank: any MTLComputePipelineState
     private let finish: any MTLComputePipelineState
 
@@ -93,6 +95,7 @@ public final class Day01: Solution, Sendable {
                 label: "rank keys B"
             )
         )
+        answer = gpu.buffer(count: 1, of: Day01Answer.self, label: "answer")
         guard !values.isEmpty else {
             return
         }
@@ -168,7 +171,6 @@ public final class Day01: Solution, Sendable {
             throw SolutionError.malformedInput("fewer than 3 distinct IDs")
         }
         let width = rank.threadExecutionWidth
-        let answer = gpu.buffer(count: 1, of: Day01Answer.self, label: "answer")
         try gpu.run("Day01 part \(mostOften ? 1 : 2)") { encoder in
             // Pass k writes keys.0 (even k) or keys.1 (odd k) and reads the other one.
             var count = counts.count

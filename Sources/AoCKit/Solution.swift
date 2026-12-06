@@ -2,11 +2,13 @@
 ///
 /// Lifecycle (identical in the CLI, tests, benchmarks and visualizer):
 /// 1. `init(input:gpu:)` parses the raw text on the CPU into flat, GPU-friendly buffers
-///    (`GPUBuffer`, `Grid`, arrays of `BitwiseCopyable` structs). Benchmarked as "Parse".
-/// 2. `part1()` / `part2()` encode and run Metal kernels (or plain Swift where the GPU is
-///    pointless) and return the answer as a string.
+///    (`GPUBuffer`, `Grid`, arrays of `BitwiseCopyable` structs) and allocates every output and
+///    scratch buffer the parts need. Benchmarked as "Parse".
+/// 2. `part1()` / `part2()` reset those buffers, encode and run Metal kernels, and return the
+///    answer as a string. They allocate nothing (`scripts/gpu-lint.py` checks).
 ///
-/// Parts must not mutate shared state: benchmarks call each part repeatedly on one instance.
+/// Parts must give the same answer every call: the stream benchmark calls each part repeatedly
+/// on one instance, reusing its buffers. Calls on one instance are never concurrent.
 public protocol Solution: AnyObject, SendableMetatype {
     /// Which puzzle this solves and where its input comes from.
     static var id: PuzzleID { get }
