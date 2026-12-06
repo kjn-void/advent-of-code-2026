@@ -4,10 +4,11 @@ import Foundation
 ///
 /// * **Single run:** every iteration builds a fresh instance (parse, allocate every buffer),
 ///   solves, then drops it (buffers freed). The cost of one problem of this size handed to the
-///   GPU from scratch. Phases: Parse alone, Part 1, Part 2 and Both parts.
+///   GPU from scratch. Phases: Parse alone, Part 1, Part 2, and Parse + both parts.
 /// * **Stream:** one instance is built up front and every iteration only runs the part, reusing
 ///   the buffers allocated in `init`. The cost per problem when a stream of problems of this size
-///   goes to the GPU and the setup is paid once.
+///   goes to the GPU and the setup is paid once. Phases: Part 1, Part 2, and both parts
+///   back-to-back (parsing is part of the one-time setup, so it isn't in them).
 ///
 /// Each phase gets one untimed warm-up run (pipeline compilation, page faults), then repeats
 /// until `budget` is spent (bounded by `minIterations`...`maxIterations`). Every phase also
@@ -46,6 +47,8 @@ public enum Benchmark {
     public struct Stream: Sendable {
         public let part1: Stats
         public let part2: Stats
+        /// Part 1 then part 2, one iteration of the whole puzzle on the reused instance.
+        public let both: Stats
     }
 
     public struct Result: Sendable {
@@ -85,7 +88,11 @@ public enum Benchmark {
         let solution = try type.init(input: input, gpu: gpu)
         let stream = Stream(
             part1: try measure(gpu, options) { _ = try solution.part1() },
-            part2: try measure(gpu, options) { _ = try solution.part2() }
+            part2: try measure(gpu, options) { _ = try solution.part2() },
+            both: try measure(gpu, options) {
+                _ = try solution.part1()
+                _ = try solution.part2()
+            }
         )
         return Result(id: type.id, title: type.title, single: single, stream: stream)
     }
@@ -120,10 +127,11 @@ public enum Benchmark {
     }
 
     static let singleHeader = [
-        "Puzzle", "Parse", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Both", "Iterations",
+        "Puzzle", "Parse", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Parse + both",
+        "Iterations",
     ]
     static let streamHeader = [
-        "Puzzle", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Iterations",
+        "Puzzle", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Both", "Iterations",
     ]
 
     static func singleRow(_ result: Result) -> [String] {
@@ -140,11 +148,12 @@ public enum Benchmark {
 
     static func streamRow(_ result: Result) -> [String] {
         let stream = result.stream
+        let fewest = [stream.part1, stream.part2, stream.both].map(\.iterations).min() ?? 0
         return [
             result.id.description,
             format(stream.part1.median), format(stream.part1.gpuMean),
             format(stream.part2.median), format(stream.part2.gpuMean),
-            "\(min(stream.part1.iterations, stream.part2.iterations))",
+            format(stream.both.median), "\(fewest)",
         ]
     }
 

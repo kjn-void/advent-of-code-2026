@@ -154,6 +154,7 @@ struct FrameworkGPUTests {
         #expect(result.single.both.iterations >= 2)
         #expect(result.stream.part1.iterations >= 2)
         #expect(result.stream.part2.iterations >= 2)
+        #expect(result.stream.both.iterations >= 2)
         #expect(Benchmark.table([result]).contains("Stream"))
         #expect(Benchmark.markdown([result]).contains("## Single run"))
     }

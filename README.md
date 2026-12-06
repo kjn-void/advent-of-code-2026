@@ -322,8 +322,10 @@ Each puzzle is measured on its real input in two modes, because neither one is t
 | **Single run** | a fresh instance: `init` (parse, allocate every buffer), the part(s), then the instance is dropped and its buffers freed | the cost of one problem of this size handed to the GPU from scratch |
 | **Stream** | only the part, on one instance built before the phase, reusing the buffers from `init` | the cost per problem when a stream of problems of this size goes to the GPU and the setup is paid once |
 
-Single run reports Parse (`init` alone), Part 1, Part 2 and Both (parse + both parts on one
-fresh instance). Stream reports Part 1 and Part 2. The parts and their GPU columns show the mean
+Both tables end with one iteration of the whole puzzle. Single run reports Parse (`init` alone),
+Part 1, Part 2 and Parse + both (parse and both parts on one fresh instance). Stream reports
+Part 1, Part 2 and Both (both parts back-to-back on the reused instance; parsing is one-time setup
+there). The parts and their GPU columns show the mean
 GPU execution time (from Metal's command-buffer timestamps); in a single run that includes any GPU
 work `init` does.
 
@@ -382,46 +384,58 @@ mean GPU execution time on personal inputs.
 
 Single run (fresh instance per iteration: parse, allocate, solve, free):
 
-| Puzzle | Parse | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Both | Iterations |
+| Puzzle | Parse | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Parse + both | Iterations |
 | -------- | ------: | ------: | ------: | ------: | ------: | ------: | ------: |
-| Example 1 | 529.8 µs | 782.9 µs | 47.2 µs | 796.1 µs | 32.8 µs | 936.0 µs | 532 |
-| Example 2 | 382.7 µs | 2.26 ms | 1.66 ms | 2.51 ms | 1.86 ms | 4.38 ms | 114 |
-| Example 3 | 176.2 µs | 10.83 ms | 9.81 ms | 12.91 ms | 11.86 ms | 22.51 ms | 23 |
-| Day 01 | 236.6 µs | 429.0 µs | 12.3 µs | 426.0 µs | 12.2 µs | 609.2 µs | 813 |
-| Day 02 | 21.4 µs | 231.3 µs | 3.9 µs | 235.0 µs | 5.8 µs | 394.5 µs | 1296 |
-| Day 03 | 61.1 µs | 272.3 µs | 10.2 µs | 335.1 µs | 64.4 µs | 542.0 µs | 919 |
-| Day 04 | 80.4 µs | 297.5 µs | 14.3 µs | 618.1 µs | 320.1 µs | 826.5 µs | 599 |
-| Day 05 | 47.0 µs | 265.7 µs | 48.9 µs | 481.1 µs | 247.5 µs | 775.2 µs | 640 |
-| Day 06 | 208.5 µs | 691.4 µs | 270.7 µs | 696.5 µs | 264.6 µs | 1.13 ms | 438 |
+| Example 1 | 521.0 µs | 757.2 µs | 15.2 µs | 772.5 µs | 25.1 µs | 925.8 µs | 533 |
+| Example 2 | 381.7 µs | 2.26 ms | 1.63 ms | 2.50 ms | 1.87 ms | 4.37 ms | 114 |
+| Example 3 | 186.5 µs | 10.81 ms | 9.76 ms | 12.86 ms | 11.80 ms | 23.43 ms | 21 |
+| Day 01 | 221.5 µs | 364.3 µs | 14.3 µs | 348.7 µs | 13.5 µs | 531.0 µs | 933 |
+| Day 02 | 21.5 µs | 184.9 µs | 4.6 µs | 216.5 µs | 6.9 µs | 343.7 µs | 1425 |
+| Day 03 | 61.2 µs | 261.1 µs | 11.0 µs | 338.1 µs | 64.2 µs | 536.0 µs | 934 |
+| Day 04 | 82.2 µs | 293.9 µs | 14.9 µs | 624.4 µs | 320.2 µs | 834.9 µs | 591 |
+| Day 05 | 46.6 µs | 267.6 µs | 49.6 µs | 504.9 µs | 247.5 µs | 776.8 µs | 638 |
+| Day 06 | 207.0 µs | 687.8 µs | 265.9 µs | 697.6 µs | 265.7 µs | 1.13 ms | 440 |
 
 Stream (one instance, buffers reused; only the part runs):
 
-| Puzzle | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Iterations |
-| -------- | ------: | ------: | ------: | ------: | ------: |
-| Example 1 | 167.6 µs | 23.6 µs | 209.2 µs | 34.2 µs | 2371 |
-| Example 2 | 1.87 ms | 1.61 ms | 2.12 ms | 1.86 ms | 236 |
-| Example 3 | 9.80 ms | 9.54 ms | 11.59 ms | 11.33 ms | 44 |
-| Day 01 | 170.8 µs | 12.9 µs | 163.7 µs | 7.7 µs | 2650 |
-| Day 02 | 157.4 µs | 3.2 µs | 163.3 µs | 5.5 µs | 3059 |
-| Day 03 | 161.6 µs | 8.2 µs | 226.3 µs | 62.9 µs | 2191 |
-| Day 04 | 168.0 µs | 11.1 µs | 495.9 µs | 321.8 µs | 990 |
-| Day 05 | 245.8 µs | 46.2 µs | 449.4 µs | 246.0 µs | 1101 |
-| Day 06 | 435.1 µs | 229.2 µs | 446.7 µs | 238.0 µs | 1108 |
+| Puzzle | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Both | Iterations |
+| -------- | ------: | ------: | ------: | ------: | ------: | ------: |
+| Example 1 | 160.3 µs | 7.8 µs | 178.9 µs | 16.5 µs | 336.2 µs | 1464 |
+| Example 2 | 1.87 ms | 1.61 ms | 2.12 ms | 1.87 ms | 3.95 ms | 127 |
+| Example 3 | 9.97 ms | 9.62 ms | 11.85 ms | 11.50 ms | 21.69 ms | 23 |
+| Day 01 | 160.7 µs | 7.9 µs | 162.1 µs | 8.0 µs | 318.8 µs | 1552 |
+| Day 02 | 148.7 µs | 3.5 µs | 150.8 µs | 6.2 µs | 305.0 µs | 1627 |
+| Day 03 | 154.5 µs | 8.8 µs | 224.1 µs | 62.9 µs | 380.6 µs | 1305 |
+| Day 04 | 173.9 µs | 11.3 µs | 493.7 µs | 316.9 µs | 734.4 µs | 675 |
+| Day 05 | 241.3 µs | 45.4 µs | 453.2 µs | 246.4 µs | 705.9 µs | 701 |
+| Day 06 | 435.5 µs | 229.8 µs | 442.9 µs | 238.3 µs | 878.7 µs | 564 |
 
 ### Apple M6 (macOS 27.2.1)
 
-Measured before the single-run / stream split, needs a re-run. Part 1 / Part 2 there are the
-stream mode (except Example 1-3 and Day 01, which still allocated per call); Full is single-run
-Both.
+Single run (fresh instance per iteration: parse, allocate, solve, free):
 
-| Puzzle | Parse | Parse GPU | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Full | Iterations |
-|--------|------:|----------:|-------:|-----------:|-------:|-----------:|-----:|-----------:|
-| Example 1 | 357.6 µs | - | 79.0 µs | 3.7 µs | 124.5 µs | 9.8 µs | 620.2 µs | 805 |
-| Example 2 | 221.3 µs | - | 1.23 ms | 1.02 ms | 1.38 ms | 1.15 ms | 2.85 ms | 176 |
-| Example 3 | 23.5 µs | - | 6.16 ms | 5.94 ms | 8.05 ms | 7.34 ms | 14.20 ms | 36 |
-| Day 01 | 129.3 µs | 1.7 µs | 113.9 µs | 4.1 µs | 114.8 µs | 4.1 µs | 373.5 µs | 1348 |
-| Day 02 | 13.2 µs | - | 104.2 µs | 1.7 µs | 102.1 µs | 2.9 µs | 245.1 µs | 2038 |
-| Day 03 | 35.5 µs | - | 104.6 µs | 4.9 µs | 174.2 µs | 54.2 µs | 331.8 µs | 1518 |
-| Day 04 | 54.6 µs | - | 104.8 µs | 7.0 µs | 358.0 µs | 227.7 µs | 573.7 µs | 870 |
-| Day 05 | 28.3 µs | - | 149.3 µs | 24.5 µs | 254.5 µs | 145.2 µs | 495.2 µs | 1020 |
-| Day 06 | 118.8 µs | - | 291.8 µs | 170.9 µs | 294.5 µs | 166.4 µs | 747.6 µs | 668 |
+| Puzzle | Parse | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Parse + both | Iterations |
+| -------- | ------: | ------: | ------: | ------: | ------: | ------: | ------: |
+| Example 1 | 376.0 µs | 523.9 µs | 7.2 µs | 534.5 µs | 13.8 µs | 647.9 µs | 772 |
+| Example 2 | 259.7 µs | 1.47 ms | 1.06 ms | 1.62 ms | 1.15 ms | 2.80 ms | 179 |
+| Example 3 | 123.9 µs | 6.90 ms | 6.18 ms | 8.08 ms | 7.35 ms | 14.19 ms | 36 |
+| Day 01 | 127.3 µs | 235.2 µs | 5.9 µs | 225.0 µs | 5.8 µs | 336.5 µs | 1481 |
+| Day 02 | 14.0 µs | 127.9 µs | 1.7 µs | 126.9 µs | 2.9 µs | 225.6 µs | 2186 |
+| Day 03 | 38.1 µs | 163.0 µs | 4.9 µs | 218.1 µs | 52.4 µs | 320.4 µs | 1546 |
+| Day 04 | 61.0 µs | 207.1 µs | 7.3 µs | 451.2 µs | 227.9 µs | 572.4 µs | 865 |
+| Day 05 | 32.7 µs | 162.1 µs | 24.0 µs | 295.4 µs | 145.3 µs | 457.9 µs | 1085 |
+| Day 06 | 125.6 µs | 443.0 µs | 169.6 µs | 448.9 µs | 166.3 µs | 751.4 µs | 664 |
+
+Stream (one instance, buffers reused; only the part runs):
+
+| Puzzle | Part 1 | Part 1 GPU | Part 2 | Part 2 GPU | Both | Iterations |
+| -------- | ------: | ------: | ------: | ------: | ------: | ------: |
+| Example 1 | 97.5 µs | 3.4 µs | 112.8 µs | 9.8 µs | 205.2 µs | 2367 |
+| Example 2 | 1.17 ms | 998.9 µs | 1.33 ms | 1.15 ms | 2.50 ms | 202 |
+| Example 3 | 6.10 ms | 5.92 ms | 7.18 ms | 6.99 ms | 13.28 ms | 38 |
+| Day 01 | 99.6 µs | 4.1 µs | 96.8 µs | 4.1 µs | 198.2 µs | 2546 |
+| Day 02 | 95.5 µs | 1.6 µs | 98.3 µs | 2.8 µs | 220.9 µs | 2230 |
+| Day 03 | 102.2 µs | 4.6 µs | 158.3 µs | 52.4 µs | 266.2 µs | 1796 |
+| Day 04 | 111.8 µs | 6.6 µs | 356.8 µs | 228.0 µs | 482.6 µs | 1026 |
+| Day 05 | 139.5 µs | 23.4 µs | 252.6 µs | 145.2 µs | 414.6 µs | 1201 |
+| Day 06 | 289.3 µs | 164.2 µs | 293.3 µs | 166.5 µs | 587.3 µs | 851 |
