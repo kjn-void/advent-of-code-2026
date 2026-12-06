@@ -5,13 +5,11 @@
 #include <simd/simd.h>
 
 typedef struct Day03Params {
-    /// Trees in `trees`, in row-major order; the kernel runs a `treeCount x treeCount` 2D grid.
+    /// Trees in `trees`, in row-major order.
     uint32_t treeCount;
     /// Map size; `grid` holds `width * height` cells, 1 for a tree.
     int32_t width;
     int32_t height;
-    /// 0: grid-aligned squares only (part 1); 1: squares at any rotation (part 2).
-    uint32_t rotated;
 } Day03Params;
 
 // Instance layout of day03_instances: three ranges, one per view.

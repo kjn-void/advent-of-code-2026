@@ -1,7 +1,8 @@
 // Day 4 — Perilous Pier (compute kernels)
 //
 //   * `day04_periods` (Part 1) — one thread per barcode finds its shortest period; SIMD sums
-//   * `day04_giant`   (Part 2) — one thread per candidate period of the joined barcode; atomic min
+//   * `day04_giant`   (Part 2) — one SIMD-group per candidate period of the joined barcode, its
+//                               lanes checking consecutive positions together; atomic min
 //
 // The kernels solve the WHOLE puzzle: Swift only parses the input into buffers, dispatches these
 // kernels in one `gpu.run`, and reads the final answer back (scripts/gpu-lint.py checks this).

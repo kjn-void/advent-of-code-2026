@@ -1,11 +1,16 @@
 // Day 5 — Rhythmic Factory (compute kernels)
 //
-// Every number reachable in at most three button presses, summed once each:
+// Every number reachable in at most three button presses, summed once each. Up to 1,024 padded
+// sequences (up to 9 buttons) fit one threadgroup, so one dispatch does all of it:
+//   * `day05_part1_local`  one thread per sequence plays it, a bitonic sort in threadgroup memory,
+//                          then each thread adds its value if it differs from its neighbor
+// More buttons than that take three stages, in the same encoder:
 //   * `day05_press`        one thread per press sequence plays it from 0
 //   * `day05_sort`         bitonic sort of the results, one dispatch per compare-exchange step
 //   * `day05_sum_distinct` one thread per sorted value adds it if it differs from its neighbor
 // Part 2 (any number of presses, four digits at most) floods the 10,000 screens instead:
-//   * `day05_flood`        one threadgroup runs a breadth-first search, then sums what it reached
+//   * `day05_flood`        one threadgroup runs a breadth-first search over bitsets in threadgroup
+//                          memory, pressing in 32 bits, then sums what it reached
 #include "AoCKernels.h"
 #include "Day05Types.h"
 

@@ -1,6 +1,9 @@
 // Day 3 — Foggy Forest (compute kernel)
 //
-// One kernel for both parts, `day03_squares`: every pair of trees is tried as one edge of a square.
+//   * `day03_axis_squares` (Part 1) — one thread per tree walks the later trees on its row as the
+//                                    bottom edge of a grid-aligned square
+//   * `day03_squares`      (Part 2) — one thread per pair of trees, tried as one edge of a square
+//                                    at any rotation
 #include "AoCKernels.h"
 #include "Day03Types.h"
 
@@ -15,11 +18,11 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
 
 /// Part 1: counts grid-aligned squares with a tree on every corner.
 ///
-/// Inputs (from `Day03.countSquares` when `rotated == false`):
+/// Inputs (from `Day03.countSquares(rotated: false)`):
 ///   trees  [buffer(0)]  `params.treeCount` tree positions `(column, row)`, in row-major order.
 ///   grid   [buffer(1)]  `params.width * params.height` cells, 1 for a tree and 0 for ground.
 ///   total  [buffer(2)]  Zeroed 2-element `{lo, hi}` 64-bit atomic accumulator.
-///   params [buffer(3)]  `Day03Params { treeCount, width, height, rotated }`.
+///   params [buffer(3)]  `Day03Params { treeCount, width, height }`.
 ///
 /// GPU computation:
 ///   Thread `i` takes tree `p = trees[i]` as the bottom-left corner and walks later trees on the
@@ -57,13 +60,13 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
     aoc::reduceAdd64(squares, total);
 }
 
-/// Counts squares with a tree on every corner.
+/// Part 2: counts squares at any rotation with a tree on every corner.
 ///
-/// Inputs (from `Day03.countSquares`):
+/// Inputs (from `Day03.countSquares(rotated: true)`):
 ///   trees  [buffer(0)]  `params.treeCount` tree positions `(column, row)`, in row-major order.
 ///   grid   [buffer(1)]  `params.width * params.height` cells, 1 for a tree and 0 for ground.
 ///   total  [buffer(2)]  Zeroed 2-element `{lo, hi}` 64-bit atomic accumulator.
-///   params [buffer(3)]  `Day03Params { treeCount, width, height, rotated }`.
+///   params [buffer(3)]  `Day03Params { treeCount, width, height }`.
 ///
 /// GPU computation:
 ///   2D thread `(j, i)` takes trees `p = trees[i]` and `q = trees[j]` (with `j > i`) as the edge
@@ -71,11 +74,10 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
 ///   corners are `q + w` and `p + w` with `w = (v.y, -v.x)`, `v` turned a quarter. Each square has
 ///   four such edges, one per corner, and exactly one of them points right and not up
 ///   (`v.x > 0, v.y >= 0`), so only that one counts. In row-major order `v.y >= 0` (and `v.x > 0`
-///   on the same row) just means `q` comes after `p`. Part 1 also wants `v.y == 0`: the square's
-///   bottom edge, its other corners straight above. Each thread's 0 or 1 goes into a SIMD-group
+///   on the same row) just means `q` comes after `p`. Each thread's 0 or 1 goes into a SIMD-group
 ///   sum and one 64-bit atomic add.
 ///
-/// Output -> Final answer (`Day03.part1` / `Day03.part2`):
+/// Output -> Final answer (`Day03.part2`):
 ///   CPU reads `total.uint64()` (`lo | (hi << 32)`) directly as the answer.
 [[kernel]] void day03_squares(const device int2* trees [[buffer(0)]], const device uchar* grid [[buffer(1)]],
                               device atomic_uint* total [[buffer(2)]], constant Day03Params& params [[buffer(3)]],
@@ -89,9 +91,8 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
         const int2 q = trees[j];
         const int2 v = q - p;  // the edge p -> q
         const bool pointsRight = v.x > 0;
-        const bool axisAligned = v.y == 0;  // part 1 only counts these
 
-        if (pointsRight && (params.rotated != 0 || axisAligned)) {
+        if (pointsRight) {
             const int2 w = int2(v.y, -v.x);  // v turned a quarter: the other two corners are q + w, p + w
 
             squares = isTree(grid, params, q + w) && isTree(grid, params, p + w) ? 1u : 0u;

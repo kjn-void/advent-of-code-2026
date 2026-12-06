@@ -8,7 +8,8 @@ import Metal
 /// Count squares with a tree on all four corners: grid-aligned ones in part 1, at any rotation in
 /// part 2. Two trees fix a square once you say which edge they are, so the GPU tries every pair of
 /// trees as the one edge that points right and not up, and looks the other two corners up in a
-/// byte grid. Part 1 is the same kernel restricted to horizontal edges.
+/// byte grid (`day03_squares`). Part 1 only needs horizontal edges, so one thread per tree walks the
+/// later trees on its row and checks the two corners straight above (`day03_axis_squares`).
 public final class Day03: Solution {
     public static let id = PuzzleID.day(3)
     public static let title = "Foggy Forest"
@@ -175,8 +176,7 @@ public final class Day03: Solution {
         let params = Day03Params(
             treeCount: UInt32(trees.count),
             width: Int32(width),
-            height: Int32(height),
-            rotated: rotated ? 1 : 0
+            height: Int32(height)
         )
         try gpu.run("Day03 part \(rotated ? 2 : 1)") { encoder in
             if rotated {

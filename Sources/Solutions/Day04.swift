@@ -13,7 +13,8 @@ import Metal
 /// `init` parses every barcode into one flat GPU buffer of color codes plus an
 /// `(offset, length)` record per barcode. Part 1 runs one GPU thread per barcode and sums the
 /// periods. The flat buffer already is part 2's giant barcode (newlines are skipped), so part 2
-/// runs one GPU thread per candidate period and keeps the smallest that fits with an atomic min.
+/// runs one SIMD-group per candidate period, its lanes checking consecutive positions together and
+/// stopping together at the first clash, and keeps the smallest period that fits with an atomic min.
 public final class Day04: Solution, Sendable {
     public static let id = PuzzleID.day(4)
     public static let title = "Perilous Pier"

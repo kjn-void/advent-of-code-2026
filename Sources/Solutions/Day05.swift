@@ -9,10 +9,12 @@ import Metal
 /// at most three presses; part 2 sums every screen reachable at all when the screen holds four
 /// digits and a press that would need a fifth does nothing.
 ///
-/// Every press sequence is independent, so one GPU thread plays each one from 0 (`day05_press`).
-/// A bitonic sort lines up equal results, and each thread of `day05_sum_distinct` adds its value
-/// only when it differs from the one before it. Part 2 has only 10,000 screens, so one threadgroup
-/// floods them breadth first (`day05_flood`), with barriers between the rounds.
+/// Every press sequence is independent, so one GPU thread plays each one from 0. A bitonic sort
+/// lines up equal results, and each thread adds its value only when it differs from the one before
+/// it. Up to 1,024 padded sequences that all happens in one threadgroup (`day05_part1_local`);
+/// beyond that it takes `day05_press`, one `day05_sort` dispatch per step and `day05_sum_distinct`.
+/// Part 2 has only 10,000 screens, so one threadgroup floods them breadth first (`day05_flood`),
+/// with `visited` and frontier bitsets in threadgroup memory and barriers between the rounds.
 public final class Day05: Solution, Sendable {
     public static let id = PuzzleID.day(5)
     public static let title = "Rhythmic Factory"
