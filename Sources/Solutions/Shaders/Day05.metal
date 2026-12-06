@@ -200,6 +200,143 @@ bool press(thread ulong& display, Day05Button button) {
     }
 }
 
+/// `[A->B]` on a 4-digit screen (`screen < DAY05_SCREEN`), using register-packed nibbles instead of
+/// a stack array. Returns `DAY05_SCREEN` when the result needs five or more digits.
+uint replaceScreen(uint screen, Day05Button button) {
+    if (button.aDigits == 1 && button.bDigits == 1) {
+        const uint target = uint(button.a);
+        const uint replacement = uint(button.b);
+        uint rest = screen;
+        uint place = 1;
+        uint replaced = 0;
+
+        do {
+            const uint digit = rest % 10u;
+
+            replaced += (digit == target ? replacement : digit) * place;
+            rest /= 10u;
+            place *= 10u;
+        } while (rest != 0u);
+
+        return replaced;
+    }
+
+    // Pack the 1..4 decimal digits into nibbles (MSB at nibble 0).
+    uint digits = 0;
+    uint digitCount = 0;
+    uint rest = screen;
+
+    do {
+        digits = (digits << 4) | (rest % 10u);
+        rest /= 10u;
+        ++digitCount;
+    } while (rest != 0u);
+
+    if (button.aDigits > digitCount) {
+        return screen;
+    }
+
+    const uint aDigits = button.aDigits;
+    uint aNibbles = 0;
+    uint aRest = uint(button.a);
+
+    for (uint k = 0; k < aDigits; ++k) {
+        aNibbles = (aNibbles << 4) | (aRest % 10u);
+        aRest /= 10u;
+    }
+
+    uint replaced = 0;
+
+    for (uint at = 0; at < digitCount;) {
+        bool matches = at + aDigits <= digitCount;
+
+        for (uint k = 0; matches && k < aDigits; ++k) {
+            const uint d = (digits >> (4u * (at + k))) & 0xFu;
+            const uint a = (aNibbles >> (4u * k)) & 0xFu;
+
+            matches = d == a;
+        }
+
+        if (!matches) {
+            replaced = replaced * 10u + ((digits >> (4u * at)) & 0xFu);
+            if (replaced >= DAY05_SCREEN) {
+                return DAY05_SCREEN;
+            }
+            ++at;
+            continue;
+        }
+
+        if (button.b >= DAY05_SCREEN) {
+            return DAY05_SCREEN;
+        }
+
+        if (replaced != 0u) {
+            if (button.bDigits >= 4u) {
+                return DAY05_SCREEN;
+            }
+
+            uint shift = 1u;
+
+            for (uint k = 0; k < button.bDigits; ++k) {
+                shift *= 10u;
+            }
+            replaced = replaced * shift + uint(button.b);
+        } else {
+            replaced = uint(button.b);
+        }
+
+        if (replaced >= DAY05_SCREEN) {
+            return DAY05_SCREEN;
+        }
+        at += aDigits;
+    }
+
+    return replaced;
+}
+
+/// Presses `button` on a 4-digit screen (`screen < DAY05_SCREEN`), or returns `DAY05_SCREEN` when
+/// the result would need a fifth digit.
+uint pressScreen(uint screen, Day05Button button) {
+    switch (button.kind) {
+        case DAY05_APPEND:
+            if (screen == 0u) {
+                return button.a < DAY05_SCREEN ? uint(button.a) : DAY05_SCREEN;
+            }
+            if (button.aDigits >= 4u) {
+                return DAY05_SCREEN;
+            }
+            return screen * uint(button.pow10a) + uint(button.a);
+
+        case DAY05_MUL:
+            if (screen == 0u || button.a == 0UL) {
+                return 0u;
+            }
+            if (button.a >= DAY05_SCREEN) {
+                return DAY05_SCREEN;
+            }
+            return screen * uint(button.a);
+
+        case DAY05_DIV:
+            return button.a < DAY05_SCREEN ? screen / uint(button.a) : 0u;
+
+        case DAY05_BKSP:
+            return screen / 10u;
+
+        case DAY05_OCT:
+            if (screen >= 4096u) {
+                return DAY05_SCREEN;
+            }
+            return ((screen >> 9) & 7u) * 1000u + ((screen >> 6) & 7u) * 100u + ((screen >> 3) & 7u) * 10u +
+                   (screen & 7u);
+
+        case DAY05_REPLACE:
+            return replaceScreen(screen, button);
+
+        default:
+            return screen;
+    }
+}
+
 }  // namespace
 
 /// Plays every press sequence in `0..<params.sequences`.
@@ -318,6 +455,90 @@ bool press(thread ulong& display, Day05Button button) {
     aoc::atomicAdd64(result + kHighSumWord, value >> 32);
 }
 
+/// Single-dispatch Part 1 when `params.padded <= 1024`: plays, bitonic-sorts in threadgroup memory,
+/// and sums distinct values in one threadgroup.
+///
+/// Inputs (from `Day05.part1`):
+///   buttons [buffer(0)]  `params.buttons` buttons parsed in `Day05.init`.
+///   result  [buffer(1)]  Zeroed `Day05Result` as atomic words.
+///   params  [buffer(2)]  `Day05Params`.
+///
+/// Output -> Final answer: CPU reads `low + high << 32` (and throws on the overflow flag).
+[[kernel]] void day05_part1_local(const device Day05Button* buttons [[buffer(0)]],
+                                  device atomic_uint* result [[buffer(1)]], constant Day05Params& params [[buffer(2)]],
+                                  uint tid [[thread_index_in_threadgroup]]) {
+    constexpr uint kOverflowFlagWord = 4;  // Day05Result.overflow
+    constexpr uint kLowSumWord = 0;        // Day05Result.low
+    constexpr uint kHighSumWord = 2;       // Day05Result.high
+    threadgroup ulong shared[1024];
+
+    if (tid < params.sequences) {
+        uint firstOfLength = 0;
+        uint sequencesOfLength = 1;
+        uint length = 0;
+
+        while (tid >= firstOfLength + sequencesOfLength) {
+            firstOfLength += sequencesOfLength;
+            sequencesOfLength *= params.buttons;
+            ++length;
+        }
+
+        uint buttonDigits = tid - firstOfLength;
+        ulong display = 0;
+
+        for (uint p = 0; p < length; ++p) {
+            const uint button = buttonDigits % params.buttons;
+
+            if (!press(display, buttons[button])) {
+                atomic_store_explicit(result + kOverflowFlagWord, 1u, memory_order_relaxed);
+                display = kOverflow;
+                break;
+            }
+            buttonDigits /= params.buttons;
+        }
+
+        shared[tid] = display;
+    } else if (tid < params.padded) {
+        shared[tid] = kOverflow;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    for (uint k = 2; k <= params.padded; k <<= 1) {
+        for (uint j = k >> 1; j > 0; j >>= 1) {
+            const uint partner = tid ^ j;
+            const bool lowerOfPair = partner > tid;
+
+            if (tid < params.padded && lowerOfPair) {
+                const ulong mine = shared[tid];
+                const ulong theirs = shared[partner];
+                const bool ascendingRun = (tid & k) == 0;
+                const bool outOfOrder = (mine > theirs) == ascendingRun;
+
+                if (outOfOrder) {
+                    shared[tid] = theirs;
+                    shared[partner] = mine;
+                }
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+    }
+
+    if (tid >= params.sequences) {
+        return;
+    }
+
+    const ulong value = shared[tid];
+    const bool overflowed = value == kOverflow;
+    const bool repeat = tid > 0 && shared[tid - 1] == value;
+
+    if (overflowed || repeat) {
+        return;
+    }
+
+    aoc::atomicAdd64(result + kLowSumWord, value & 0xffffffff);
+    aoc::atomicAdd64(result + kHighSumWord, value >> 32);
+}
+
 /// Part 2: every screen reachable in any number of presses, summed.
 ///
 /// Inputs (from `Day05.part2`):
@@ -329,68 +550,71 @@ bool press(thread ulong& display, Day05Button button) {
 ///                        from (for the visualization's press sequences; not read for the answer).
 ///
 /// GPU computation:
-///   One threadgroup, so barriers can separate the rounds of a breadth-first search. Round r:
-///   every screen reached in round r presses every button; a result that fits the screen and is
-///   new is claimed for round r + 1 with a compare-exchange. It stops after a round that claims
-///   nothing; then each thread adds up its share of the reached screens.
+///   One threadgroup keeps `visited`, `frontier`, and `nextFrontier` bitsets in threadgroup memory
+///   (3.75 KB total) and expands every screen in the current frontier using 32-bit `pressScreen`,
+///   writing `level` and `parents` to device memory only once when a screen is first claimed.
 ///
 /// Output -> Final answer: the CPU reads `total.uint64()`.
-[[kernel]] void day05_flood(const device Day05Button* buttons [[buffer(0)]], device atomic_uint* level [[buffer(1)]],
+[[kernel]] void day05_flood(const device Day05Button* buttons [[buffer(0)]], device uint* level [[buffer(1)]],
                             device atomic_uint* total [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
                             device uint2* parents [[buffer(4)]], uint tid [[thread_index_in_threadgroup]],
                             uint threads [[threads_per_threadgroup]]) {
-    constexpr uint kUnreached = 0;
     constexpr uint kFirstRound = 1;  // the screen starts on 0
-    threadgroup atomic_uint grew;    // whether the current round claimed any screen
+    constexpr uint kWords = (DAY05_SCREEN + 31u) / 32u;
+    threadgroup uint frontier[kWords];
+    threadgroup atomic_uint visited[kWords];
+    threadgroup atomic_uint nextFrontier[kWords];
+    threadgroup atomic_uint grew;  // whether the current round claimed any screen
+
+    for (uint word = tid; word < kWords; word += threads) {
+        frontier[word] = 0u;
+        atomic_store_explicit(&visited[word], 0u, memory_order_relaxed);
+        atomic_store_explicit(&nextFrontier[word], 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (tid == 0) {
-        atomic_store_explicit(level + 0, kFirstRound, memory_order_relaxed);
+        frontier[0] = 1u;
+        atomic_store_explicit(&visited[0], 1u, memory_order_relaxed);
         atomic_store_explicit(&grew, 0u, memory_order_relaxed);
+        level[0] = kFirstRound;
     }
-    threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint round = kFirstRound;; ++round) {
-        // Each thread expands its share of the screens reached last round.
+        // Each thread expands its share of the screens in this round's frontier.
         for (uint screen = tid; screen < DAY05_SCREEN; screen += threads) {
-            if (atomic_load_explicit(level + screen, memory_order_relaxed) != round) {
+            if ((frontier[screen >> 5] & (1u << (screen & 31u))) == 0u) {
                 continue;
             }
 
             for (uint button = 0; button < params.buttons; ++button) {
-                ulong next = screen;
-                const bool fits = press(next, buttons[button]) && next < DAY05_SCREEN;
+                const uint next = pressScreen(screen, buttons[button]);
 
-                if (!fits) {
+                if (next >= DAY05_SCREEN) {
                     continue;  // the button does nothing
                 }
 
-                // Skip screens already claimed by an earlier round (avoids contended atomic RMWs).
-                if (atomic_load_explicit(level + next, memory_order_relaxed) != kUnreached) {
+                const uint word = next >> 5;
+                const uint bit = 1u << (next & 31u);
+
+                if ((atomic_load_explicit(&visited[word], memory_order_relaxed) & bit) != 0u) {
                     continue;
                 }
 
-                // Claim `next` for the next round, unless some thread already reached it.
-                uint seen = kUnreached;
-
-                while (!atomic_compare_exchange_weak_explicit(level + next, &seen, round + 1, memory_order_relaxed,
-                                                              memory_order_relaxed)) {
-                    if (seen != kUnreached) {
-                        break;
-                    }
-                }
-
-                const bool claimed = seen == kUnreached;
+                const uint previous = atomic_fetch_or_explicit(&visited[word], bit, memory_order_relaxed);
+                const bool claimed = (previous & bit) == 0u;
 
                 if (claimed) {
+                    atomic_fetch_or_explicit(&nextFrontier[word], bit, memory_order_relaxed);
+                    level[next] = round + 1;
                     parents[next] = uint2(screen, button);  // only the claiming thread writes it
                     atomic_store_explicit(&grew, 1u, memory_order_relaxed);
                 }
             }
         }
 
-        // Every claim and flag is in; every thread reads the flag before thread 0 resets it, and
-        // the reset lands before the next round can set it again.
-        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
         const bool anyNew = atomic_load_explicit(&grew, memory_order_relaxed) != 0;
 
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -398,6 +622,10 @@ bool press(thread ulong& display, Day05Button button) {
             break;
         }
 
+        for (uint word = tid; word < kWords; word += threads) {
+            frontier[word] = atomic_load_explicit(&nextFrontier[word], memory_order_relaxed);
+            atomic_store_explicit(&nextFrontier[word], 0u, memory_order_relaxed);
+        }
         if (tid == 0) {
             atomic_store_explicit(&grew, 0u, memory_order_relaxed);
         }
@@ -407,9 +635,10 @@ bool press(thread ulong& display, Day05Button button) {
     uint reachedSum = 0;
 
     for (uint screen = tid; screen < DAY05_SCREEN; screen += threads) {
-        const bool reached = atomic_load_explicit(level + screen, memory_order_relaxed) != kUnreached;
+        const bool reached =
+            (atomic_load_explicit(&visited[screen >> 5], memory_order_relaxed) & (1u << (screen & 31u))) != 0u;
 
-        reachedSum += reached ? screen : 0;
+        reachedSum += reached ? screen : 0u;
     }
 
     aoc::reduceAdd64(reachedSum, total);

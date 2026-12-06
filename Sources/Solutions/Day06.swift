@@ -74,44 +74,38 @@ public final class Day06: Solution, Sendable {
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
-        let wires = try Self.parse(input.text)
-        var index: [Int: Int] = [:]
-        var lightIDs: [UInt32] = []
-        func light(_ id: Int) -> Int {
-            if let known = index[id] {
-                return known
+        let graph = try Self.parseGraph(input.text)
+        ids = gpu.buffer(graph.ids, label: "ids")
+        offsets = gpu.buffer(
+            capacity: graph.ids.count + 1,
+            of: UInt32.self,
+            label: "offsets"
+        ) { dst in
+            var running: UInt32 = 0
+            dst[0] = 0
+            for (index, degree) in graph.degrees.enumerated() {
+                running += UInt32(degree)
+                dst[index + 1] = running
             }
-            index[id] = lightIDs.count
-            lightIDs.append(UInt32(id))
-            return lightIDs.count - 1
+            return graph.ids.count + 1
         }
-        var adjacent: [Set<Int>] = []
-        for (from, to) in wires {
-            let a = light(from)
-            let b = light(to)
-            while adjacent.count < lightIDs.count { adjacent.append([]) }
-            adjacent[a].insert(b)
-            adjacent[b].insert(a)
+        neighbors = gpu.buffer(
+            capacity: max(graph.edgeCount, 1),
+            of: UInt32.self,
+            label: "neighbors"
+        ) { dst in
+            var write = 0
+            for light in graph.degrees.indices {
+                let adj = graph.adjacent[light]
+                for slot in 0..<Int(graph.degrees[light]) {
+                    dst[write] = adj[slot]
+                    write += 1
+                }
+            }
+            return write
         }
-        guard lightIDs.count >= 4 else {
-            throw SolutionError.malformedInput("too few lights for a grid")
-        }
-        guard adjacent.allSatisfy({ (2...4).contains($0.count) }) else {
-            throw SolutionError.malformedInput(
-                "a light with fewer than two or more than four wires"
-            )
-        }
-        var starts: [UInt32] = [0]
-        var flat: [UInt32] = []
-        for wired in adjacent {
-            flat += wired.sorted().map(UInt32.init)
-            starts.append(UInt32(flat.count))
-        }
-        ids = gpu.buffer(lightIDs, label: "ids")
-        offsets = gpu.buffer(starts, label: "offsets")
-        neighbors = gpu.buffer(flat, label: "neighbors")
         distance = gpu.buffer(
-            count: Int(DAY06_CORNERS) * lightIDs.count,
+            uninitializedCount: Int(DAY06_CORNERS) * graph.ids.count,
             of: UInt32.self,
             label: "distance"
         )
@@ -120,23 +114,170 @@ public final class Day06: Solution, Sendable {
         orientPipeline = try gpu.kernel("day06_orient")
     }
 
-    /// Every `a-b,c,...` line as wires (a, b), (a, c), ...
-    static func parse(_ text: String) throws -> [(Int, Int)] {
-        var wires: [(Int, Int)] = []
-        for line in text.split(whereSeparator: \.isNewline) where !line.allSatisfy(\.isWhitespace) {
-            let parts = line.split(separator: "-", maxSplits: 1)
-            guard parts.count == 2, let from = Int(parts[0].trimmingWhitespace()) else {
-                throw SolutionError.malformedInput("bad line: \(line.prefix(30))")
-            }
-            for to in parts[1].split(separator: ",") {
-                guard let to = Int(to.trimmingWhitespace()), to != from else {
-                    throw SolutionError.malformedInput("bad line: \(line.prefix(30))")
-                }
-                wires.append((from, to))
-            }
+    private struct ParsedGraph {
+        var ids: [UInt32] = []
+        var adjacent: [SIMD4<UInt32>] = []
+        var degrees: [UInt8] = []
+        var edgeCount = 0
+
+        /// Direct lookup for typical AoC light IDs (< 4096) avoids dictionary hashing.
+        private static let directLimit = 4096
+        private var directIndex = [Int32](repeating: -1, count: directLimit)
+        private var overflowIndex: [UInt32: Int] = [:]
+
+        init(estimatedLights: Int) {
+            ids.reserveCapacity(estimatedLights)
+            adjacent.reserveCapacity(estimatedLights)
+            degrees.reserveCapacity(estimatedLights)
         }
-        guard !wires.isEmpty else { throw SolutionError.malformedInput("no wires") }
-        return wires
+
+        mutating func index(of id: UInt32) -> Int {
+            if id < UInt32(Self.directLimit) {
+                let slot = Int(id)
+                let existing = directIndex[slot]
+                if existing >= 0 {
+                    return Int(existing)
+                }
+                let created = ids.count
+                directIndex[slot] = Int32(created)
+                ids.append(id)
+                adjacent.append(.zero)
+                degrees.append(0)
+                return created
+            }
+            if let existing = overflowIndex[id] {
+                return existing
+            }
+            let created = ids.count
+            overflowIndex[id] = created
+            ids.append(id)
+            adjacent.append(.zero)
+            degrees.append(0)
+            return created
+        }
+
+        mutating func addWire(_ from: UInt32, _ to: UInt32) throws {
+            guard from != to else {
+                throw SolutionError.malformedInput("self-wired light \(from)")
+            }
+            let a = index(of: from)
+            let b = index(of: to)
+            try insertNeighbor(UInt32(b), into: a)
+            try insertNeighbor(UInt32(a), into: b)
+        }
+
+        private mutating func insertNeighbor(_ neighbor: UInt32, into light: Int) throws {
+            let count = Int(degrees[light])
+            for slot in 0..<count where adjacent[light][slot] == neighbor {
+                return
+            }
+            guard count < 4 else {
+                throw SolutionError.malformedInput(
+                    "a light with fewer than two or more than four wires"
+                )
+            }
+            adjacent[light][count] = neighbor
+            degrees[light] = UInt8(count + 1)
+            edgeCount += 1
+        }
+    }
+
+    /// Parses `a-b,c,...` lines directly from UTF-8 bytes into dense IDs and inline 4-neighbor slots.
+    private static func parseGraph(_ text: String) throws -> ParsedGraph {
+        let utf8 = text.utf8
+        var graph = ParsedGraph(estimatedLights: max(utf8.count / 12, 16))
+        var cursor = utf8.startIndex
+        let end = utf8.endIndex
+
+        while cursor < end {
+            skipHorizontalSpace(&cursor, end: end, in: utf8)
+            if cursor == end {
+                break
+            }
+            if utf8[cursor] == UInt8(ascii: "\n") || utf8[cursor] == UInt8(ascii: "\r") {
+                utf8.formIndex(after: &cursor)
+                continue
+            }
+            try parseLine(&cursor, end: end, in: utf8, into: &graph)
+        }
+
+        guard graph.edgeCount > 0 else {
+            throw SolutionError.malformedInput("no wires")
+        }
+        guard graph.ids.count >= 4 else {
+            throw SolutionError.malformedInput("too few lights for a grid")
+        }
+        guard graph.degrees.allSatisfy({ $0 >= 2 }) else {
+            throw SolutionError.malformedInput(
+                "a light with fewer than two or more than four wires"
+            )
+        }
+        return graph
+    }
+
+    private static func parseLine(
+        _ cursor: inout String.UTF8View.Index,
+        end: String.UTF8View.Index,
+        in utf8: String.UTF8View,
+        into graph: inout ParsedGraph
+    ) throws {
+        let from = try parseID(&cursor, end: end, in: utf8)
+        skipHorizontalSpace(&cursor, end: end, in: utf8)
+        guard cursor < end, utf8[cursor] == UInt8(ascii: "-") else {
+            throw SolutionError.malformedInput("missing '-' in wire line")
+        }
+        utf8.formIndex(after: &cursor)
+
+        while true {
+            skipHorizontalSpace(&cursor, end: end, in: utf8)
+            let to = try parseID(&cursor, end: end, in: utf8)
+            try graph.addWire(from, to)
+            skipHorizontalSpace(&cursor, end: end, in: utf8)
+            guard cursor < end, utf8[cursor] == UInt8(ascii: ",") else {
+                break
+            }
+            utf8.formIndex(after: &cursor)
+        }
+        if cursor < end {
+            guard utf8[cursor] == UInt8(ascii: "\n") || utf8[cursor] == UInt8(ascii: "\r") else {
+                throw SolutionError.malformedInput(
+                    "unexpected '\(Character(Unicode.Scalar(utf8[cursor])))' in wire line"
+                )
+            }
+            utf8.formIndex(after: &cursor)
+        }
+    }
+
+    private static func skipHorizontalSpace(
+        _ cursor: inout String.UTF8View.Index,
+        end: String.UTF8View.Index,
+        in utf8: String.UTF8View
+    ) {
+        while cursor < end, utf8[cursor] == UInt8(ascii: " ") || utf8[cursor] == UInt8(ascii: "\t")
+        {
+            utf8.formIndex(after: &cursor)
+        }
+    }
+
+    private static func parseID(
+        _ cursor: inout String.UTF8View.Index,
+        end: String.UTF8View.Index,
+        in utf8: String.UTF8View
+    ) throws -> UInt32 {
+        var value: UInt64 = 0
+        var digits = 0
+        while cursor < end, Parse.isDigit(utf8[cursor]) {
+            value = value * 10 + UInt64(utf8[cursor] - UInt8(ascii: "0"))
+            guard value <= UInt64(UInt32.max) else {
+                throw SolutionError.malformedInput("light ID overflows UInt32")
+            }
+            digits += 1
+            utf8.formIndex(after: &cursor)
+        }
+        guard digits > 0 else {
+            throw SolutionError.malformedInput("expected light ID")
+        }
+        return UInt32(value)
     }
 
     public func part1() throws -> String {

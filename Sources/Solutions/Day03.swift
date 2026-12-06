@@ -31,12 +31,12 @@ public final class Day03: Solution {
 
             • **Parse** the map into a byte grid (1 for a tree) and a list of tree positions, \
             both shared GPU buffers.
-            • **One GPU thread per pair of trees** (`day03_squares`): keep pairs on the same row, \
-            left to right, and check the two cells above.
+            • **One GPU thread per tree** (`day03_axis_squares`): scan later trees on the same \
+            row, left to right, and check the two cells straight above.
             • **Reduce:** `simd_sum` adds up the squares in each SIMD-group, and one 64-bit \
             atomic add per group gives the total.
 
-            Cost: O(trees²) checks, each O(1) and all of them parallel.
+            Cost: O(trees · width) checks, each O(1) and all of them parallel.
             """
             : """
             **Try every pair of trees as an edge of a square, at any angle.**
@@ -45,9 +45,9 @@ public final class Day03: Solution {
             turning it a quarter gives `w = (dy, −dx)`, and the other corners are `q + w` and \
             `p + w`.
 
-            • **The same kernel** (`day03_squares`) as part 1, without the same-row rule.
-            • **One GPU thread per pair of trees** checks the two corners in the byte grid, and \
-            a SIMD-group sum plus one 64-bit atomic add per group counts the squares.
+            • **One GPU thread per pair of trees** (`day03_squares`) checks the two corners in \
+            the byte grid, and a SIMD-group sum plus one 64-bit atomic add per group counts the \
+            squares.
 
             Cost: O(trees²) checks, each O(1) and all of them parallel. No square is found twice, \
             so nothing needs to be deduplicated.
@@ -62,52 +62,100 @@ public final class Day03: Solution {
     let width: Int
     let height: Int
     private let total: GPUBuffer<UInt32>
+    private let axisSquares: any MTLComputePipelineState
     private let squares: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
-        let lines = input.lines
-        let width = lines.first?.utf8.count ?? 0
-        let height = lines.count
-        guard lines.allSatisfy({ $0.utf8.count == width }) else {
-            throw SolutionError.malformedInput("rows have different lengths")
+        let parsed = try Self.parseMap(input.text, gpu: gpu)
+        (width, height) = (parsed.width, parsed.height)
+        grid = parsed.grid
+        trees = parsed.trees
+        total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
+        axisSquares = try gpu.kernel("day03_axis_squares")
+        squares = try gpu.kernel("day03_squares")
+    }
+
+    private static func parseMap(
+        _ text: String,
+        gpu: GPU
+    ) throws -> (width: Int, height: Int, grid: GPUBuffer<UInt8>, trees: GPUBuffer<SIMD2<Int32>>) {
+        let utf8 = text.utf8
+        // Drop trailing newlines (same as `Input.lines`), keeping blank lines inside the map so
+        // they fail the rectangular check.
+        var end = utf8.endIndex
+        while end > utf8.startIndex, utf8[utf8.index(before: end)] == UInt8(ascii: "\n") {
+            end = utf8.index(before: end)
         }
-        (self.width, self.height) = (width, height)
-        // Parse straight into .storageModeShared GPU buffers in one pass (no intermediate Swift arrays).
-        grid = gpu.buffer(uninitializedCount: width * height, of: UInt8.self, label: "grid")
+        let content = utf8[..<end]
+        guard !content.isEmpty else {
+            return (
+                0,
+                0,
+                gpu.buffer(uninitializedCount: 0, of: UInt8.self, label: "grid"),
+                gpu.buffer(uninitializedCount: 0, of: SIMD2<Int32>.self, label: "trees")
+            )
+        }
+
+        let firstNewline = content.firstIndex(of: UInt8(ascii: "\n")) ?? end
+        let width = content.distance(from: content.startIndex, to: firstNewline)
+        let maxCells = content.count
+        let grid = gpu.buffer(uninitializedCount: maxCells, of: UInt8.self, label: "grid")
         let cells = grid.contents
-        trees = try gpu.buffer(
-            capacity: max(width * height, 1),
+        var rowCount = 0
+        let trees = try gpu.buffer(
+            capacity: maxCells,
             of: SIMD2<Int32>.self,
             label: "trees"
         ) { dst in
-            var cellIndex = 0
-            var treeCount = 0
-            for (y, line) in lines.enumerated() {
-                var x = 0
-                for byte in line.utf8 {
-                    switch byte {
-                    case UInt8(ascii: "#"):
-                        cells[cellIndex] = 1
-                        dst[treeCount] = SIMD2(Int32(x), Int32(y))
-                        treeCount += 1
-
-                    case UInt8(ascii: "."):
-                        cells[cellIndex] = 0
-
-                    default:
-                        throw SolutionError.malformedInput(
-                            "unexpected '\(Character(Unicode.Scalar(byte)))' in map"
-                        )
-                    }
-                    cellIndex += 1
-                    x += 1
-                }
-            }
-            return treeCount
+            try fillGrid(content, width: width, cells: cells, trees: dst, rowCount: &rowCount)
         }
-        total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
-        squares = try gpu.kernel("day03_squares")
+        return (width, rowCount, grid, trees)
+    }
+
+    private static func fillGrid(
+        _ content: Substring.UTF8View,
+        width: Int,
+        cells: UnsafeMutableBufferPointer<UInt8>,
+        trees: UnsafeMutableBufferPointer<SIMD2<Int32>>,
+        rowCount: inout Int
+    ) throws -> Int {
+        var cellIndex = 0
+        var treeCount = 0
+        var x = 0
+        var y = 0
+        for byte in content {
+            switch byte {
+            case UInt8(ascii: "#"):
+                cells[cellIndex] = 1
+                trees[treeCount] = SIMD2(Int32(x), Int32(y))
+                treeCount += 1
+                cellIndex += 1
+                x += 1
+
+            case UInt8(ascii: "."):
+                cells[cellIndex] = 0
+                cellIndex += 1
+                x += 1
+
+            case UInt8(ascii: "\n"):
+                guard x == width else {
+                    throw SolutionError.malformedInput("rows have different lengths")
+                }
+                x = 0
+                y += 1
+
+            default:
+                throw SolutionError.malformedInput(
+                    "unexpected '\(Character(Unicode.Scalar(byte)))' in map"
+                )
+            }
+        }
+        guard x == width else {
+            throw SolutionError.malformedInput("rows have different lengths")
+        }
+        rowCount = y + 1
+        return treeCount
     }
 
     public func part1() throws -> String {
@@ -131,15 +179,26 @@ public final class Day03: Solution {
             rotated: rotated ? 1 : 0
         )
         try gpu.run("Day03 part \(rotated ? 2 : 1)") { encoder in
-            encoder.dispatch(
-                squares,
-                width: trees.count,
-                height: trees.count,
-                .buffer(trees),
-                .buffer(grid),
-                .buffer(total),
-                .value(params)
-            )
+            if rotated {
+                encoder.dispatch(
+                    squares,
+                    width: trees.count,
+                    height: trees.count,
+                    .buffer(trees),
+                    .buffer(grid),
+                    .buffer(total),
+                    .value(params)
+                )
+            } else {
+                encoder.dispatch(
+                    axisSquares,
+                    count: trees.count,
+                    .buffer(trees),
+                    .buffer(grid),
+                    .buffer(total),
+                    .value(params)
+                )
+            }
         }
         return total.uint64()
     }

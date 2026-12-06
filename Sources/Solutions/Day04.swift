@@ -43,11 +43,11 @@ public final class Day04: Solution, Sendable {
             The parsed color buffer already holds the barcodes back to back without newlines, so \
             it *is* the giant barcode; no extra work.
 
-            • **One GPU thread per candidate period** `p = 1 … length` (`day04_giant`) runs the \
-            same test as part 1 over the whole barcode.
-            • **Atomic min:** a thread whose period fits lowers `best` with \
-            `atomic_fetch_min`. Threads check `best` first and skip periods longer than one that \
-            already fits, and most others stop at their first clash.
+            • **One SIMD-group per candidate period** `p = 1 … length − 1` (`day04_giant`) checks \
+            positions in coalesced 32-byte waves over the whole barcode, bailing together via \
+            `simd_any` at the first clash.
+            • **Atomic min:** when a period fits, lane 0 lowers `best` with `atomic_fetch_min`. \
+            Groups broadcast `best` and skip periods longer than one that already fits.
 
             Cost: O(length) per candidate at worst, usually far less, all candidates in parallel.
             """
@@ -166,8 +166,16 @@ public final class Day04: Solution, Sendable {
     public func part2() throws -> String {
         best[0] = UInt32(length)  // the whole barcode always works as its own instructions
         let params = Day04Params(count: UInt32(length))
+        // One SIMD-group per candidate period 1..<length checks positions in coalesced 32-byte waves.
+        let candidates = max(length - 1, 0)
         try gpu.run("Day04 part 2") { encoder in
-            encoder.dispatch(giant, count: length, .buffer(colors), .buffer(best), .value(params))
+            encoder.dispatch(
+                giant,
+                count: candidates * giant.threadExecutionWidth,
+                .buffer(colors),
+                .buffer(best),
+                .value(params)
+            )
         }
         return "\(best[0])"
     }

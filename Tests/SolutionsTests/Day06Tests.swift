@@ -19,9 +19,11 @@ struct Day06Tests {
     }
 
     @Test func rejectsMalformedInput() throws {
-        #expect(throws: SolutionError.self) { _ = try Day06(input: "", gpu: .shared) }
-        #expect(throws: SolutionError.self) { _ = try Day06(input: "1-x", gpu: .shared) }
-        #expect(throws: SolutionError.self) { _ = try Day06(input: "1-1", gpu: .shared) }
+        for bad in ["", "1-x", "1-1", "-1-2", "1-4294967296", "1-2,", "1-"] {
+            #expect(throws: SolutionError.self, "\(bad)") {
+                _ = try Day06(input: Input(bad), gpu: .shared)
+            }
+        }
         // A 2x3 grid: four corners, but no single middle.
         let notSquare = try Day06(input: "1-2,4\n2-3,5\n3-6\n4-5\n5-6", gpu: .shared)
         #expect(throws: SolutionError.self) { _ = try notSquare.part1() }

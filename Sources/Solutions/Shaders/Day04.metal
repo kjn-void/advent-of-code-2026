@@ -96,23 +96,60 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
 ///   params [buffer(2)]  `Day04Params { count }` = length of the giant barcode.
 ///
 /// GPU computation:
-///   Thread `i` tests the period `p = i + 1` with the same nearest-readable-color check as part 1,
-///   over the whole barcode. It skips the test if `best` is already at or below `p`, and lowers
-///   `best` with `atomic_fetch_min` if `p` fits. The minimum over all threads is the answer, no
-///   matter in which order they finish.
+///   One SIMD-group tests each candidate period `p = gid / simdWidth + 1` in coalesced 32-byte
+///   waves over the whole barcode. All lanes share `best` via `simd_broadcast_first` so exits stay
+///   uniform, bail together via `simd_any` on the first clash, and lane 0 lowers `best` with
+///   `atomic_fetch_min` when every position agrees.
 ///
 /// Output -> Final answer (`Day04.part2`):
 ///   CPU reads `best[0]` directly as the Part 2 answer.
 [[kernel]] void day04_giant(const device uchar* colors [[buffer(0)]], device atomic_uint* best [[buffer(1)]],
-                            constant Day04Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
-    const uint period = i + 1;
-    const uint bestSoFar = atomic_load_explicit(best, memory_order_relaxed);
+                            constant Day04Params& params [[buffer(2)]], uint gid [[thread_position_in_grid]],
+                            uint lane [[thread_index_in_simdgroup]], uint simdWidth [[threads_per_simdgroup]]) {
+    constexpr uchar kUnreadable = 0;  // `?`
+    const uint period = gid / simdWidth + 1;
+    const uint initialBest = simd_broadcast_first(atomic_load_explicit(best, memory_order_relaxed));
 
-    if (period >= params.count || period >= bestSoFar) {
+    if (period >= params.count || period >= initialBest) {
         return;
     }
 
-    if (repeatsEvery(colors, params.count, period)) {
+    for (uint base = period; base < params.count; base += simdWidth) {
+        const uint i = base + lane;
+        bool clashed = false;
+
+        if (i < params.count) {
+            const uchar color = colors[i];
+
+            if (color != kUnreadable) {
+                for (uint earlier = i - period;; earlier -= period) {
+                    const uchar prior = colors[earlier];
+
+                    if (prior != kUnreadable) {
+                        clashed = prior != color;
+                        break;
+                    }
+                    if (earlier < period) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (simd_any(clashed)) {
+            return;
+        }
+
+        if (((base - period) & 255u) == 0u) {
+            const uint bestSoFar = simd_broadcast_first(atomic_load_explicit(best, memory_order_relaxed));
+
+            if (period >= bestSoFar) {
+                return;
+            }
+        }
+    }
+
+    if (lane == 0) {
         atomic_fetch_min_explicit(best, period, memory_order_relaxed);
     }
 }

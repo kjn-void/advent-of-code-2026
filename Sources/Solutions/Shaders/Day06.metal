@@ -23,9 +23,8 @@ using namespace metal;
 ///
 /// GPU computation (exactly one threadgroup; barriers separate the stages and rounds):
 ///   1. Every distance starts unreached; each light with two wires is a corner and claims a row.
-///   2. Round r: every light r wires from a corner marks its unreached neighbours r + 1 for that
-///      corner. Writers in the same round all write r + 1, so no compare-exchange is needed. The
-///      rounds stop once one adds nothing.
+///   2. Round r: every light r wires from any corner marks its unreached neighbours r + 1. Grids
+///      up to `kMaxLocalLights` run the entire flood in threadgroup memory, then copy out once.
 ///   3. Light (row, col) of an n x n grid is row + col, row + (n-1-col), ... wires from the corners;
 ///      only the middle light has all four equal. The same pass notes where part 2's anchor and
 ///      target lights are.
@@ -34,20 +33,37 @@ using namespace metal;
 ///   CPU to reject input that is not a square grid. Part 2 -> `day06_orient` (`distance`,
 ///   `cornerLight`, `anchorLight`).
 [[kernel]] void day06_flood(const device uint* offsets [[buffer(0)]], const device uint* neighbors [[buffer(1)]],
-                            const device uint* ids [[buffer(2)]], device uint* distance [[buffer(3)]],
+                            const device uint* ids [[buffer(2)]], device atomic_uint* distance [[buffer(3)]],
                             device Day06Result* result [[buffer(4)]], constant Day06Params& params [[buffer(5)]],
                             uint tid [[thread_index_in_threadgroup]], uint threads [[threads_per_threadgroup]]) {
     constexpr uint kUnreached = 0xFFFFFFFFu;
     constexpr uint kCornerWires = 2;
+    // 2040 * 4 * 4 = 32,640 bytes, leaving headroom inside Metal's 32 KB threadgroup memory limit.
+    constexpr uint kMaxLocalLights = 2040;
     const uint lights = params.lights;
-    device atomic_uint* corners = reinterpret_cast<device atomic_uint*>(&result->corners);
+    const bool useLocal = lights <= kMaxLocalLights;
+
+    threadgroup atomic_uint localDist[kMaxLocalLights * DAY06_CORNERS];
+    threadgroup atomic_uint cornerCount;
+    threadgroup atomic_uint matchCount;
+    threadgroup atomic_uint foundCount;
     threadgroup atomic_uint grew;  // whether the current round reached any new light
 
     if (tid == 0) {
+        atomic_store_explicit(&cornerCount, 0u, memory_order_relaxed);
+        atomic_store_explicit(&matchCount, 0u, memory_order_relaxed);
+        atomic_store_explicit(&foundCount, 0u, memory_order_relaxed);
         atomic_store_explicit(&grew, 0u, memory_order_relaxed);
     }
-    for (uint i = tid; i < DAY06_CORNERS * lights; i += threads) {
-        distance[i] = kUnreached;
+
+    if (useLocal) {
+        for (uint i = tid; i < DAY06_CORNERS * lights; i += threads) {
+            atomic_store_explicit(&localDist[i], kUnreached, memory_order_relaxed);
+        }
+    } else {
+        for (uint i = tid; i < DAY06_CORNERS * lights; i += threads) {
+            atomic_store_explicit(&distance[i], kUnreached, memory_order_relaxed);
+        }
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
@@ -59,61 +75,124 @@ using namespace metal;
             continue;
         }
 
-        const uint corner = atomic_fetch_add_explicit(corners, 1u, memory_order_relaxed);
+        const uint corner = atomic_fetch_add_explicit(&cornerCount, 1u, memory_order_relaxed);
 
         if (corner < DAY06_CORNERS) {
-            distance[corner * lights + light] = 0;
+            if (useLocal) {
+                atomic_store_explicit(&localDist[light * DAY06_CORNERS + corner], 0u, memory_order_relaxed);
+            } else {
+                atomic_store_explicit(&distance[corner * lights + light], 0u, memory_order_relaxed);
+            }
             result->cornerLight[corner] = light;
         }
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
-    const uint cornerCount = atomic_load_explicit(corners, memory_order_relaxed);
+    const uint cornersFound = atomic_load_explicit(&cornerCount, memory_order_relaxed);
 
-    if (cornerCount != DAY06_CORNERS) {
+    if (tid == 0) {
+        result->corners = cornersFound;
+    }
+    if (cornersFound != DAY06_CORNERS) {
         return;  // every thread sees the same count, so all leave together; the CPU rejects it
     }
 
     // 2. Grow all four searches one ring per round.
-    for (uint round = 0;; ++round) {
-        for (uint i = tid; i < DAY06_CORNERS * lights; i += threads) {
-            if (distance[i] != round) {
-                continue;
-            }
+    if (useLocal) {
+        for (uint round = 0;; ++round) {
+            for (uint light = tid; light < lights; light += threads) {
+                const uint base = light * DAY06_CORNERS;
+                uint activeMask = 0u;
 
-            const uint row = i - i % lights;  // this corner's row of `distance`
-            const uint light = i - row;
+                for (uint corner = 0; corner < DAY06_CORNERS; ++corner) {
+                    if (atomic_load_explicit(&localDist[base + corner], memory_order_relaxed) == round) {
+                        activeMask |= 1u << corner;
+                    }
+                }
+                if (activeMask == 0u) {
+                    continue;
+                }
 
-            for (uint k = offsets[light]; k < offsets[light + 1]; ++k) {
-                const uint next = row + neighbors[k];
+                const uint start = offsets[light];
+                const uint end = offsets[light + 1];
 
-                if (distance[next] == kUnreached) {
-                    distance[next] = round + 1;
-                    atomic_store_explicit(&grew, 1u, memory_order_relaxed);
+                for (uint k = start; k < end; ++k) {
+                    const uint nextBase = neighbors[k] * DAY06_CORNERS;
+
+                    for (uint corner = 0; corner < DAY06_CORNERS; ++corner) {
+                        if ((activeMask & (1u << corner)) == 0u) {
+                            continue;
+                        }
+                        if (atomic_load_explicit(&localDist[nextBase + corner], memory_order_relaxed) == kUnreached) {
+                            atomic_store_explicit(&localDist[nextBase + corner], round + 1, memory_order_relaxed);
+                            atomic_store_explicit(&grew, 1u, memory_order_relaxed);
+                        }
+                    }
                 }
             }
-        }
 
-        // Every write and flag is in; every thread reads the flag before thread 0 resets it, and
-        // the reset lands before the next round can set it again.
-        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-        const bool anyNew = atomic_load_explicit(&grew, memory_order_relaxed) != 0;
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            const bool anyNew = atomic_load_explicit(&grew, memory_order_relaxed) != 0;
 
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (!anyNew) {
-            break;
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            if (!anyNew) {
+                break;
+            }
+            if (tid == 0) {
+                atomic_store_explicit(&grew, 0u, memory_order_relaxed);
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
         }
+    } else {
+        for (uint round = 0;; ++round) {
+            for (uint light = tid; light < lights; light += threads) {
+                uint activeMask = 0u;
 
-        if (tid == 0) {
-            atomic_store_explicit(&grew, 0u, memory_order_relaxed);
+                for (uint corner = 0; corner < DAY06_CORNERS; ++corner) {
+                    if (atomic_load_explicit(&distance[corner * lights + light], memory_order_relaxed) == round) {
+                        activeMask |= 1u << corner;
+                    }
+                }
+                if (activeMask == 0u) {
+                    continue;
+                }
+
+                const uint start = offsets[light];
+                const uint end = offsets[light + 1];
+
+                for (uint k = start; k < end; ++k) {
+                    const uint nextLight = neighbors[k];
+
+                    for (uint corner = 0; corner < DAY06_CORNERS; ++corner) {
+                        if ((activeMask & (1u << corner)) == 0u) {
+                            continue;
+                        }
+                        const uint slot = corner * lights + nextLight;
+
+                        if (atomic_load_explicit(&distance[slot], memory_order_relaxed) == kUnreached) {
+                            atomic_store_explicit(&distance[slot], round + 1, memory_order_relaxed);
+                            atomic_store_explicit(&grew, 1u, memory_order_relaxed);
+                        }
+                    }
+                }
+            }
+
+            threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+            const bool anyNew = atomic_load_explicit(&grew, memory_order_relaxed) != 0;
+
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            if (!anyNew) {
+                break;
+            }
+            if (tid == 0) {
+                atomic_store_explicit(&grew, 0u, memory_order_relaxed);
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
         }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 
-    // 3. The middle is the same distance from every corner.
-    device atomic_uint* matches = reinterpret_cast<device atomic_uint*>(&result->matches);
-    device atomic_uint* found = reinterpret_cast<device atomic_uint*>(&result->found);
-
+    // 3. Copy local distances out (for `day06_orient` and the visualizer), locate anchors/target,
+    //    and find the middle light (same distance from every corner).
     for (uint light = tid; light < lights; light += threads) {
         const uint id = ids[light];
 
@@ -122,21 +201,44 @@ using namespace metal;
 
             if (id == wanted) {
                 result->anchorLight[k] = light;
-                atomic_fetch_add_explicit(found, 1u, memory_order_relaxed);
+                atomic_fetch_add_explicit(&foundCount, 1u, memory_order_relaxed);
             }
         }
 
-        const uint fromFirst = distance[light];
-        bool balanced = fromFirst != kUnreached;
+        uint fromFirst = 0;
+        bool balanced = false;
 
-        for (uint corner = 1; corner < DAY06_CORNERS; ++corner) {
-            balanced = balanced && distance[corner * lights + light] == fromFirst;
+        if (useLocal) {
+            const uint base = light * DAY06_CORNERS;
+
+            fromFirst = atomic_load_explicit(&localDist[base], memory_order_relaxed);
+            atomic_store_explicit(&distance[light], fromFirst, memory_order_relaxed);
+            balanced = fromFirst != kUnreached;
+            for (uint corner = 1; corner < DAY06_CORNERS; ++corner) {
+                const uint d = atomic_load_explicit(&localDist[base + corner], memory_order_relaxed);
+
+                atomic_store_explicit(&distance[corner * lights + light], d, memory_order_relaxed);
+                balanced = balanced && d == fromFirst;
+            }
+        } else {
+            fromFirst = atomic_load_explicit(&distance[light], memory_order_relaxed);
+            balanced = fromFirst != kUnreached;
+            for (uint corner = 1; corner < DAY06_CORNERS; ++corner) {
+                balanced = balanced &&
+                           atomic_load_explicit(&distance[corner * lights + light], memory_order_relaxed) == fromFirst;
+            }
         }
 
         if (balanced) {
-            atomic_fetch_add_explicit(matches, 1u, memory_order_relaxed);
+            atomic_fetch_add_explicit(&matchCount, 1u, memory_order_relaxed);
             result->middle = id;
         }
+    }
+
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid == 0) {
+        result->matches = atomic_load_explicit(&matchCount, memory_order_relaxed);
+        result->found = atomic_load_explicit(&foundCount, memory_order_relaxed);
     }
 }
 
@@ -173,6 +275,7 @@ int2 orient(int2 p, uint orientation) {
 ///   `side`, `neighborCorner`, `orientation`, `spacing` and the offset, for the visualization.
 [[kernel]] void day06_orient(const device uint* distance [[buffer(0)]], device Day06Result* result [[buffer(1)]],
                              constant Day06Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    constexpr uint kUnreached = 0xFFFFFFFFu;
     constexpr uint kTarget = DAY06_ANCHORS;  // `anchorLight` holds the anchors, then the target
     constexpr uint kOrientations = 8;
     const uint lights = params.lights;
@@ -182,7 +285,7 @@ int2 orient(int2 p, uint orientation) {
     }
 
     // 1. The nearest other corner shares an edge with corner 0.
-    uint side = 0xFFFFFFFFu;
+    uint side = kUnreached;
     uint neighborCorner = 1;
 
     for (uint corner = 1; corner < DAY06_CORNERS; ++corner) {
@@ -192,6 +295,10 @@ int2 orient(int2 p, uint orientation) {
             side = wires;
             neighborCorner = corner;
         }
+    }
+
+    if (side == kUnreached) {
+        return;  // disconnected graph: corner 0 cannot reach any other corner
     }
 
     result->side = side;
@@ -204,8 +311,15 @@ int2 orient(int2 p, uint orientation) {
 
     for (uint k = 0; k <= kTarget; ++k) {
         const uint light = result->anchorLight[k];
-        const int fromFirst = int(distance[light]);
-        const int fromNeighbor = int(distance[neighborCorner * lights + light]);
+        const uint rawFirst = distance[light];
+        const uint rawNeighbor = distance[neighborCorner * lights + light];
+
+        if (rawFirst == kUnreached || rawNeighbor == kUnreached) {
+            return;  // disconnected anchor or target
+        }
+
+        const int fromFirst = int(rawFirst);
+        const int fromNeighbor = int(rawNeighbor);
 
         grid[k] = int2(fromFirst + fromNeighbor - int(side), fromFirst - fromNeighbor + int(side)) / 2;
     }
