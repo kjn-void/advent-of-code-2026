@@ -427,6 +427,7 @@ Single run (fresh instance per iteration: parse, allocate, solve, free):
 | Day 04 | 61.0 µs | 207.1 µs | 7.3 µs | 451.2 µs | 227.9 µs | 572.4 µs | 865 |
 | Day 05 | 32.7 µs | 162.1 µs | 24.0 µs | 295.4 µs | 145.3 µs | 457.9 µs | 1085 |
 | Day 06 | 125.6 µs | 443.0 µs | 169.6 µs | 448.9 µs | 166.3 µs | 751.4 µs | 664 |
+| Day 07 | 328.2 µs | 547.9 µs | 93.1 µs | 1.23 ms | 662.6 µs | 1.44 ms | 349 |
 
 Stream (one instance, buffers reused; only the part runs):
 
@@ -441,3 +442,4 @@ Stream (one instance, buffers reused; only the part runs):
 | Day 04 | 111.8 µs | 6.6 µs | 356.8 µs | 228.0 µs | 482.6 µs | 1026 |
 | Day 05 | 139.5 µs | 23.4 µs | 252.6 µs | 145.2 µs | 414.6 µs | 1201 |
 | Day 06 | 289.3 µs | 164.2 µs | 293.3 µs | 166.5 µs | 587.3 µs | 851 |
+| Day 07 | 189.7 µs | 68.5 µs | 835.4 µs | 663.4 µs | 1.04 ms | 485 |
