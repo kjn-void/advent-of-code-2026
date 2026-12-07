@@ -395,6 +395,7 @@ Single run (fresh instance per iteration: parse, allocate, solve, free):
 | Day 04 | 82.2 µs | 293.9 µs | 14.9 µs | 624.4 µs | 320.2 µs | 834.9 µs | 591 |
 | Day 05 | 46.6 µs | 267.6 µs | 49.6 µs | 504.9 µs | 247.5 µs | 776.8 µs | 638 |
 | Day 06 | 207.0 µs | 687.8 µs | 265.9 µs | 697.6 µs | 265.7 µs | 1.13 ms | 440 |
+| Day 07 | 561.1 µs | 900.6 µs | 119.7 µs | 1.92 ms | 1.03 ms | 2.21 ms | 226 |
 
 Stream (one instance, buffers reused; only the part runs):
 
@@ -409,6 +410,7 @@ Stream (one instance, buffers reused; only the part runs):
 | Day 04 | 173.9 µs | 11.3 µs | 493.7 µs | 316.9 µs | 734.4 µs | 675 |
 | Day 05 | 241.3 µs | 45.4 µs | 453.2 µs | 246.4 µs | 705.9 µs | 701 |
 | Day 06 | 435.5 µs | 229.8 µs | 442.9 µs | 238.3 µs | 878.7 µs | 564 |
+| Day 07 | 308.2 µs | 101.4 µs | 1.29 ms | 1.03 ms | 1.60 ms | 312 |
 
 ### Apple M6 (macOS 27.2.1)
 
