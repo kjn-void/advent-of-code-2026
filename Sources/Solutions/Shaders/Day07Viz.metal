@@ -146,9 +146,27 @@ struct Map {
 
     float2 goalAt() const thread { return nodes[p.goal].home; }
 
-    /// The heat left in lava that arrived `age` ago. All of it cools to embers once the goal is found.
+    /// The heat left in lava that arrived `age` ago. In part 1 it shows how many rounds ago that was:
+    /// each round halves it, down to dull embers, so the new streams stand out. In part 2 it stays
+    /// hotter until the goal is found.
     float heat(float age) const thread {
+        if (p.part == 1) {
+            constexpr float kEmber = 0.07f;
+            const float rounds = max(age, 0.0f) / DAY07_ROUND;
+
+            return kEmber + (1.0f - kEmber) * exp2(-rounds);
+        }
         return heatAfter(age) * (1.0f - 0.55f * aoc::phase(sinceFound(), 0.0f, 1.5f));
+    }
+
+    /// The color of lava with `heat` left. Part 1 darkens it over the first few rounds, as a heat map
+    /// of how recently every location was found.
+    float3 lava(float heat) const thread {
+        constexpr float kColdest = 0.3f;
+        constexpr float kFullyLit = 0.5f;
+        const float lit = p.part == 1 ? mix(kColdest, 1.0f, smoothstep(0.0f, kFullyLit, heat)) : 1.0f;
+
+        return lavaColor(heat) * lit;
     }
 };
 
@@ -202,7 +220,17 @@ AoCInstance location(uint node, thread const Map& map) {
         const float grounded = 1.0f - smoothstep(kLavaY, kLavaY + 3.0f, at.y);
         const float3 resting = map.isLoose(node) ? kLoose : mix(kFloating, float3(0.35f, 1.0f, 0.75f), grounded);
 
-        if (node == map.p.goal) {
+        if (node == map.p.goal && map.p.hasGoal != 0) {
+            const bool homing = map.p.time >= map.p.springStart && map.p.time < map.p.found;
+
+            if (homing) {
+                constexpr float3 kFlashLow = float3(0.95f, 0.12f, 0.08f);
+                constexpr float3 kFlashHigh = float3(1.0f, 0.98f, 0.88f);
+                const float flash = smoothstep(-0.25f, 0.35f, sin(map.p.time * 16.0f));
+
+                return box(at, float3(2.4f + 0.8f * flash) * pop, mix(kFlashLow, kFlashHigh, flash));
+            }
+
             const float pulse = 0.5f + 0.5f * sin(map.p.time * 5.0f);
 
             return box(at, float3(2.4f) * pop, mix(kGold, float3(1.0f), 0.5f * pulse));
@@ -215,7 +243,7 @@ AoCInstance location(uint node, thread const Map& map) {
     const float spurt = isVent ? 2.2f * exp(-2.5f * age) : 0.0f;
     const float3 size = isVent ? float3(1.7f, 1.5f + spurt, 1.7f) : float3(1.35f, 1.1f, 1.35f);
 
-    return box(at + float3(0.0f, size.y * 0.25f, 0.0f), size * pop, lavaColor(map.heat(age) * 1.4f + flicker));
+    return box(at + float3(0.0f, size.y * 0.25f, 0.0f), size * pop, map.lava(map.heat(age) * 1.4f + flicker));
 }
 
 /// A drop of a lava stream, once the stream has got that far.
@@ -235,10 +263,12 @@ AoCInstance lavaBead(Day07Bead bead, Day07Arm arm, uint seed, thread const Map& 
     const float meander = bend * sin(bead.along * length * 0.4f + 6.28f * random(bead.arm));
     const float2 xz = from + path * bead.along + across * meander;
 
-    const float surge = 0.10f * sin(bead.along * length * 0.9f - map.p.time * 4.0f);
+    const float heat = map.heat(age);
+    const float ripple = map.p.part == 1 ? 0.10f * saturate(2.0f * heat) : 0.10f;
+    const float surge = ripple * sin(bead.along * length * 0.9f - map.p.time * 4.0f);
     const float width = (0.50f + 0.23f * random(seed)) * aoc::easeOutCubic(saturate(age / 0.25f));
 
-    return box(float3(xz.x, kLavaY - 0.1f, xz.y), float3(width, 0.5f, width), lavaColor(map.heat(age) + surge));
+    return box(float3(xz.x, kLavaY - 0.1f, xz.y), float3(width, 0.5f, width), map.lava(heat + surge));
 }
 
 /// A bead of a coiled spring between two locations, wherever they are.
@@ -309,10 +339,14 @@ AoCInstance cross(uint k, thread const Map& map) {
 
     const float2 direction = float2((arm & 1u) != 0 ? 1.0f : -1.0f, (arm & 2u) != 0 ? 1.0f : -1.0f);
     const float2 xz = map.goalAt() + direction * kCrossSpacing * (float(step) + 0.5f);
+    constexpr float3 kDeepRed = float3(0.28f, 0.006f, 0.010f);
+    constexpr float3 kCrimson = float3(0.72f, 0.022f, 0.018f);
+    constexpr float3 kScarlet = float3(1.0f, 0.12f, 0.05f);
     const float pop = aoc::easeOutBack(saturate(age / 0.3f));
-    const float surge = 0.15f * sin(float(step) * 0.8f - map.p.time * 5.0f);
+    const float pulse = 0.5f + 0.5f * sin(float(step) * 0.8f - map.p.time * 5.0f);
+    const float3 color = mix(mix(kDeepRed, kCrimson, pulse), kScarlet, 0.65f * exp(-age));
 
-    return box(float3(xz.x, 0.9f, xz.y), float3(2.2f, 1.2f, 2.2f) * pop, lavaColor(0.62f + 0.4f * exp(-age) + surge));
+    return box(float3(xz.x, 0.9f, xz.y), float3(2.2f, 1.2f, 2.2f) * pop, color);
 }
 
 /// Sparks thrown up from the goal, over and over, dying down.

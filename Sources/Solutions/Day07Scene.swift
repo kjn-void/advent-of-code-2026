@@ -12,8 +12,9 @@ import Metal
 extension Day07: Visualizable {
     public static func makeScene(input: Input, gpu: GPU) throws -> any VisualizationScene {
         var parser = InstructionParser(text: input.text)
-        _ = try parser.parse()
-        return try Day07Scene(solution: Day07(input: input, gpu: gpu), names: parser.names)
+        let parsed = try parser.parse()
+        let solution = try Day07(parsed: parsed, parser: parser, gpu: gpu)
+        return try Day07Scene(solution: solution, names: parser.names)
     }
 }
 
@@ -120,11 +121,12 @@ final class Day07Scene: VisualizationScene {
         return arm
     }
 
-    /// Part 1's rounds and positions, plus the part 2 kernel's word on every location near X that
-    /// part 1 could not place. Call right after `part1()`.
+    /// Part 1's rounds and positions, plus the part 2 kernel's word on every location that part 1
+    /// could not place (solved in one GPU dispatch). Call right after `part1()`.
     nonisolated static func solve(_ solution: Day07, rules: [Day07Rule]) -> Day07Map.Solved {
         let positions = solution.positions.array
         let rounds = solution.knownAt.array.map { $0 == .max ? nil : Int($0) }
+        let solvedAll = solution.barrel != nil ? (try? Self.solveAll(solution)) : nil
         let exact = rounds.indices.map { location -> SIMD2<Double>? in
             if rounds[location] != nil {
                 return SIMD2(
@@ -132,14 +134,47 @@ final class Day07Scene: VisualizationScene {
                     Double(positions[2 * location + 1])
                 )
             }
-            guard solution.barrel != nil,
-                let found = try? solution.locate(UInt32(location))
-            else {
-                return nil
-            }
-            return SIMD2(Double(found.x), Double(found.y))
+            return solvedAll?[location]
         }
         return Day07Map.Solved(rules: rules, rounds: rounds, exact: exact)
+    }
+
+    /// Solves every pinned location on the GPU in one dispatch.
+    nonisolated private static func solveAll(_ solution: Day07) throws -> [SIMD2<Double>?] {
+        let gpu = solution.gpu
+        let kernel = try gpu.kernel("day07_solve_all")
+        let locations = solution.locations
+        let allPositions = gpu.buffer(uninitializedCount: 2 * locations, of: Int32.self)
+        let allPinned = gpu.buffer(uninitializedCount: locations, of: UInt32.self)
+        let pivotRows = gpu.buffer(uninitializedCount: solution.rules.count, of: UInt32.self)
+        let pivotOfCol = gpu.buffer(uninitializedCount: locations, of: UInt32.self)
+        var activePool = solution.pool
+        while true {
+            try gpu.run("Day07 solve all") { encoder in
+                encoder.dispatch(
+                    kernel,
+                    count: kernel.threadExecutionWidth,
+                    .buffer(solution.rules),
+                    .buffer(solution.rows),
+                    .buffer(activePool),
+                    .buffer(solution.firstCols),
+                    .buffer(pivotRows),
+                    .buffer(pivotOfCol),
+                    .buffer(allPositions),
+                    .buffer(allPinned),
+                    .buffer(solution.result),
+                    .value(solution.params(target: 0, poolCapacity: activePool.count))
+                )
+            }
+            if solution.result[0].overflow == 0 { break }
+            activePool = gpu.buffer(uninitializedCount: activePool.count * 2, of: Day07Entry.self)
+        }
+        let (coords, pinned) = (allPositions.array, allPinned.array)
+        return (0..<locations)
+            .map { loc in
+                pinned[loc] != 0
+                    ? SIMD2(Double(coords[2 * loc]), Double(coords[2 * loc + 1])) : nil
+            }
     }
 
     /// The name tags' letters.
@@ -181,7 +216,7 @@ final class Day07Scene: VisualizationScene {
         params.springStart = map.timeline.springStart
         params.springEnd = map.timeline.springEnd
         params.found = map.timeline.found
-        params.label = Day06Scene.pack(label ?? "")
+        params.label = SceneUtil.pack(label ?? "")
         return params
     }
 

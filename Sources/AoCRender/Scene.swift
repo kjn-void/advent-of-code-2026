@@ -331,3 +331,26 @@ public extension AoCInstance {
         self.color = color
     }
 }
+
+/// Small encoding and hashing helpers shared across visualization scenes.
+public enum SceneUtil {
+    /// Packs up to 16 ASCII characters into four 32-bit lanes, first character in the lowest byte.
+    public static func pack(_ text: some StringProtocol) -> SIMD4<UInt32> {
+        var packed = SIMD4<UInt32>(repeating: 0)
+        for (k, byte) in text.utf8.prefix(16).enumerated() {
+            packed[k / 4] |= UInt32(byte) << UInt32(8 * (k % 4))
+        }
+        return packed
+    }
+
+    /// A stable pseudo-random number in [0, 1) for `index`'s `channel` (lowbias32).
+    public static func random(_ index: Int, _ channel: UInt32) -> Float {
+        var x = UInt32(truncatingIfNeeded: index) &* 4 &+ channel &+ 0x9E37_79B9
+        x ^= x >> 16
+        x &*= 0x7FEB_352D
+        x ^= x >> 15
+        x &*= 0x846C_A68B
+        x ^= x >> 16
+        return Float(x >> 8) / Float(1 << 24)
+    }
+}

@@ -117,7 +117,7 @@ final class Day06Scene: VisualizationScene {
         params.middle = UInt32(placed.firstIndex { $0.flags & DAY06_MIDDLE != 0 } ?? 0)
         params.target = UInt32(placed.firstIndex { $0.flags & DAY06_TARGET != 0 } ?? placed.count)
         params.halfSide = Float(side) / 2
-        params.middleText = pack(middle)
+        params.middleText = SceneUtil.pack(middle)
         params.middleLands =
             placed.map { $0.flags & DAY06_MIDDLE != 0 ? $0.start + $0.flight : 0 }.max() ?? 0
         return params
@@ -175,9 +175,9 @@ final class Day06Scene: VisualizationScene {
             var piece = Day06Piece()
             piece.board = SIMD2(Float(cells[light].row) - half, Float(cells[light].col) - half)
             piece.pile = SIMD3(
-                half + 2.5 + pileWidth * random(light, 0),
-                0.12 + 1.1 * random(light, 1) * random(light, 2),
-                -half + Float(side) * random(light, 3)
+                half + 2.5 + pileWidth * SceneUtil.random(light, 0),
+                0.12 + 1.1 * SceneUtil.random(light, 1) * SceneUtil.random(light, 2),
+                -half + Float(side) * SceneUtil.random(light, 3)
             )
             piece.start = Float(leadIn + pace.start(of: rank))
             piece.flight = Float(isMiddle ? 1.6 : min(max(pace.stepsPerItem(rank) * 5, 0.45), 1.4))
@@ -234,14 +234,14 @@ final class Day06Scene: VisualizationScene {
                 * SIMD2(Float(first.x + second.x), Float(first.y + second.y))
             let pegs = located.anchors.map { SIMD2(Float($0.x), Float($0.y)) - center }
             params.pegs = (pegs[0], pegs[1], pegs[2])
-            params.targetText = pack(located.answer)
+            params.targetText = SceneUtil.pack(located.answer)
             let reach = spacing * params.halfSide + 6
             for (axis, alongZ) in [(0, UInt32(1)), (1, UInt32(0))] {
                 let low = Int(((center[axis] - reach) / 10).rounded(.up))
                 let high = Int(((center[axis] + reach) / 10).rounded(.down))
                 for tick in stride(from: low, through: high, by: 1)
                 where planeLines.count < Int(DAY06_MAX_LINES) {
-                    let text = pack(String(tick * 10).prefix(Int(DAY06_TICK_CHARS)))
+                    let text = SceneUtil.pack(String(tick * 10).prefix(Int(DAY06_TICK_CHARS)))
                     planeLines.append(
                         Day06Line(at: Float(tick * 10) - center[axis], alongZ: alongZ, text: text)
                     )
@@ -281,26 +281,6 @@ final class Day06Scene: VisualizationScene {
             )
             return keyA < keyB
         }
-    }
-
-    /// Up to 16 ASCII characters, four per component, the first in the lowest byte.
-    nonisolated static func pack(_ text: some StringProtocol) -> SIMD4<UInt32> {
-        var packed = SIMD4<UInt32>(repeating: 0)
-        for (k, byte) in text.utf8.prefix(16).enumerated() {
-            packed[k / 4] |= UInt32(byte) << UInt32(8 * (k % 4))
-        }
-        return packed
-    }
-
-    /// A stable pseudo-random number in [0, 1) for `light`'s `channel` (lowbias32).
-    nonisolated static func random(_ light: Int, _ channel: UInt32) -> Float {
-        var x = UInt32(truncatingIfNeeded: light) &* 4 &+ channel &+ 0x9E37_79B9
-        x ^= x >> 16
-        x &*= 0x7FEB_352D
-        x ^= x >> 15
-        x &*= 0x846C_A68B
-        x ^= x >> 16
-        return Float(x >> 8) / Float(1 << 24)
     }
 
     func update(_ frame: FrameContext) throws {

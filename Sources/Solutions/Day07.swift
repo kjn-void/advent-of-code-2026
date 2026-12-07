@@ -12,7 +12,7 @@ import Metal
 /// from a virtual origin. SHOVEL follows from applying rules: one GPU threadgroup
 /// (`day07_resolve`) applies them all, round after round, until no new location becomes known. No
 /// rule places X; it only follows from all of them together, so `day07_eliminate` solves them as
-/// linear equations.
+/// sparse linear equations.
 public final class Day07: Solution, Sendable {
     public static let id = PuzzleID.day(7)
     public static let title = "Lava Flows"
@@ -35,27 +35,30 @@ public final class Day07: Solution, Sendable {
 
             • **Parse** each sentence into one kind of rule: `target = midpoint(a, b) + offset`. \
             "Is at" measures from a virtual origin at 0,0, and "from A" uses A as both ends.
-            • **One threadgroup relaxes the rules** (`day07_resolve`). In each round, every rule \
-            whose sources were known before the round places its target; threadgroup barriers \
-            separate the rounds. It stops after a round that places nothing.
+            • **One threadgroup relaxes the rules in on-chip SRAM** (`day07_resolve`). In each \
+            round, every rule whose sources were known before the round places its target; one \
+            barrier separates the rounds. It stops after a round that places nothing.
             • **Check:** every rule whose locations are known must agree with the result.
 
             Cost: O(rules) per round, and as many rounds as the longest chain of instructions.
             """
             : """
             **No instruction says where X is, but together they leave only one place for it: solve \
-            them as linear equations.**
+            them as sparse linear equations.**
 
-            • **One equation per rule:** `2 × target − a − b = 2 × offset`, the same for x and y. \
-            Some locations are described twice, which ties their sources together.
-            • **Gaussian elimination in one threadgroup** (`day07_eliminate`). For every location \
-            but X, the threads list the equations that mention it, keep one as the pivot and \
-            cancel the location from the rest, sharing out the columns.
+            • **One sparse equation per rule:** `2 × target − a − b = 2 × offset`, sorted by \
+            column with X mapped last. Some locations are described twice, tying their sources \
+            together.
+            • **Parallel sparse Gaussian elimination** (`day07_eliminate`). Each round, every \
+            active row votes for its columns, elects a mutually independent set of sparsest \
+            pivots, normalizes all chosen pivots in parallel, and substitutes them into the \
+            remaining rows simultaneously (~8 rounds total).
             • **What is left mentions only X.** One division gives its coordinates, and every \
             leftover equation must agree.
             • **Exact arithmetic:** everything is modulo the prime 2³¹ − 1, so there is no rounding.
 
-            Cost: one pass per location; few equations share a location, so each pass is short.
+            Cost: one sparse pass per active column; rows stay tiny, so only a few thousand \
+            entries are ever touched.
             """
     }
 
@@ -70,18 +73,23 @@ public final class Day07: Solution, Sendable {
     /// (`UInt32.max` if none did).
     let positions: GPUBuffer<Int32>
     let knownAt: GPUBuffer<UInt32>
-    /// One equation per rule: a column per location, then the x and y right-hand sides.
-    private let matrix: GPUBuffer<UInt32>
-    private let used: GPUBuffer<UInt32>
-    private let candidates: GPUBuffer<Day07Candidate>
-    private let result: GPUBuffer<Day07Result>
+    /// Sparse row headers, entry pool, and fallback first-column table for `day07_eliminate`.
+    let rows: GPUBuffer<Day07Row>
+    let pool: GPUBuffer<Day07Entry>
+    let firstCols: GPUBuffer<UInt32>
+    let result: GPUBuffer<Day07Result>
     private let resolve: any MTLComputePipelineState
     private let eliminate: any MTLComputePipelineState
+    private let eliminateLarge: any MTLComputePipelineState
 
-    public init(input: Input, gpu: GPU) throws {
-        self.gpu = gpu
+    public convenience init(input: Input, gpu: GPU) throws {
         var parser = InstructionParser(text: input.text)
         let parsed = try parser.parse()
+        try self.init(parsed: parsed, parser: parser, gpu: gpu)
+    }
+
+    init(parsed: [Day07Rule], parser: InstructionParser, gpu: GPU) throws {
+        self.gpu = gpu
         guard let shovel = parser.index(ofExisting: "SHOVEL") else {
             throw SolutionError.malformedInput("no instruction mentions SHOVEL")
         }
@@ -99,20 +107,18 @@ public final class Day07: Solution, Sendable {
             of: UInt32.self,
             label: "knownAt"
         )
-        matrix = gpu.buffer(
-            uninitializedCount: parsed.count * (parser.locationCount + 2),
-            of: UInt32.self,
-            label: "matrix"
-        )
-        used = gpu.buffer(uninitializedCount: parsed.count, of: UInt32.self, label: "used")
-        candidates = gpu.buffer(
+        rows = gpu.buffer(uninitializedCount: parsed.count, of: Day07Row.self, label: "rows")
+        let initialPool = max(parsed.count * 64, 8192)
+        pool = gpu.buffer(uninitializedCount: initialPool, of: Day07Entry.self, label: "pool")
+        firstCols = gpu.buffer(
             uninitializedCount: parsed.count,
-            of: Day07Candidate.self,
-            label: "candidates"
+            of: UInt32.self,
+            label: "firstCols"
         )
         result = gpu.buffer(count: 1, of: Day07Result.self, label: "result")
         resolve = try gpu.kernel("day07_resolve")
         eliminate = try gpu.kernel("day07_eliminate")
+        eliminateLarge = try gpu.kernel("day07_eliminate_large")
     }
 
     public func part1() throws -> String {
@@ -125,7 +131,7 @@ public final class Day07: Solution, Sendable {
                 .buffer(positions),
                 .buffer(knownAt),
                 .buffer(result),
-                .value(params(target: shovel))
+                .value(params(target: shovel, poolCapacity: 0))
             )
         }
         guard let position = try position() else {
@@ -147,27 +153,48 @@ public final class Day07: Solution, Sendable {
     /// Where all the rules together put `target`, or nil if they leave it open.
     func locate(_ target: UInt32) throws -> SIMD2<Int32>? {
         try gpu.run("Day07 part 2") { encoder in
-            // At most one threadgroup's worth of threads: the kernel synchronizes with barriers.
+            // One threadgroup with 1 thread per rule; falls back if rules exceed a threadgroup.
             encoder.dispatch(
                 eliminate,
-                count: min(eliminate.maxTotalThreadsPerThreadgroup, locations + 2),
+                count: min(eliminate.maxTotalThreadsPerThreadgroup, rules.count),
                 .buffer(rules),
-                .buffer(matrix),
-                .buffer(used),
-                .buffer(candidates),
+                .buffer(rows),
+                .buffer(pool),
                 .buffer(result),
-                .value(params(target: target))
+                .value(params(target: target, poolCapacity: pool.count))
             )
+        }
+        if result[0].overflow != 0 {
+            try gpu.run("Day07 part 2 (large)") { encoder in
+                encoder.dispatch(
+                    eliminateLarge,
+                    count: eliminateLarge.threadExecutionWidth,
+                    .buffer(rules),
+                    .buffer(rows),
+                    .buffer(pool),
+                    .buffer(firstCols),
+                    .buffer(result),
+                    .value(params(target: target, poolCapacity: pool.count))
+                )
+            }
         }
         return try position()
     }
 
-    private func params(target: UInt32) -> Day07Params {
-        Day07Params(locations: UInt32(locations), rules: UInt32(rules.count), target: target)
+    func params(target: UInt32, poolCapacity: Int) -> Day07Params {
+        Day07Params(
+            locations: UInt32(locations),
+            rules: UInt32(rules.count),
+            target: target,
+            poolCapacity: UInt32(poolCapacity)
+        )
     }
 
     private func position() throws -> SIMD2<Int32>? {
         let answer = result[0]
+        guard answer.overflow == 0 else {
+            throw SolutionError.malformedInput("sparse elimination exceeded pool capacity")
+        }
         guard answer.conflicts == 0, answer.inexact == 0 else {
             throw SolutionError.malformedInput("the instructions contradict each other")
         }
@@ -196,7 +223,10 @@ struct InstructionParser {
     }
 
     func index(ofExisting name: String) -> UInt32? {
-        Self.pack(name.utf8[...]).flatMap { indexOf[$0] }
+        var copy = name
+        return copy.withUTF8 { bytes in
+            Self.pack(bytes, 0..<bytes.count).flatMap { indexOf[$0] }
+        }
     }
 
     /// Every location's name by index, for the visualization; the origin's is empty.
@@ -209,7 +239,7 @@ struct InstructionParser {
                 letters.append(UInt8(ascii: "A") + UInt8(rest & 31) - 1)
                 rest >>= 5
             }
-            names[Int(index)] = String(letters.reversed().map { Character(Unicode.Scalar($0)) })
+            names[Int(index)] = String(bytes: letters.reversed(), encoding: .utf8) ?? ""
         }
         return names
     }
@@ -217,48 +247,98 @@ struct InstructionParser {
     mutating func parse() throws -> [Day07Rule] {
         var rules: [Day07Rule] = []
         rules.reserveCapacity(text.utf8.count / 24)
-        for line in text.utf8.split(whereSeparator: { $0 == 10 || $0 == 13 }) {
-            let words = line.split(separator: UInt8(ascii: " "))
-            if !words.isEmpty {
-                rules.append(try rule(words, line: line))
+        var copy = text
+        try copy.withUTF8 { bytes in
+            var pos = 0
+            let count = bytes.count
+            while pos < count {
+                while pos < count, bytes[pos] == 10 || bytes[pos] == 13 { pos &+= 1 }
+                let lineStart = pos
+                while pos < count, bytes[pos] != 10, bytes[pos] != 13 { pos &+= 1 }
+                if lineStart < pos, let parsed = try parseLine(bytes, lineStart..<pos) {
+                    rules.append(parsed)
+                }
             }
         }
         return rules
     }
 
-    private mutating func rule(
-        _ words: [Substring.UTF8View],
-        line: Substring.UTF8View
-    ) throws -> Day07Rule {
-        let malformed = SolutionError.malformedInput("cannot read '\(Substring(line))'")
-        guard words.count >= 4, words[1].elementsEqual("is".utf8),
-            let target = index(of: words[0])
+    private mutating func parseLine(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        _ line: Range<Int>
+    ) throws -> Day07Rule? {
+        var cursor = line.lowerBound
+        guard let word0 = Self.nextWord(bytes, &cursor, end: line.upperBound) else {
+            return nil
+        }
+        func malformed() -> SolutionError {
+            let text = String(bytes: bytes[line], encoding: .utf8) ?? ""
+            return .malformedInput("cannot read '\(text)'")
+        }
+        guard let word1 = Self.nextWord(bytes, &cursor, end: line.upperBound),
+            Self.matches(bytes, word1, "is"),
+            let target = index(of: bytes, word0),
+            let word2 = Self.nextWord(bytes, &cursor, end: line.upperBound)
         else {
-            throw malformed
+            throw malformed()
         }
-
-        var a = DAY07_ORIGIN
-        var b = DAY07_ORIGIN
-        var offset = SIMD2<Int32>.zero
-        if words.count == 4, words[2].elementsEqual("at".utf8), let at = Self.pair(words[3]) {
-            offset = at
-        } else if words.count == 5, words[3].elementsEqual("from".utf8),
-            let by = Self.pair(words[2]), let source = index(of: words[4])
-        {
-            (a, b, offset) = (source, source, by)
-        } else if words.count == 6, words[2].elementsEqual("between".utf8),
-            words[4].elementsEqual("and".utf8),
-            let first = index(of: words[3]), let second = index(of: words[5])
-        {
-            (a, b) = (first, second)
-        } else {
-            throw malformed
+        if let parsed = parseTail(bytes, word2: word2, target: target, &cursor, line.upperBound) {
+            return parsed
         }
-        return Day07Rule(offset: offset, target: target, a: a, b: b, padding: 0)
+        throw malformed()
     }
 
-    private mutating func index(of name: Substring.UTF8View) -> UInt32? {
-        guard let key = Self.pack(name) else {
+    private mutating func parseTail(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        word2: Range<Int>,
+        target: UInt32,
+        _ cursor: inout Int,
+        _ end: Int
+    ) -> Day07Rule? {
+        if Self.matches(bytes, word2, "at") {
+            guard let word3 = Self.nextWord(bytes, &cursor, end: end),
+                Self.nextWord(bytes, &cursor, end: end) == nil,
+                let at = Self.pair(bytes, word3)
+            else {
+                return nil
+            }
+            return Day07Rule(
+                offset: at,
+                target: target,
+                a: DAY07_ORIGIN,
+                b: DAY07_ORIGIN,
+                padding: 0
+            )
+        }
+        if Self.matches(bytes, word2, "between") {
+            guard let word3 = Self.nextWord(bytes, &cursor, end: end),
+                let word4 = Self.nextWord(bytes, &cursor, end: end),
+                Self.matches(bytes, word4, "and"),
+                let word5 = Self.nextWord(bytes, &cursor, end: end),
+                Self.nextWord(bytes, &cursor, end: end) == nil,
+                let first = index(of: bytes, word3), let second = index(of: bytes, word5)
+            else {
+                return nil
+            }
+            return Day07Rule(offset: .zero, target: target, a: first, b: second, padding: 0)
+        }
+        guard let by = Self.pair(bytes, word2),
+            let word3 = Self.nextWord(bytes, &cursor, end: end),
+            Self.matches(bytes, word3, "from"),
+            let word4 = Self.nextWord(bytes, &cursor, end: end),
+            Self.nextWord(bytes, &cursor, end: end) == nil,
+            let source = index(of: bytes, word4)
+        else {
+            return nil
+        }
+        return Day07Rule(offset: by, target: target, a: source, b: source, padding: 0)
+    }
+
+    private mutating func index(
+        of bytes: UnsafeBufferPointer<UInt8>,
+        _ range: Range<Int>
+    ) -> UInt32? {
+        guard let key = Self.pack(bytes, range) else {
             return nil
         }
         if let known = indexOf[key] {
@@ -269,30 +349,106 @@ struct InstructionParser {
         return created
     }
 
-    private static func pack(_ name: Substring.UTF8View) -> UInt64? {
-        guard (1...maxNameLength).contains(name.count) else {
+    private static func nextWord(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        _ cursor: inout Int,
+        end: Int
+    ) -> Range<Int>? {
+        while cursor < end, bytes[cursor] == 32 { cursor &+= 1 }
+        guard cursor < end else {
+            return nil
+        }
+        let start = cursor
+        while cursor < end, bytes[cursor] != 32 { cursor &+= 1 }
+        return start..<cursor
+    }
+
+    private static func matches(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        _ range: Range<Int>,
+        _ literal: StaticString
+    ) -> Bool {
+        guard range.count == literal.utf8CodeUnitCount else {
+            return false
+        }
+        return literal.withUTF8Buffer { lit in
+            for i in 0..<lit.count where bytes[range.lowerBound &+ i] != lit[i] {
+                return false
+            }
+            return true
+        }
+    }
+
+    private static func pack(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        _ range: Range<Int>
+    ) -> UInt64? {
+        guard (1...maxNameLength).contains(range.count) else {
             return nil
         }
         var key: UInt64 = 0
-        for byte in name {
-            guard (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) else {
+        for i in range {
+            let byte = bytes[i]
+            guard byte >= UInt8(ascii: "A"), byte <= UInt8(ascii: "Z") else {
                 return nil
             }
-            key = key << 5 | UInt64(byte - UInt8(ascii: "A") + 1)
+            key = key << 5 | UInt64(byte &- UInt8(ascii: "A") &+ 1)
         }
         return key
     }
 
     /// "123,456" or "-2,+8".
-    private static func pair(_ text: Substring.UTF8View) -> SIMD2<Int32>? {
-        let parts = text.split(separator: UInt8(ascii: ","), omittingEmptySubsequences: false)
-        guard parts.count == 2, let x = Int32(Substring(parts[0])),
-            let y = Int32(Substring(parts[1])),
-            (-maxCoordinate...maxCoordinate).contains(x),
-            (-maxCoordinate...maxCoordinate).contains(y)
+    private static func pair(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        _ range: Range<Int>
+    ) -> SIMD2<Int32>? {
+        var cursor = range.lowerBound
+        guard let x = parseCoord(bytes, &cursor, end: range.upperBound),
+            cursor < range.upperBound, bytes[cursor] == UInt8(ascii: ",")
+        else {
+            return nil
+        }
+        cursor &+= 1
+        guard let y = parseCoord(bytes, &cursor, end: range.upperBound),
+            cursor == range.upperBound
         else {
             return nil
         }
         return SIMD2(x, y)
+    }
+
+    private static func parseCoord(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        _ cursor: inout Int,
+        end: Int
+    ) -> Int32? {
+        guard cursor < end else {
+            return nil
+        }
+        var negative = false
+        let first = bytes[cursor]
+        if first == UInt8(ascii: "-") {
+            negative = true
+            cursor &+= 1
+        } else if first == UInt8(ascii: "+") {
+            cursor &+= 1
+        }
+        let digitsStart = cursor
+        var value: Int64 = 0
+        while cursor < end {
+            let byte = bytes[cursor]
+            guard byte >= UInt8(ascii: "0"), byte <= UInt8(ascii: "9") else {
+                break
+            }
+            value = value * 10 + Int64(byte &- UInt8(ascii: "0"))
+            if value > Int64(maxCoordinate) {
+                return nil
+            }
+            cursor &+= 1
+        }
+        guard cursor > digitsStart else {
+            return nil
+        }
+        return negative ? Int32(-value) : Int32(value)
     }
 }

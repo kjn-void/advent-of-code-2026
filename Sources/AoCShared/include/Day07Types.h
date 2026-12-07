@@ -22,14 +22,23 @@ typedef struct Day07Rule {
 typedef struct Day07Params {
     uint32_t locations;  // including the origin
     uint32_t rules;
-    uint32_t target;  // the location to report
+    uint32_t target;        // the location to report, or 0 to solve all pinned locations
+    uint32_t poolCapacity;  // entry capacity of the sparse elimination pool
 } Day07Params;
 
-/// A matrix row that still has the column being eliminated, and its coefficient there.
-typedef struct Day07Candidate {
-    uint32_t row;
+/// A nonzero `(column, coefficient)` entry in a sparse linear equation (modulo 2^31 - 1).
+typedef struct Day07Entry {
+    uint32_t column;
     uint32_t coefficient;
-} Day07Candidate;
+} Day07Entry;
+
+/// One sparse equation row during elimination: entries live at `pool[offset ..< offset + length]`.
+typedef struct Day07Row {
+    uint32_t offset;
+    uint32_t length;
+    uint32_t rhsX;
+    uint32_t rhsY;
+} Day07Row;
 
 typedef struct Day07Result {
     int32_t x;
@@ -37,6 +46,7 @@ typedef struct Day07Result {
     uint32_t found;      // 1 if the target's position could be worked out
     uint32_t conflicts;  // rules that disagree with the positions found
     uint32_t inexact;    // midpoints that are not whole numbers
+    uint32_t overflow;   // 1 if the sparse entry pool filled up (caller retries with a larger pool)
 } Day07Result;
 
 // Visualization (Day07Scene.swift, Day07Viz.metal). Instances, in order:
@@ -50,6 +60,8 @@ typedef struct Day07Result {
 #define DAY07_FOUNTAIN     120
 #define DAY07_LABEL_CHARS  12
 #define DAY07_LETTER_BOXES 36  // a name tag's letter: the plate behind it, then 5 x 7 pixels
+/// Length of a lava round after the first, in timeline steps.
+#define DAY07_ROUND 1.15f
 /// Exponent of the springs' easing: the first, biggest moves get more time.
 #define DAY07_KEYFRAME_EASE 1.35f
 

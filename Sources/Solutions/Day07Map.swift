@@ -1,3 +1,4 @@
+import AoCRender
 import AoCShared
 
 // Day 7's map for one part of the visualization: where everything goes and when. The rounds are the
@@ -7,7 +8,7 @@ import AoCShared
 struct Day07Timeline {
     static let leadIn: Float = 1
     static let ventRound: Float = 2
-    static let round: Float = 1.15
+    static let round: Float = DAY07_ROUND
     static let stall: Float = 2.5
     static let springs: Float = 15
     static let fall: Float = 0.45
@@ -53,9 +54,8 @@ struct Day07Map {
     /// Springs, and how many of the pinned-down floating locations are in place at each keyframe.
     private(set) var springCount = 0
     private(set) var settled: [Int] = []
-
-    var floatingCount: Int { nodes.filter { $0.flags & DAY07_FLOATING != 0 }.count }
-    var looseCount: Int { nodes.filter { $0.flags & DAY07_LOOSE != 0 }.count }
+    private(set) var floatingCount = 0
+    private(set) var looseCount = 0
     var pinnedCount: Int { floatingCount - looseCount }
 
     /// What the two solvers know about the map.
@@ -150,7 +150,10 @@ struct Day07Map {
             } else {
                 node.placed = timeline.lavaStops + 0.4 + 1.4 * random(location, 0)
                 node.hang = 9 + 9 * random(location, 1)
-                node.flags = DAY07_FLOATING | (solved.exact[location] == nil ? DAY07_LOOSE : 0)
+                let isLoose = solved.exact[location] == nil
+                node.flags = DAY07_FLOATING | (isLoose ? DAY07_LOOSE : 0)
+                floatingCount += 1
+                if isLoose { looseCount += 1 }
             }
             if let exact = solved.exact[location] {
                 node.home = fit.world(exact)
@@ -258,7 +261,7 @@ struct Day07Map {
 
     /// A stable pseudo-random number in [0, 1) for `location`'s `channel`.
     private func random(_ location: Int, _ channel: UInt32) -> Float {
-        Day06Scene.random(location, channel)
+        SceneUtil.random(location, channel)
     }
 }
 
