@@ -1,4 +1,6 @@
 import AoCKit
+import AoCRender
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -183,6 +185,24 @@ struct Day09Tests {
         let solution = try Day09(input: Input(Self.text(board.rows)), gpu: .shared)
         let scene = try Day09Scene(solution: solution)
         #expect((scene.replay.loop != nil) == ((try? solution.part2()) != nil))
+    }
+
+    @Test @MainActor func sceneRendersEveryPhase() throws {
+        let renderer = try Renderer(gpu: .shared)
+        for example in Self.examples {
+            let scene = try Day09.makeScene(input: Input(example.input), gpu: .shared)
+            renderer.scene = scene
+            renderer.playback.reset(for: scene)
+            for part in [1, 2] {
+                renderer.playback.part = part
+                let steps = Double(scene.stepCount(part: part))
+                for fraction in [0, 0.15, 0.4, 0.65, 0.85, 0.999] {
+                    renderer.playback.position = fraction * steps
+                    #expect(!scene.caption(step: Int(fraction * steps), part: part).isEmpty)
+                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
+                }
+            }
+        }
     }
 
     /// A board of two loops has no single loop through every trace.

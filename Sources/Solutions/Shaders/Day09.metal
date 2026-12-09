@@ -3,27 +3,35 @@
 // Every trace connects in exactly two directions, and a connection has to be returned by the
 // neighbour on the other side. Each damaged trace starts as any of the six shapes; shapes that no
 // neighbour can agree with are crossed off until nothing changes (arc consistency):
-//   * `day09_deduce`  one threadgroup narrows the whole board in place, then adds up the print time
+//   * `day09_deduce`  one threadgroup narrows the board in threadgroup SRAM (with a device-memory
+//                     fallback for oversized boards) using zero-division red-black checkerboard
+//                     sweeps, then adds up the print time
 // Part 2 needs one closed loop through every trace. On top of the same narrowing, a join between two
 // cells already on the same path would close a loop early, so it is cut:
-//   * `day09_loop`    one threadgroup alternates narrowing, labelling the paths, and cutting joins
+//   * `day09_loop`    runs Round 0 across the full board, then compacts the remaining undecided
+//                     cells into an SRAM active list so subsequent rounds only narrow, label, and
+//                     cut the tiny shrinking frontier
 #include "AoCKernels.h"
 #include "Day09Types.h"
 
 using namespace metal;
+
+namespace {
+
+constant uint kMaxSramCells = 22528u;  // 22 KB in threadgroup SRAM (fits up to ~150x150 boards)
+constant uint kMaxActive = 4096u;      // 8 KB ushort active list in threadgroup SRAM
 
 // Shape bits: | - F 7 L J. The shapes that connect up, right, down and left.
 constant uchar connectsUp = 0x31;     // | L J
 constant uchar connectsRight = 0x16;  // - F L
 constant uchar connectsDown = 0x0D;   // | F 7
 constant uchar connectsLeft = 0x2A;   // - 7 J
+constant uchar sideShapes[4] = {connectsUp, connectsRight, connectsDown, connectsLeft};
 
 constant ulong basePrintTime[6] = {2, 3, 5, 7, 11, 13};
 
-/// Shapes of `cell` that the neighbour across one side can agree with. `towardCell` holds the
-/// neighbour's shapes that connect back across that side; `facing` holds the cell's shapes that
-/// connect out across it. A missing neighbour or an obstruction can only take "no connection".
-static uchar agreeWith(uchar cell, uchar neighbour, bool exists, uchar towardCell, uchar facing) {
+/// Shapes of `cell` that the neighbour across one side can agree with.
+inline uchar agreeWith(uchar cell, uchar neighbour, bool exists, uchar towardCell, uchar facing) {
     const uchar shapes = exists ? (neighbour & uchar(DAY09_SHAPES)) : uchar(0);
     const bool canConnect = (shapes & towardCell) != 0;
     const bool canStayApart = !exists || (neighbour & uchar(DAY09_OBSTRUCTION)) != 0 || (shapes & ~towardCell) != 0;
@@ -40,7 +48,8 @@ static uchar agreeWith(uchar cell, uchar neighbour, bool exists, uchar towardCel
 }
 
 /// The shapes cell (x, y) can still be, given its neighbours' current shapes.
-static uchar narrowed(const device uchar* cells, uint x, uint y, uint width, uint height) {
+template <typename CellPtr>
+inline uchar narrowed(CellPtr cells, uint x, uint y, uint width, uint height) {
     const uint i = y * width + x;
 
     uchar kept = cells[i];
@@ -52,7 +61,7 @@ static uchar narrowed(const device uchar* cells, uint x, uint y, uint width, uin
 }
 
 /// The print time of the trace at `index`, if it has exactly one shape left.
-static ulong printTimeOf(uchar cell, uint index, uint width) {
+inline ulong printTimeOf(uchar cell, uint index, uint width) {
     if ((cell & uchar(DAY09_OBSTRUCTION)) != 0 || popcount(cell) != 1) {
         return 0;
     }
@@ -62,99 +71,139 @@ static ulong printTimeOf(uchar cell, uint index, uint width) {
     return basePrintTime[ctz(cell)] * positionFactor;
 }
 
-/// Narrows every cell until a sweep changes nothing. Each thread of the one threadgroup owns the
-/// cells threadIndex, threadIndex + threadCount, ... and is the only one to write them. Sets only
-/// shrink, so reading a neighbour before or after its own update this sweep is equally sound.
-static void narrowUntilSettled(device uchar* cells, uint width, uint height, uint threadIndex, uint threadCount,
-                               threadgroup atomic_uint& changed) {
-    const uint count = width * height;
+/// Zero-division, zero-divergence red-black checkerboard arc consistency over the full board.
+/// Sweep 0 checks every trace (catching intact-vs-intact contradictions); later sweeps skip cells
+/// already down to <= 1 shape (any neighbour that becomes incompatible shrinks itself to 0).
+template <typename CellPtr>
+inline void narrowBoard(CellPtr cells, uint width, uint height, uint tid, uint threads, mem_flags fence,
+                        threadgroup atomic_uint* changed) {
+    const uint rowHalf = (width + 1u) >> 1;
+    const uint stepY = threads / rowHalf;
+    const uint stepX = threads % rowHalf;
+    const uint startY = tid / rowHalf;
+    const uint startX = tid % rowHalf;
 
-    bool settled = false;
+    if (tid == 0) {
+        atomic_store_explicit(&changed[0], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(fence);
 
-    while (!settled) {
-        if (threadIndex == 0) {
-            atomic_store_explicit(&changed, 0u, memory_order_relaxed);
+    for (uint sweep = 0u;; ++sweep) {
+        const uint slot = sweep % 3u;
+        const uint nextSlot = (sweep + 1u) % 3u;
+
+        if (tid == 0) {
+            atomic_store_explicit(&changed[nextSlot], 0u, memory_order_relaxed);
         }
-        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+
+        const bool checkSettled = sweep == 0u;
+        bool changedHere = false;
+
+        for (uint parity = 0u; parity < 2u; ++parity) {
+            uint y = startY;
+            uint hx = startX;
+
+            while (y < height) {
+                const uint x = (hx << 1) + ((y ^ parity) & 1u);
+
+                if (x < width) {
+                    const uint i = y * width + x;
+                    const uchar cell = cells[i];
+
+                    if ((cell & uchar(DAY09_OBSTRUCTION)) == 0 && (checkSettled ? cell != 0 : popcount(cell) > 1)) {
+                        const uchar kept = narrowed(cells, x, y, width, height);
+
+                        if (kept != cell) {
+                            cells[i] = kept;
+                            changedHere = true;
+                        }
+                    }
+                }
+                hx += stepX;
+                y += stepY;
+                if (hx >= rowHalf) {
+                    hx -= rowHalf;
+                    ++y;
+                }
+            }
+            if (parity == 0u) {
+                threadgroup_barrier(fence);
+            }
+        }
+
+        if (simd_any(changedHere) && simd_is_first()) {
+            atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
+        }
+        threadgroup_barrier(fence);
+
+        if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
+            break;
+        }
+    }
+}
+
+/// Red-black checkerboard arc consistency restricted to the active frontier `active[0..<activeCount]`.
+inline void narrowActive(threadgroup uchar* tgCells, const threadgroup ushort* active, uint activeCount, uint width,
+                         uint height, uint tid, uint threads, threadgroup atomic_uint* changed) {
+    if (tid == 0) {
+        atomic_store_explicit(&changed[0], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    for (uint sweep = 0u;; ++sweep) {
+        const uint slot = sweep % 3u;
+        const uint nextSlot = (sweep + 1u) % 3u;
+
+        if (tid == 0) {
+            atomic_store_explicit(&changed[nextSlot], 0u, memory_order_relaxed);
+        }
 
         bool changedHere = false;
 
-        for (uint i = threadIndex; i < count; i += threadCount) {
-            const uchar cell = cells[i];
+        for (uint parity = 0u; parity < 2u; ++parity) {
+            for (uint a = tid; a < activeCount; a += threads) {
+                const uint i = uint(active[a]);
+                const uint x = i % width;
+                const uint y = i / width;
 
-            if ((cell & uchar(DAY09_OBSTRUCTION)) != 0) {
-                continue;
+                if (((x + y) & 1u) != parity) {
+                    continue;
+                }
+
+                const uchar cell = tgCells[i];
+
+                if (cell == 0) {
+                    continue;
+                }
+
+                const uchar kept = narrowed(tgCells, x, y, width, height);
+
+                if (kept != cell) {
+                    tgCells[i] = kept;
+                    changedHere = true;
+                }
             }
-
-            const uchar kept = narrowed(cells, i % width, i / width, width, height);
-
-            if (kept != cell) {
-                cells[i] = kept;
-                changedHere = true;
+            if (parity == 0u) {
+                threadgroup_barrier(mem_flags::mem_threadgroup);
             }
         }
 
-        if (changedHere) {
-            atomic_store_explicit(&changed, 1u, memory_order_relaxed);
+        if (simd_any(changedHere) && simd_is_first()) {
+            atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
         }
-        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-
-        settled = atomic_load_explicit(&changed, memory_order_relaxed) == 0;
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
+            break;
+        }
     }
 }
 
-/// Deduces every trace that can only have one shape and adds up the print time.
-///
-/// Inputs (from `Day09.part1`):
-///   board  [buffer(0)]  One byte per tile (`Day09.init`): the shape bit of an intact trace, all six
-///                       shape bits for a damaged one, `DAY09_OBSTRUCTION` for an obstruction.
-///   cells  [buffer(1)]  Scratch of the same size; the board is copied in and narrowed in place.
-///   result [buffer(2)]  `Day09Result`, zeroed by the CPU.
-///   params [buffer(3)]  `Day09Params { width, height }`.
-///
-/// GPU computation (exactly one threadgroup):
-///   `narrowUntilSettled` replaces each cell's shapes with those every neighbour can agree with,
-///   until a sweep changes nothing. Then each thread adds base time × (1 + y + 1000·x) for its cells
-///   with one shape left, and counts traces with none.
-///
-/// Output -> Final answer (part 1): `result.totalLo | totalHi << 32`.
-[[kernel]] void day09_deduce(const device uchar* board [[buffer(0)]], device uchar* cells [[buffer(1)]],
-                             device atomic_uint* result [[buffer(2)]], constant Day09Params& params [[buffer(3)]],
-                             uint threadIndex [[thread_index_in_threadgroup]],
-                             uint threadCount [[threads_per_threadgroup]]) {
-    const uint width = params.width;
-    const uint count = width * params.height;
-
-    threadgroup atomic_uint changed;
-
-    for (uint i = threadIndex; i < count; i += threadCount) {
-        cells[i] = board[i];
-    }
-    narrowUntilSettled(cells, width, params.height, threadIndex, threadCount, changed);
-
-    ulong printTime = 0;
-    uint contradictions = 0;
-
-    for (uint i = threadIndex; i < count; i += threadCount) {
-        const uchar cell = cells[i];
-
-        contradictions += cell == 0 ? 1 : 0;
-        printTime += printTimeOf(cell, i, width);
-    }
-
-    aoc::atomicAdd64(result, printTime);
-
-    if (contradictions != 0) {
-        atomic_fetch_add_explicit(&result[2], contradictions, memory_order_relaxed);
-    }
-}
-
-// MARK: - Part 2: one closed loop through every trace
-
-/// The cell across `side` (0 up, 1 right, 2 down, 3 left) of `cell`, or `cell` itself if that is
-/// off the board.
-static uint across(uint cell, uint side, uint width, uint height) {
+inline uint across(uint cell, uint side, uint width, uint height) {
     const uint x = cell % width;
     const uint y = cell / width;
 
@@ -170,29 +219,27 @@ static uint across(uint cell, uint side, uint width, uint height) {
     }
 }
 
-/// The shapes that connect across each side, clockwise from the top.
-constant uchar sideShapes[4] = {connectsUp, connectsRight, connectsDown, connectsLeft};
-
-static bool isTrace(uchar cell) {
+inline bool isTrace(uchar cell) {
     return (cell & uchar(DAY09_OBSTRUCTION)) == 0;
 }
 
-/// Whether every shape `cell` has left connects across `side`. Once the cells are narrowed, the
-/// neighbour across it then has only shapes that connect back.
-static bool isJoined(uchar cell, uint side) {
-    return (cell & uchar(DAY09_SHAPES) & ~sideShapes[side]) == 0;
+/// Whether `cell` has at least one shape left and every remaining shape connects across `side`.
+inline bool isJoined(uchar cell, uint side) {
+    const uchar shapes = cell & uchar(DAY09_SHAPES);
+
+    return shapes != 0 && (shapes & ~sideShapes[side]) == 0;
 }
 
 /// Whether the two cells may or may not connect across the side between them.
-static bool isOpen(uchar cell, uchar neighbour, uint side) {
+inline bool isOpen(uchar cell, uchar neighbour, uint side) {
     const bool cellMay = (cell & sideShapes[side]) != 0 && !isJoined(cell, side);
     const bool neighbourMay = (neighbour & sideShapes[(side + 2) % 4]) != 0;
 
     return cellMay && neighbourMay;
 }
 
-/// The label of `cell`'s path: follow the labels down to one that labels itself.
-static uint rootOf(device atomic_uint* label, uint cell) {
+/// Follows parent pointers to the component root (with path halving on `cell`).
+inline uint rootOf(device atomic_uint* label, uint cell) {
     uint root = atomic_load_explicit(&label[cell], memory_order_relaxed);
     uint next = atomic_load_explicit(&label[root], memory_order_relaxed);
 
@@ -203,28 +250,36 @@ static uint rootOf(device atomic_uint* label, uint cell) {
     return root;
 }
 
-/// Gives every cell the label of its path (the smallest cell index on it, more or less), by hooking
-/// the larger root of every join onto the smaller one and then pointing every cell straight at its
-/// root, until no join has two different labels. Joins only ever appear, so labels carry over from
-/// the last call.
-static void labelPaths(const device uchar* cells, device atomic_uint* label, uint width, uint height, uint threadIndex,
-                       uint threadCount, threadgroup atomic_uint& changed) {
+/// Full-board parallel path labelling with per-iteration flattening so `rootOf` stays O(1).
+template <typename CellPtr>
+inline void labelBoardPaths(CellPtr cells, device atomic_uint* label, uint width, uint height, uint tid, uint threads,
+                            threadgroup atomic_uint* changed) {
     const uint count = width * height;
 
-    bool settled = false;
+    if (tid == 0) {
+        atomic_store_explicit(&changed[0], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    while (!settled) {
-        if (threadIndex == 0) {
-            atomic_store_explicit(&changed, 0u, memory_order_relaxed);
+    for (uint iter = 0u;; ++iter) {
+        const uint slot = iter % 3u;
+        const uint nextSlot = (iter + 1u) % 3u;
+
+        if (tid == 0) {
+            atomic_store_explicit(&changed[nextSlot], 0u, memory_order_relaxed);
         }
-        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
         bool hookedHere = false;
 
-        for (uint i = threadIndex; i < count; i += threadCount) {
+        for (uint i = tid; i < count; i += threads) {
             const uchar cell = cells[i];
 
-            for (uint side = 1; side <= 2 && isTrace(cell); side++) {
+            if (!isTrace(cell)) {
+                continue;
+            }
+            for (uint side = 1u; side <= 2u; ++side) {
                 const uint neighbour = across(i, side, width, height);
 
                 if (neighbour == i || !isJoined(cell, side)) {
@@ -241,140 +296,123 @@ static void labelPaths(const device uchar* cells, device atomic_uint* label, uin
             }
         }
 
-        if (hookedHere) {
-            atomic_store_explicit(&changed, 1u, memory_order_relaxed);
+        if (simd_any(hookedHere) && simd_is_first()) {
+            atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
         }
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
-        for (uint i = threadIndex; i < count; i += threadCount) {
-            atomic_store_explicit(&label[i], rootOf(label, i), memory_order_relaxed);
+        if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
+            break;
+        }
+        for (uint i = tid; i < count; i += threads) {
+            const uint cur = atomic_load_explicit(&label[i], memory_order_relaxed);
+            const uint root = rootOf(label, cur);
+
+            if (root != cur) {
+                atomic_store_explicit(&label[i], root, memory_order_relaxed);
+            }
         }
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-
-        settled = atomic_load_explicit(&changed, memory_order_relaxed) == 0;
-        threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 }
 
-/// Finds the one closed loop through every trace and adds up its print time.
-///
-/// Inputs (from `Day09.part2`):
-///   board  [buffer(0)]  The parsed tiles (`Day09.init`), as in `day09_deduce`.
-///   cells  [buffer(1)]  Scratch, one byte per cell; the board is copied in and narrowed in place.
-///   label  [buffer(2)]  Scratch, one uint per cell: the label of each cell's path.
-///   result [buffer(3)]  `Day09LoopResult`, zeroed by the CPU.
-///   params [buffer(4)]  `Day09Params { width, height }`.
-///
-/// GPU computation (exactly one threadgroup), in rounds until a round cuts nothing:
-///   1. `narrowUntilSettled`, as in part 1. Every trace connects in exactly two directions, so the
-///      shapes alone already say "two sides, no more, no fewer".
-///   2. `labelPaths` labels the paths that the certain joins (every shape left connects across)
-///      form. A path's two ends share a label.
-///   3. Unless the certain joins already number all but one of the traces (the last join closes the
-///      loop through everything), every join that is still open between two cells with the same
-///      label would close a loop early: each thread removes it from its own cells' shapes.
-///   Then: a trace with no shape left is a contradiction, one with several is undecided, and with
-///   every trace decided, more than one label means several loops. Each thread adds base time ×
-///   (1 + y + 1000·x) for its cells.
-///
-/// Output -> Final answer (part 2): `result.totalLo | totalHi << 32`, if `result.status` is SOLVED.
-[[kernel]] void day09_loop(const device uchar* board [[buffer(0)]], device uchar* cells [[buffer(1)]],
-                           device atomic_uint* label [[buffer(2)]], device atomic_uint* result [[buffer(3)]],
-                           constant Day09Params& params [[buffer(4)]], uint threadIndex [[thread_index_in_threadgroup]],
-                           uint threadCount [[threads_per_threadgroup]]) {
-    const uint width = params.width;
-    const uint height = params.height;
-    const uint count = width * height;
-
-    threadgroup atomic_uint changed;
-    threadgroup atomic_uint traces;
-    threadgroup atomic_uint joins;
-    threadgroup atomic_uint cut;
-
-    if (threadIndex == 0) {
-        atomic_store_explicit(&traces, 0u, memory_order_relaxed);
+/// Incremental path labelling restricted to joins incident to `active[0..<activeCount]`.
+inline void labelActivePaths(const threadgroup uchar* tgCells, const threadgroup ushort* active, uint activeCount,
+                             device atomic_uint* label, uint width, uint height, uint tid, uint threads,
+                             threadgroup atomic_uint* changed) {
+    if (tid == 0) {
+        atomic_store_explicit(&changed[0], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
+        atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    uint tracesHere = 0;
+    for (uint iter = 0u;; ++iter) {
+        const uint slot = iter % 3u;
+        const uint nextSlot = (iter + 1u) % 3u;
 
-    for (uint i = threadIndex; i < count; i += threadCount) {
-        cells[i] = board[i];
-        atomic_store_explicit(&label[i], i, memory_order_relaxed);
-        tracesHere += isTrace(board[i]) ? 1 : 0;
-    }
-    atomic_fetch_add_explicit(&traces, tracesHere, memory_order_relaxed);
-
-    bool settled = false;
-
-    while (!settled) {
-        narrowUntilSettled(cells, width, height, threadIndex, threadCount, changed);
-        labelPaths(cells, label, width, height, threadIndex, threadCount, changed);
-
-        if (threadIndex == 0) {
-            atomic_store_explicit(&joins, 0u, memory_order_relaxed);
-            atomic_store_explicit(&cut, 0u, memory_order_relaxed);
+        if (tid == 0) {
+            atomic_store_explicit(&changed[nextSlot], 0u, memory_order_relaxed);
         }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
 
-        uint joinsHere = 0;
+        bool hookedHere = false;
 
-        for (uint i = threadIndex; i < count; i += threadCount) {
-            const uchar cell = cells[i];
+        for (uint a = tid; a < activeCount; a += threads) {
+            const uint i = uint(active[a]);
+            const uchar cell = tgCells[i];
 
-            for (uint side = 1; side <= 2 && isTrace(cell); side++) {
-                joinsHere += across(i, side, width, height) != i && isJoined(cell, side) ? 1 : 0;
-            }
-        }
-        atomic_fetch_add_explicit(&joins, joinsHere, memory_order_relaxed);
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-
-        const uint traceCount = atomic_load_explicit(&traces, memory_order_relaxed);
-        const bool mayCut = atomic_load_explicit(&joins, memory_order_relaxed) + 1 < traceCount;
-        bool cutHere = false;
-
-        for (uint i = threadIndex; i < count && mayCut; i += threadCount) {
-            const uchar cell = cells[i];
-
-            if (!isTrace(cell)) {
-                continue;
-            }
-
-            const uint mine = atomic_load_explicit(&label[i], memory_order_relaxed);
-
-            uchar kept = cell;
-
-            for (uint side = 0; side < 4; side++) {
+            for (uint side = 0u; side < 4u; ++side) {
                 const uint neighbour = across(i, side, width, height);
 
-                if (neighbour == i || !isOpen(cell, cells[neighbour], side)) {
+                if (neighbour == i || !isJoined(cell, side)) {
                     continue;
                 }
-                if (atomic_load_explicit(&label[neighbour], memory_order_relaxed) == mine) {
-                    kept &= ~sideShapes[side];
+
+                const uint mine = rootOf(label, i);
+                const uint theirs = rootOf(label, neighbour);
+
+                if (mine != theirs) {
+                    const uint low = min(mine, theirs);
+                    const uint high = max(mine, theirs);
+
+                    atomic_fetch_min_explicit(&label[high], low, memory_order_relaxed);
+                    atomic_fetch_min_explicit(&label[i], low, memory_order_relaxed);
+                    hookedHere = true;
                 }
-            }
-            if (kept != cell) {
-                cells[i] = kept;
-                cutHere = true;
             }
         }
 
-        if (cutHere) {
-            atomic_store_explicit(&cut, 1u, memory_order_relaxed);
+        if (simd_any(hookedHere) && simd_is_first()) {
+            atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
         }
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
-        settled = atomic_load_explicit(&cut, memory_order_relaxed) == 0;
-        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
+            break;
+        }
+    }
+}
+
+template <typename CellPtr>
+inline uint countBoardJoins(CellPtr cells, uint width, uint height, uint tid, uint threads,
+                            threadgroup atomic_uint* joins) {
+    const uint count = width * height;
+
+    if (tid == 0) {
+        atomic_store_explicit(joins, 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    uint joinsHere = 0u;
+
+    for (uint i = tid; i < count; i += threads) {
+        const uchar cell = cells[i];
+
+        if (!isTrace(cell)) {
+            continue;
+        }
+        for (uint side = 1u; side <= 2u; ++side) {
+            joinsHere += across(i, side, width, height) != i && isJoined(cell, side) ? 1u : 0u;
+        }
     }
 
-    // Reuse the counters: traces with no shape left, traces still undecided, path labels.
-    threadgroup atomic_uint* const empty = &joins;
-    threadgroup atomic_uint* const undecided = &cut;
-    threadgroup atomic_uint* const paths = &changed;
+    const uint sgJoins = simd_sum(joinsHere);
 
-    if (threadIndex == 0) {
+    if (sgJoins != 0u && simd_is_first()) {
+        atomic_fetch_add_explicit(joins, sgJoins, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    return atomic_load_explicit(joins, memory_order_relaxed);
+}
+
+template <typename CellPtr>
+inline void finalizeLoop(CellPtr cells, device atomic_uint* label, device atomic_uint* result,
+                         constant Day09Params& params, uint tid, uint threads, threadgroup atomic_uint* empty,
+                         threadgroup atomic_uint* undecided, threadgroup atomic_uint* paths) {
+    const uint width = params.width;
+    const uint count = width * params.height;
+
+    if (tid == 0) {
         atomic_store_explicit(empty, 0u, memory_order_relaxed);
         atomic_store_explicit(undecided, 0u, memory_order_relaxed);
         atomic_store_explicit(paths, 0u, memory_order_relaxed);
@@ -382,39 +420,365 @@ static void labelPaths(const device uchar* cells, device atomic_uint* label, uin
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     ulong printTime = 0;
-    uint emptyHere = 0;
-    uint undecidedHere = 0;
-    uint pathsHere = 0;
+    uint emptyHere = 0u;
+    uint undecidedHere = 0u;
+    uint pathsHere = 0u;
 
-    for (uint i = threadIndex; i < count; i += threadCount) {
+    for (uint i = tid; i < count; i += threads) {
         const uchar cell = cells[i];
 
         if (!isTrace(cell)) {
             continue;
         }
-
-        emptyHere += cell == 0 ? 1 : 0;
-        undecidedHere += popcount(cell) > 1 ? 1 : 0;
-        pathsHere += atomic_load_explicit(&label[i], memory_order_relaxed) == i ? 1 : 0;
+        emptyHere += cell == 0 ? 1u : 0u;
+        undecidedHere += popcount(cell) > 1 ? 1u : 0u;
+        pathsHere += rootOf(label, i) == i ? 1u : 0u;
         printTime += printTimeOf(cell, i, width);
     }
 
     aoc::atomicAdd64(result, printTime);
-    atomic_fetch_add_explicit(empty, emptyHere, memory_order_relaxed);
-    atomic_fetch_add_explicit(undecided, undecidedHere, memory_order_relaxed);
-    atomic_fetch_add_explicit(paths, pathsHere, memory_order_relaxed);
+
+    const uint sgEmpty = simd_sum(emptyHere);
+    const uint sgUndecided = simd_sum(undecidedHere);
+    const uint sgPaths = simd_sum(pathsHere);
+
+    if (simd_is_first()) {
+        if (sgEmpty != 0u) {
+            atomic_fetch_add_explicit(empty, sgEmpty, memory_order_relaxed);
+        }
+        if (sgUndecided != 0u) {
+            atomic_fetch_add_explicit(undecided, sgUndecided, memory_order_relaxed);
+        }
+        if (sgPaths != 0u) {
+            atomic_fetch_add_explicit(paths, sgPaths, memory_order_relaxed);
+        }
+    }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    if (threadIndex == 0) {
+    if (tid == 0) {
         uint status = DAY09_SOLVED;
 
-        if (atomic_load_explicit(empty, memory_order_relaxed) != 0) {
+        if (atomic_load_explicit(empty, memory_order_relaxed) != 0u) {
             status = DAY09_CONTRADICTION;
-        } else if (atomic_load_explicit(undecided, memory_order_relaxed) != 0) {
+        } else if (atomic_load_explicit(undecided, memory_order_relaxed) != 0u) {
             status = DAY09_UNDECIDED;
-        } else if (atomic_load_explicit(paths, memory_order_relaxed) != 1) {
+        } else if (atomic_load_explicit(paths, memory_order_relaxed) != 1u) {
             status = DAY09_CONTRADICTION;
         }
         atomic_store_explicit(&result[2], status, memory_order_relaxed);
     }
+}
+
+}  // namespace
+
+/// Deduces every trace that can only have one shape and adds up the print time.
+[[kernel]] void day09_deduce(const device uchar* board [[buffer(0)]], device uchar* cells [[buffer(1)]],
+                             device atomic_uint* result [[buffer(2)]], constant Day09Params& params [[buffer(3)]],
+                             uint tid [[thread_index_in_threadgroup]], uint threads [[threads_per_threadgroup]]) {
+    const uint width = params.width;
+    const uint count = width * params.height;
+
+    threadgroup uchar tgCells[kMaxSramCells];
+    threadgroup atomic_uint changed[3];
+
+    ulong printTime = 0;
+    uint contradictions = 0u;
+
+    if (count <= kMaxSramCells) {
+        for (uint i = tid; i < count; i += threads) {
+            tgCells[i] = board[i];
+        }
+        narrowBoard(tgCells, width, params.height, tid, threads, mem_flags::mem_threadgroup, changed);
+        for (uint i = tid; i < count; i += threads) {
+            const uchar cell = tgCells[i];
+
+            contradictions += cell == 0 ? 1u : 0u;
+            printTime += printTimeOf(cell, i, width);
+        }
+    } else {
+        for (uint i = tid; i < count; i += threads) {
+            cells[i] = board[i];
+        }
+        narrowBoard(cells, width, params.height, tid, threads, mem_flags::mem_device | mem_flags::mem_threadgroup,
+                    changed);
+        for (uint i = tid; i < count; i += threads) {
+            const uchar cell = cells[i];
+
+            contradictions += cell == 0 ? 1u : 0u;
+            printTime += printTimeOf(cell, i, width);
+        }
+    }
+
+    aoc::atomicAdd64(result, printTime);
+
+    const uint sgContra = simd_sum(contradictions);
+
+    if (sgContra != 0u && simd_is_first()) {
+        atomic_fetch_add_explicit(&result[2], sgContra, memory_order_relaxed);
+    }
+}
+
+/// Finds the one closed loop through every trace and adds up its print time.
+[[kernel]] void day09_loop(const device uchar* board [[buffer(0)]], device uchar* cells [[buffer(1)]],
+                           device atomic_uint* label [[buffer(2)]], device atomic_uint* result [[buffer(3)]],
+                           constant Day09Params& params [[buffer(4)]], uint tid [[thread_index_in_threadgroup]],
+                           uint threads [[threads_per_threadgroup]]) {
+    const uint width = params.width;
+    const uint height = params.height;
+    const uint count = width * height;
+
+    threadgroup uchar tgCells[kMaxSramCells];
+    threadgroup ushort active[kMaxActive];
+    threadgroup atomic_uint activeCount;
+    threadgroup atomic_uint changed[3];
+    threadgroup atomic_uint traces;
+    threadgroup atomic_uint joins;
+    threadgroup atomic_uint cut;
+
+    if (tid == 0) {
+        atomic_store_explicit(&traces, 0u, memory_order_relaxed);
+        atomic_store_explicit(&activeCount, 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (count <= kMaxSramCells) {
+        uint tracesHere = 0u;
+
+        for (uint i = tid; i < count; i += threads) {
+            const uchar b = board[i];
+
+            tgCells[i] = b;
+            atomic_store_explicit(&label[i], i, memory_order_relaxed);
+            tracesHere += isTrace(b) ? 1u : 0u;
+        }
+        const uint sgTraces = simd_sum(tracesHere);
+
+        if (sgTraces != 0u && simd_is_first()) {
+            atomic_fetch_add_explicit(&traces, sgTraces, memory_order_relaxed);
+        }
+        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+
+        // Round 0: full-board narrowing & path labelling.
+        narrowBoard(tgCells, width, height, tid, threads, mem_flags::mem_threadgroup, changed);
+        labelBoardPaths(tgCells, label, width, height, tid, threads, changed);
+
+        // Build the SRAM active list of undecided cells.
+        for (uint i = tid; i < count; i += threads) {
+            const uchar cell = tgCells[i];
+
+            if (isTrace(cell) && popcount(cell) > 1) {
+                const uint slot = atomic_fetch_add_explicit(&activeCount, 1u, memory_order_relaxed);
+
+                if (slot < kMaxActive) {
+                    active[slot] = ushort(i);
+                }
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        const uint traceCount = atomic_load_explicit(&traces, memory_order_relaxed);
+        uint curActive = atomic_load_explicit(&activeCount, memory_order_relaxed);
+
+        if (curActive <= kMaxActive) {
+            // Fast path: operate only on the active frontier (`active[0..<curActive]`, <= 2 cells/thread).
+            for (uint round = 0u; curActive > 0u; ++round) {
+                if (round > 0u) {
+                    narrowActive(tgCells, active, curActive, width, height, tid, threads, changed);
+                    labelActivePaths(tgCells, active, curActive, label, width, height, tid, threads, changed);
+                }
+
+                const uint totalJoins = countBoardJoins(tgCells, width, height, tid, threads, &joins);
+
+                if (totalJoins + 1u >= traceCount) {
+                    break;
+                }
+                if (tid == 0) {
+                    atomic_store_explicit(&cut, 0u, memory_order_relaxed);
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+
+                bool cutHere = false;
+
+                for (uint a = tid; a < curActive; a += threads) {
+                    const uint i = uint(active[a]);
+                    const uchar cell = tgCells[i];
+
+                    if (popcount(cell) <= 1) {
+                        cells[i] = cell;
+                        continue;
+                    }
+
+                    const uint mine = rootOf(label, i);
+                    uchar kept = cell;
+
+                    for (uint side = 0u; side < 4u; ++side) {
+                        const uint neighbour = across(i, side, width, height);
+
+                        if (neighbour == i || !isOpen(cell, tgCells[neighbour], side)) {
+                            continue;
+                        }
+                        if (rootOf(label, neighbour) == mine) {
+                            kept &= ~sideShapes[side];
+                        }
+                    }
+                    cells[i] = kept;
+                    if (kept != cell) {
+                        cutHere = true;
+                    }
+                }
+                if (simd_any(cutHere) && simd_is_first()) {
+                    atomic_store_explicit(&cut, 1u, memory_order_relaxed);
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+
+                if (atomic_load_explicit(&cut, memory_order_relaxed) == 0u) {
+                    break;
+                }
+                for (uint a = tid; a < curActive; a += threads) {
+                    const uint i = uint(active[a]);
+
+                    tgCells[i] = cells[i];
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+            }
+        } else {
+            // Board fits in SRAM but has > kMaxActive undecided cells: run full-board rounds in SRAM.
+            for (;;) {
+                const uint totalJoins = countBoardJoins(tgCells, width, height, tid, threads, &joins);
+
+                if (totalJoins + 1u >= traceCount) {
+                    break;
+                }
+                if (tid == 0) {
+                    atomic_store_explicit(&cut, 0u, memory_order_relaxed);
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+
+                bool cutHere = false;
+
+                for (uint i = tid; i < count; i += threads) {
+                    const uchar cell = tgCells[i];
+
+                    if (!isTrace(cell) || popcount(cell) <= 1) {
+                        cells[i] = cell;
+                        continue;
+                    }
+
+                    const uint mine = rootOf(label, i);
+                    uchar kept = cell;
+
+                    for (uint side = 0u; side < 4u; ++side) {
+                        const uint neighbour = across(i, side, width, height);
+
+                        if (neighbour == i || !isOpen(cell, tgCells[neighbour], side)) {
+                            continue;
+                        }
+                        if (rootOf(label, neighbour) == mine) {
+                            kept &= ~sideShapes[side];
+                        }
+                    }
+                    cells[i] = kept;
+                    if (kept != cell) {
+                        cutHere = true;
+                    }
+                }
+                if (simd_any(cutHere) && simd_is_first()) {
+                    atomic_store_explicit(&cut, 1u, memory_order_relaxed);
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+
+                if (atomic_load_explicit(&cut, memory_order_relaxed) == 0u) {
+                    break;
+                }
+                for (uint i = tid; i < count; i += threads) {
+                    tgCells[i] = cells[i];
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                narrowBoard(tgCells, width, height, tid, threads, mem_flags::mem_threadgroup, changed);
+                labelBoardPaths(tgCells, label, width, height, tid, threads, changed);
+            }
+        }
+
+        finalizeLoop(tgCells, label, result, params, tid, threads, &joins, &cut, &changed[0]);
+        return;
+    }
+
+    // Oversized board (> 22528 cells) device-memory fallback.
+    uint tracesHere = 0u;
+
+    for (uint i = tid; i < count; i += threads) {
+        const uchar b = board[i];
+
+        cells[i] = b;
+        atomic_store_explicit(&label[i], i, memory_order_relaxed);
+        tracesHere += isTrace(b) ? 1u : 0u;
+    }
+    const uint sgTraces = simd_sum(tracesHere);
+
+    if (sgTraces != 0u && simd_is_first()) {
+        atomic_fetch_add_explicit(&traces, sgTraces, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+
+    const uint traceCount = atomic_load_explicit(&traces, memory_order_relaxed);
+
+    for (;;) {
+        narrowBoard(cells, width, height, tid, threads, mem_flags::mem_device | mem_flags::mem_threadgroup, changed);
+        labelBoardPaths(cells, label, width, height, tid, threads, changed);
+
+        const uint totalJoins = countBoardJoins(cells, width, height, tid, threads, &joins);
+
+        if (totalJoins + 1u >= traceCount) {
+            break;
+        }
+        if (tid == 0) {
+            atomic_store_explicit(&cut, 0u, memory_order_relaxed);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        bool cutHere = false;
+
+        for (uint parity = 0u; parity < 2u; ++parity) {
+            for (uint i = tid; i < count; i += threads) {
+                if ((((i % width) + (i / width)) & 1u) != parity) {
+                    continue;
+                }
+
+                const uchar cell = cells[i];
+
+                if (!isTrace(cell) || popcount(cell) <= 1) {
+                    continue;
+                }
+
+                const uint mine = rootOf(label, i);
+                uchar kept = cell;
+
+                for (uint side = 0u; side < 4u; ++side) {
+                    const uint neighbour = across(i, side, width, height);
+
+                    if (neighbour == i || !isOpen(cell, cells[neighbour], side)) {
+                        continue;
+                    }
+                    if (rootOf(label, neighbour) == mine) {
+                        kept &= ~sideShapes[side];
+                    }
+                }
+                if (kept != cell) {
+                    cells[i] = kept;
+                    cutHere = true;
+                }
+            }
+            threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+        }
+        if (simd_any(cutHere) && simd_is_first()) {
+            atomic_store_explicit(&cut, 1u, memory_order_relaxed);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (atomic_load_explicit(&cut, memory_order_relaxed) == 0u) {
+            break;
+        }
+    }
+
+    finalizeLoop(cells, label, result, params, tid, threads, &joins, &cut, &changed[0]);
 }

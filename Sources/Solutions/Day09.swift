@@ -66,35 +66,68 @@ public final class Day09: Solution, Sendable {
     private let loopResult: GPUBuffer<UInt32>
     private let loop: any MTLComputePipelineState
 
-    /// The shape bits of each tile, in the order the kernel uses (| - F 7 L J).
-    private static let tiles: [UInt8: UInt8] = [
-        UInt8(ascii: "|"): 1 << 0, UInt8(ascii: "-"): 1 << 1, UInt8(ascii: "F"): 1 << 2,
-        UInt8(ascii: "7"): 1 << 3, UInt8(ascii: "L"): 1 << 4, UInt8(ascii: "J"): 1 << 5,
-        UInt8(ascii: "."): UInt8(DAY09_SHAPES), UInt8(ascii: "#"): UInt8(DAY09_OBSTRUCTION),
-    ]
+    private static func tileMask(_ byte: UInt8) -> UInt8? {
+        switch byte {
+        case UInt8(ascii: "|"): 1 << 0
+        case UInt8(ascii: "-"): 1 << 1
+        case UInt8(ascii: "F"): 1 << 2
+        case UInt8(ascii: "7"): 1 << 3
+        case UInt8(ascii: "L"): 1 << 4
+        case UInt8(ascii: "J"): 1 << 5
+        case UInt8(ascii: "."): UInt8(DAY09_SHAPES)
+        case UInt8(ascii: "#"): UInt8(DAY09_OBSTRUCTION)
+        default: nil
+        }
+    }
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
-        let grid = try Grid(lines: input.text.split(whereSeparator: \.isNewline))
-        guard !grid.cells.isEmpty else {
+        var text = input.text
+        var width = 0
+        var height = 0
+        let capacity = max(text.utf8.count, 1)
+        board = try text.withUTF8 { bytes in
+            try gpu.buffer(capacity: capacity, of: UInt8.self, label: "board") { dst in
+                var written = 0
+                var pos = 0
+                let count = bytes.count
+                while pos < count {
+                    while pos < count, bytes[pos] == 10 || bytes[pos] == 13 { pos &+= 1 }
+                    let rowStart = pos
+                    while pos < count, bytes[pos] != 10, bytes[pos] != 13 {
+                        guard let tile = Self.tileMask(bytes[pos]) else {
+                            let col = pos - rowStart
+                            throw SolutionError.malformedInput(
+                                "unexpected '\(UnicodeScalar(bytes[pos]))' at (\(col), \(height))"
+                            )
+                        }
+                        dst[written] = tile
+                        written &+= 1
+                        pos &+= 1
+                    }
+                    let rowWidth = pos - rowStart
+                    if rowWidth == 0 { continue }
+                    if width == 0 {
+                        width = rowWidth
+                    } else if rowWidth != width {
+                        throw SolutionError.malformedInput(
+                            "row \(height) has length \(rowWidth), expected \(width)"
+                        )
+                    }
+                    height &+= 1
+                }
+                return written
+            }
+        }
+        guard width > 0, height > 0 else {
             throw SolutionError.malformedInput("the board is empty")
         }
-        board = try gpu.buffer(capacity: grid.count, of: UInt8.self, label: "board") { dst in
-            for (index, byte) in grid.cells.enumerated() {
-                guard let tile = Self.tiles[byte] else {
-                    throw SolutionError.malformedInput(
-                        "unexpected '\(UnicodeScalar(byte))' at \(grid.point(at: index))"
-                    )
-                }
-                dst[index] = tile
-            }
-            return grid.count
-        }
-        params = Day09Params(width: UInt32(grid.width), height: UInt32(grid.height))
-        cells = gpu.buffer(count: grid.count, of: UInt8.self, label: "cells")
+        let cellCount = width * height
+        params = Day09Params(width: UInt32(width), height: UInt32(height))
+        cells = gpu.buffer(uninitializedCount: cellCount, of: UInt8.self, label: "cells")
         result = gpu.buffer(count: 3, of: UInt32.self, label: "result")
         deduce = try gpu.kernel("day09_deduce")
-        label = gpu.buffer(uninitializedCount: grid.count, of: UInt32.self, label: "label")
+        label = gpu.buffer(uninitializedCount: cellCount, of: UInt32.self, label: "label")
         loopResult = gpu.buffer(count: 3, of: UInt32.self, label: "loopResult")
         loop = try gpu.kernel("day09_loop")
     }

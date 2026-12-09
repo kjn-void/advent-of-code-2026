@@ -58,8 +58,8 @@ public final class Day08: Solution, Sendable {
         let start = try Parse.int(Self.field("Password start:", in: lines[1]))
         let length = try Parse.int(Self.field("Password length:", in: lines[2]))
         // Step 2 copies letters 2 and 3, which a one-letter seed does not have yet.
-        guard letters.count >= 2 else {
-            throw SolutionError.malformedInput("the seed needs at least two letters")
+        guard letters.count >= 2, letters.allSatisfy({ $0 < 0x80 }) else {
+            throw SolutionError.malformedInput("the seed needs at least two ASCII letters")
         }
         guard (1..<Self.positionLimit).contains(start), (1...Self.lengthLimit).contains(length)
         else {
@@ -71,7 +71,7 @@ public final class Day08: Solution, Sendable {
             length: UInt32(length),
             seedLength: UInt32(letters.count)
         )
-        password = gpu.buffer(count: length, of: UInt8.self, label: "password")
+        password = gpu.buffer(uninitializedCount: length, of: UInt8.self, label: "password")
         trace = try gpu.kernel("day08_trace")
     }
 

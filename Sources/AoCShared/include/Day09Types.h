@@ -34,22 +34,49 @@ typedef struct Day09LoopResult {
     uint32_t status;
 } Day09LoopResult;
 
-// The visualization (Day09Viz.metal) draws every cell as five boxes: its centre and an arm toward
-// each side (up, right, down, left), and one more box for the board under them.
-#define DAY09_CELL_BOXES 5u
+// Visualization (Day09Scene.swift, Day09Viz.metal). Instances, in order:
+//   cell boxes (5 per cell: trace centre + 4 arms, or 3D PCB component for obstructions),
+//   board slab + 4 silkscreen border rims, hero-cut 3D danger arc, cut spark bursts,
+//   and the 3D floating answer plate + 5×7 pixel characters.
+#define DAY09_CELL_BOXES  5u
+#define DAY09_BOARD_BOXES 5u
+#define DAY09_ARC_BEADS   32u
+#define DAY09_SPARKS      64u
+#define DAY09_LABEL_CHARS 16u
 
-/// Per-frame parameters of `day09_instances`. A frame is what every cell may still be after one
-/// sweep (part 1) or one round of the loop rules (part 2); step N animates frame N - 1 to frame N.
+/// One forbidden early-loop join cut in part 2, for rendering spark flashes across the board.
+typedef struct Day09Cut {
+    uint32_t cellA;
+    uint32_t cellB;
+    uint32_t compRoot;
+    float cutTime;
+} Day09Cut;
+
+/// Per-frame parameters of `day09_instances`.
 typedef struct Day09VizParams {
     uint32_t width;
     uint32_t height;
-    uint32_t firstFrame;  ///< This part's frame 0, counted in frames from the start of `frames`.
-    uint32_t lastFrame;   ///< This part's last frame, counted from its frame 0.
+    uint32_t firstFrame;  ///< Part's frame 0 offset in `frames` (in whole frames).
+    uint32_t lastFrame;   ///< Last valid frame index within this part.
     uint32_t part;        ///< 1 or 2.
-    uint32_t loopLength;  ///< Traces on the loop (part 2), 0 without one.
-    float time;           ///< Timeline position in steps.
-    float pulseStart;     ///< Step at which the current starts round the loop (part 2).
-    float pulseSteps;     ///< Steps it takes to go all the way round.
+    uint32_t loopLength;  ///< Traces on the closed loop (part 2), 0 without one.
+    uint32_t cutCount;    ///< Entries in `cuts` buffer (part 2).
+    uint32_t heroComp;    ///< Component root lifted during an active hero cut, or UINT_MAX.
+    uint32_t heroCellA;   ///< Endpoints of active hero cut, or UINT_MAX when none.
+    uint32_t heroCellB;
+    float time;         ///< Current timeline position in steps.
+    float framePos;     ///< Continuous frame index in [0, lastFrame] for this `time`.
+    float heroFocus;    ///< [0, 1] strength of hero-cut spotlight dimming and 3D lift.
+    float heroArc;      ///< [0, 1] pulsing crimson danger arc intensity before snip.
+    float heroSnipAge;  ///< Timeline steps elapsed since hero snip fired (< 0 before snip).
+    float part1Dim;     ///< [0, 1] Part 1 finale dimming of solved traces to spotlight undecided cracks.
+    float pulseStart;   ///< Timeline step when the Hamiltonian rainbow finale starts (part 2).
+    float pulseSteps;   ///< Steps the leading comet takes to sweep the full loop.
+    float labelStart;   ///< Timeline step when the 3D answer plate pops up.
+    float labelZ;       ///< Z position for the 3D answer plate.
+    float labelScale;   ///< Pixel size for the 3D answer plate.
+    float padding;
+    simd_uint4 label;  ///< Packed ASCII answer (up to DAY09_LABEL_CHARS chars).
 } Day09VizParams;
 
 #endif  // DAY09_TYPES_H
