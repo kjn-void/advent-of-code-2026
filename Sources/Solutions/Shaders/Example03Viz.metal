@@ -100,17 +100,18 @@ ActivePose activeRockPose(const device Example03RockInfo* rocks, const device Ex
                           constant Example03VizParams& p) {
     ActivePose pose;
     pose.x = 2.0f;
-    pose.y = float(p.windowBottom);
+    pose.y = float(p.window.windowBottom);
     pose.scale = 1.0f;
     pose.jetDir = 0;
     pose.jetStrength = 0.0f;
     pose.visible = false;
 
-    if (p.activeRock == EXAMPLE03_NONE || p.isHyperJump != 0 || p.progress >= kLandAt) {
+    const bool isHyperJump = (p.cycle.flags & EXAMPLE03_VIZ_HYPER_JUMP) != 0;
+    if (p.motion.activeRock == EXAMPLE03_NONE || isHyperJump || p.motion.progress >= kLandAt) {
         return pose;
     }
 
-    const Example03RockInfo info = rocks[p.activeRock];
+    const Example03RockInfo info = rocks[p.motion.activeRock];
     if (info.fallCount == 0) {
         return pose;
     }
@@ -118,14 +119,14 @@ ActivePose activeRockPose(const device Example03RockInfo* rocks, const device Ex
     const float spawnY = float(firstStep.yBeforeDrop);
 
     pose.visible = true;
-    if (p.progress < kSpawnEnd) {
+    if (p.motion.progress < kSpawnEnd) {
         pose.x = 2.0f;
         pose.y = spawnY;
-        pose.scale = aoc::easeOutBack(aoc::linear(p.progress, 0.0f, kSpawnEnd));
+        pose.scale = aoc::easeOutBack(aoc::linear(p.motion.progress, 0.0f, kSpawnEnd));
         return pose;
     }
 
-    const float u = aoc::linear(p.progress, kSpawnEnd, kLandAt) * float(info.fallCount);
+    const float u = aoc::linear(p.motion.progress, kSpawnEnd, kLandAt) * float(info.fallCount);
     const uint stepIdx = min(uint(u), info.fallCount - 1u);
     const float frac = saturate(u - float(stepIdx));
     const Example03FallStep step = steps[info.fallOffset + stepIdx];
@@ -159,12 +160,12 @@ ActivePose activeRockPose(const device Example03RockInfo* rocks, const device Ex
 Box chamberCellBox(uint index, const device Example03Cell* cells, constant Example03VizParams& p) {
     const uint localRow = index / EXAMPLE03_WIDTH;
     const uint col = index % EXAMPLE03_WIDTH;
-    const uint row = p.windowBottom + localRow;
-    if (row >= p.totalRows) {
+    const uint row = p.window.windowBottom + localRow;
+    if (row >= p.window.totalRows) {
         return hidden();
     }
     const Example03Cell cell = cells[row * EXAMPLE03_WIDTH + col];
-    if (cell.rockIndex == EXAMPLE03_NONE || cell.rockIndex >= p.settledCount) {
+    if (cell.rockIndex == EXAMPLE03_NONE || cell.rockIndex >= p.window.settledCount) {
         return hidden();
     }
 
@@ -174,10 +175,10 @@ Box chamberCellBox(uint index, const device Example03Cell* cells, constant Examp
     float3 scale = float3(0.92f, 0.92f, 0.92f);
 
     // Part 2 cycle bands: highlight Cycle 1 in cyan and its identical repeat Cycle 2 in magenta.
-    if (p.part == 2 && p.cycleLength > 0) {
-        const uint c1Start = p.cycleStart;
-        const uint c2Start = p.cycleStart + p.cycleLength;
-        const uint c2End = c2Start + p.cycleLength;
+    if (p.window.part == 2 && p.cycle.length > 0) {
+        const uint c1Start = p.cycle.start;
+        const uint c2Start = p.cycle.start + p.cycle.length;
+        const uint c2End = c2Start + p.cycle.length;
         if (cell.rockIndex >= c1Start && cell.rockIndex < c2Start) {
             color = mix(color, kCyan, 0.62f);
         } else if (cell.rockIndex >= c2Start && cell.rockIndex < c2End) {
@@ -185,18 +186,20 @@ Box chamberCellBox(uint index, const device Example03Cell* cells, constant Examp
         }
     }
 
+    const bool isHyperJump = (p.cycle.flags & EXAMPLE03_VIZ_HYPER_JUMP) != 0;
+
     // Fresh impact flash on the rock that just settled.
-    if (p.settledCount > 0 && cell.rockIndex + 1u == p.settledCount && p.isHyperJump == 0) {
-        const float flash = saturate(1.0f - p.impactAge);
+    if (p.window.settledCount > 0 && cell.rockIndex + 1u == p.window.settledCount && !isHyperJump) {
+        const float flash = saturate(1.0f - p.counter.impactAge);
         color = mix(color, kHotGold, flash * 0.85f);
-        const float squash = 0.14f * aoc::springBack(p.impactAge);
+        const float squash = 0.14f * aoc::springBack(p.counter.impactAge);
         scale = float3(0.92f * (1.0f + squash), 0.92f * (1.0f - squash), 0.92f * (1.0f + squash));
     }
 
     // During Part 2 hyper-jump, sweep an energetic cyan/magenta wave across the tower.
-    if (p.isHyperJump != 0) {
-        const float wave = 0.5f + 0.5f * sin(float(row) * 0.65f - p.progress * 24.0f);
-        const float envelope = sin(M_PI_F * saturate(p.progress));
+    if (isHyperJump) {
+        const float wave = 0.5f + 0.5f * sin(float(row) * 0.65f - p.motion.progress * 24.0f);
+        const float envelope = sin(M_PI_F * saturate(p.motion.progress));
         color = mix(color, mix(kCyan, kMagenta, wave), 0.55f * envelope);
     }
 
@@ -208,7 +211,7 @@ Box activeRockCellBox(uint cellSlot, const device Example03RockInfo* rocks, Acti
     if (!pose.visible) {
         return hidden();
     }
-    const uint shape = min(rocks[p.activeRock].shape, 4u);
+    const uint shape = min(rocks[p.motion.activeRock].shape, 4u);
     if (cellSlot >= kShapeCount[shape]) {
         return hidden();
     }
@@ -219,7 +222,7 @@ Box activeRockCellBox(uint cellSlot, const device Example03RockInfo* rocks, Acti
 }
 
 Box frameBox(uint slot, ActivePose pose, constant Example03VizParams& p) {
-    const float winBottom = float(p.windowBottom);
+    const float winBottom = float(p.window.windowBottom);
     const float winHeight = float(EXAMPLE03_WINDOW_ROWS);
     const float winMidY = winBottom + winHeight * 0.5f;
     const float wallX = 3.72f;
@@ -227,15 +230,15 @@ Box frameBox(uint slot, ActivePose pose, constant Example03VizParams& p) {
 
     switch (slot) {
         case 0:  // Solid basalt floor slab (only visible near y = 0).
-            if (p.windowBottom > 2u) {
+            if (p.window.windowBottom > 2u) {
                 return hidden();
             }
             return makeBox(float3(0.0f, -0.55f, 0.0f), float3(8.2f, 0.7f, 2.1f), kBasalt * 1.15f);
         case 1: {  // Glowing lava crust at y = 0.
-            if (p.windowBottom > 2u) {
+            if (p.window.windowBottom > 2u) {
                 return hidden();
             }
-            const float shimmer = 0.85f + 0.15f * sin(p.time * 3.0f);
+            const float shimmer = 0.85f + 0.15f * sin(p.motion.time * 3.0f);
             return makeBox(float3(0.0f, -0.10f, 0.0f), float3(7.05f, 0.20f, 1.35f), kLava * shimmer);
         }
         case 2:  // Left translucent obsidian glass wall.
@@ -268,10 +271,10 @@ Box jetStreakBox(uint k, ActivePose pose, constant Example03VizParams& p) {
     if (!pose.visible || pose.jetDir == 0 || pose.jetStrength < 0.08f) {
         return hidden();
     }
-    const uint h = aoc::hash(k * 97u + p.activeRock * 13u);
+    const uint h = aoc::hash(k * 97u + p.motion.activeRock * 13u);
     const float laneY = (float(h & 0xffu) / 255.0f - 0.35f) * 2.4f;
     const float laneZ = ((float((h >> 8) & 0xffu) / 255.0f) - 0.5f) * 0.9f;
-    const float phase = fract(float(k) / float(EXAMPLE03_JET_STREAKS) + p.progress * 11.0f);
+    const float phase = fract(float(k) / float(EXAMPLE03_JET_STREAKS) + p.motion.progress * 11.0f);
     const float dir = float(pose.jetDir);
     const float x = mix(-3.3f * dir, 3.3f * dir, phase);
     const float len = (0.7f + 1.2f * pose.jetStrength) * sin(M_PI_F * phase);
@@ -280,30 +283,30 @@ Box jetStreakBox(uint k, ActivePose pose, constant Example03VizParams& p) {
 }
 
 Box particleBox(uint k, const device Example03RockInfo* rocks, constant Example03VizParams& p) {
-    const uint h1 = aoc::hash(k * 31u + p.settledCount * 131u);
+    const uint h1 = aoc::hash(k * 31u + p.window.settledCount * 131u);
     const uint h2 = aoc::hash(h1);
     const float r1 = float(h1 & 0xffffu) / 65535.0f;
     const float r2 = float(h2 & 0xffffu) / 65535.0f;
 
-    if (p.isHyperJump != 0) {
+    if ((p.cycle.flags & EXAMPLE03_VIZ_HYPER_JUMP) != 0) {
         // High-speed vertical cyan/magenta warp streaks rushing past the chamber walls.
-        const float envelope = sin(M_PI_F * saturate(p.progress));
+        const float envelope = sin(M_PI_F * saturate(p.motion.progress));
         if (envelope < 0.04f) {
             return hidden();
         }
         const float side = (k % 2u == 0u ? -1.0f : 1.0f) * (4.4f + 2.8f * r1);
         const float z = (r2 - 0.5f) * 4.0f;
-        const float yFrac = fract(r1 + r2 - p.progress * (3.0f + 2.5f * r2));
-        const float y = float(p.windowBottom) + yFrac * float(EXAMPLE03_WINDOW_ROWS);
+        const float yFrac = fract(r1 + r2 - p.motion.progress * (3.0f + 2.5f * r2));
+        const float y = float(p.window.windowBottom) + yFrac * float(EXAMPLE03_WINDOW_ROWS);
         const float3 color = (k % 3u == 0u) ? kMagenta : kCyan;
         return makeBox(float3(side, y, z), float3(0.14f, 2.6f * envelope, 0.14f), color, 0.78f);
     }
 
-    if (p.activeRock == EXAMPLE03_NONE || p.progress < kLandAt) {
+    if (p.motion.activeRock == EXAMPLE03_NONE || p.motion.progress < kLandAt) {
         return hidden();
     }
-    const float dt = aoc::linear(p.progress, kLandAt, 1.0f);
-    const Example03RockInfo info = rocks[p.activeRock];
+    const float dt = aoc::linear(p.motion.progress, kLandAt, 1.0f);
+    const Example03RockInfo info = rocks[p.motion.activeRock];
     const uint shape = min(info.shape, 4u);
     const int2 cell = kShapeCells[shape][k % kShapeCount[shape]];
     const float3 origin = cellWorld(float(info.finalX) + float(cell.x), float(info.finalY) + float(cell.y));
@@ -317,7 +320,7 @@ Box particleBox(uint k, const device Example03RockInfo* rocks, constant Example0
 }
 
 Box scoreVoxelBox(uint digitSlot, uint pixel, constant Example03VizParams& p) {
-    const ulong value = p.displayHeight;
+    const ulong value = p.counter.displayHeight;
     uint digits = 1;
     for (ulong v = value; v >= 10ul; v /= 10ul) {
         ++digits;
@@ -338,19 +341,19 @@ Box scoreVoxelBox(uint digitSlot, uint pixel, constant Example03VizParams& p) {
 
     // Shrink voxel size smoothly for 13-digit Part 2 numbers so the full readout fits comfortably.
     const float baseVoxel = digits > 7u ? 0.15f : 0.25f;
-    const float zoom = 1.0f + 0.35f * p.popAmount;
+    const float zoom = 1.0f + 0.35f * p.counter.popAmount;
     const float v = baseVoxel * zoom;
 
     const float x = float(digitSlot * 6u + col) - (float(digits * 6u) - 1.0f) * 0.5f + 0.5f;
     float y = 3.0f - float(row);
-    const uint prevDigit = uint((p.previousHeight / power) % 10ul);
-    if (p.displayHeight != p.previousHeight && prevDigit != digit) {
-        y += 1.6f * sin(M_PI_F * saturate(p.impactAge));
+    const uint prevDigit = uint((p.counter.previousHeight / power) % 10ul);
+    if (p.counter.displayHeight != p.counter.previousHeight && prevDigit != digit) {
+        y += 1.6f * sin(M_PI_F * saturate(p.counter.impactAge));
     }
 
-    float3 color = p.part == 2 ? mix(kHotGold, kMagenta, 0.35f + 0.45f * p.popAmount) : kHotGold;
-    color = mix(color, float3(1.0f), 0.5f * saturate(p.popAmount));
-    const float3 anchor = float3(0.0f, p.cameraY + 9.8f, 1.8f);
+    float3 color = p.window.part == 2 ? mix(kHotGold, kMagenta, 0.35f + 0.45f * p.counter.popAmount) : kHotGold;
+    color = mix(color, float3(1.0f), 0.5f * saturate(p.counter.popAmount));
+    const float3 anchor = float3(0.0f, p.motion.cameraY + 9.8f, 1.8f);
     return makeBox(anchor + float3(x * v, y * v, 0.0f), float3(v * 0.90f, v * 0.90f, v * 1.5f), color);
 }
 

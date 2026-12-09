@@ -503,19 +503,26 @@ extension Day01Scene {
 
     private func makeMinimapParams(state: FrameState, highlight: Float) -> Day01MinimapParams {
         Day01MinimapParams(
-            line: UInt32(state.part == 1 ? state.line : lines - 1),
-            racers: UInt32(state.racers),
-            maxField: UInt32(slotIDs.count),
-            maxCount: UInt32(maxCount),
-            boardSize: UInt32(Self.boardSize),
-            windowTop: state.top,
-            part: UInt32(state.part),
-            time: state.part == 1 ? state.time : Float(lines) + 1e6,
-            overtakeSteps: overtakeSteps(at: state.line),
-            popSteps: popSteps(at: state.line),
-            highlight: highlight,
-            origin: SIMD2(boardWidth + Self.minimapOrigin.x, Self.minimapOrigin.y),
-            size: Self.minimapSize
+            bounds: Day01MinimapBounds(
+                origin: SIMD2(boardWidth + Self.minimapOrigin.x, Self.minimapOrigin.y),
+                size: Self.minimapSize
+            ),
+            state: Day01MinimapState(
+                line: UInt32(state.part == 1 ? state.line : lines - 1),
+                racers: UInt32(state.racers),
+                maxField: UInt32(slotIDs.count),
+                maxCount: UInt32(maxCount),
+                boardSize: UInt32(Self.boardSize),
+                part: UInt32(state.part),
+                windowTop: state.top,
+                time: state.part == 1 ? state.time : Float(lines) + 1e6
+            ),
+            motion: Day01MinimapMotion(
+                overtakeSteps: overtakeSteps(at: state.line),
+                popSteps: popSteps(at: state.line),
+                highlight: highlight,
+                pad: 0
+            )
         )
     }
 

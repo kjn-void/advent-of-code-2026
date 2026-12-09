@@ -4,11 +4,14 @@
 
 #include <simd/simd.h>
 
+#include "AoCShared.h"
+
 typedef struct Day08Params {
     uint64_t start;       ///< 1-based position of the password's first letter.
     uint32_t length;      ///< Letters in the password.
     uint32_t seedLength;  ///< Letters in the seed.
 } Day08Params;
+AOC_ASSERT_SIZE(Day08Params, 16);
 
 /// Boxes per tile: the plate, then the 5x7 pixels of its letter.
 #define DAY08_TILE_BOXES 36
@@ -24,21 +27,35 @@ typedef struct Day08Params {
 /// `color` of tiles that are not a copy of a seed letter (captions, neighbours).
 #define DAY08_NO_COLOR 0xFFFFFFFFu
 
-/// One letter: where it rests, and how and when it gets there (times in timeline steps).
-typedef struct Day08Tile {
-    simd_float4 home;    ///< Resting centre; w is the tile's width.
-    simd_float4 from;    ///< Where its flight starts; w is the width there.
-    float start;         ///< When it appears.
-    float duration;      ///< Length of its flight (or pop).
-    float lift;          ///< Height of the flight's arc.
-    float sway;          ///< How far it swings out sideways (along z) halfway.
+/// Resting pose and flight trajectory of a tile (times in timeline steps).
+typedef struct Day08TileFlight {
+    simd_float4 home;  ///< Resting centre; w is the tile's width.
+    simd_float4 from;  ///< Where its flight starts; w is the width there.
+    float start;       ///< When it appears.
+    float duration;    ///< Length of its flight (or pop).
+    float lift;        ///< Height of the flight's arc.
+    float sway;        ///< How far it swings out sideways (along z) halfway.
+} Day08TileFlight;
+AOC_ASSERT_SIZE(Day08TileFlight, 48);
+
+/// Trace timing and glyph identity of a tile.
+typedef struct Day08TileMeta {
     float litAt;         ///< When a trace reaches it.
     float revealAt;      ///< When the answer passes through it on the way back from the seed.
     uint32_t character;  ///< ASCII.
     uint32_t color;      ///< Index of the seed letter it copies, or DAY08_NO_COLOR.
     uint32_t flags;
     uint32_t position;  ///< 1-based position in part 1's string, or 0.
+} Day08TileMeta;
+AOC_ASSERT_SIZE(Day08TileMeta, 24);
+
+/// One letter: where it rests, and how and when it gets there (times in timeline steps).
+typedef struct Day08Tile {
+    Day08TileFlight flight;
+    Day08TileMeta meta;
+    uint32_t pad[2];
 } Day08Tile;
+AOC_ASSERT_SIZE(Day08Tile, 80);
 
 /// One hop of one password letter, from a copy to the letter it was copied from.
 typedef struct Day08Arc {
@@ -51,7 +68,9 @@ typedef struct Day08Arc {
     float lift;
     float sway;
     uint32_t color;
+    uint32_t pad;
 } Day08Arc;
+AOC_ASSERT_SIZE(Day08Arc, 64);
 
 typedef struct Day08VizParams {
     float time;
@@ -64,5 +83,6 @@ typedef struct Day08VizParams {
     uint32_t firstStep;  ///< The extension steps copying right now (none if first > last).
     uint32_t lastStep;
 } Day08VizParams;
+AOC_ASSERT_SIZE(Day08VizParams, 36);
 
 #endif  // DAY08_TYPES_H

@@ -54,15 +54,15 @@ extension Day08Tile {
         flags: UInt32
     ) {
         self.init()
-        self.home = home
-        from = home
-        self.start = start
-        self.duration = duration
-        litAt = .infinity
-        revealAt = .infinity
-        self.character = UInt32(character)
-        self.color = color.map(UInt32.init) ?? DAY08_NO_COLOR
-        self.flags = flags
+        flight.home = home
+        flight.from = home
+        flight.start = start
+        flight.duration = duration
+        meta.litAt = .infinity
+        meta.revealAt = .infinity
+        meta.character = UInt32(character)
+        meta.color = color.map(UInt32.init) ?? DAY08_NO_COLOR
+        meta.flags = flags
     }
 
     /// `text` without plates, its first letter at `origin`.
@@ -128,8 +128,8 @@ struct Day08Answer {
                     color: color,
                     flags: DAY08_PLATE | DAY08_KNOWN | DAY08_FINAL
                 )
-                tile.from = origin
-                tile.lift = 4
+                tile.flight.from = origin
+                tile.flight.lift = 4
                 return tile
             }
     }
@@ -226,7 +226,7 @@ struct Day08Triangle {
                 color: index,
                 flags: DAY08_PLATE | DAY08_KNOWN | DAY08_POPS
             )
-            tile.position = UInt32(index + 1)
+            tile.meta.position = UInt32(index + 1)
             stage.tiles.append(tile)
         }
         for row in stride(from: 1, through: rows, by: 1) {
@@ -242,13 +242,13 @@ struct Day08Triangle {
                     color: color,
                     flags: DAY08_PLATE | DAY08_KNOWN
                 )
-                tile.from = SIMD4(place(source) + SIMD3(0, 0.3, 0), Self.tileWidth)
+                tile.flight.from = SIMD4(place(source) + SIMD3(0, 0.3, 0), Self.tileWidth)
                 // The ribbon turns in the air: one end swings out towards the viewer, over the other.
                 let along = row > 1 ? Float(column) / Float(row - 1) : 0
-                tile.lift = 1.5 + min(Float(row) * 0.4, 4) * along
-                tile.sway = min(Float(row - 1) * 0.7, 9) * (along - 0.5)
+                tile.flight.lift = 1.5 + min(Float(row) * 0.4, 4) * along
+                tile.flight.sway = min(Float(row - 1) * 0.7, 9) * (along - 0.5)
                 colors.append(color)
-                tile.position = UInt32(colors.count)
+                tile.meta.position = UInt32(colors.count)
                 stage.tiles.append(tile)
             }
             addNumber(row: row, start: start)
@@ -271,16 +271,19 @@ struct Day08Triangle {
     private mutating func addTraces() {
         // Captions sit between the rows, so look tiles up by the position they carry.
         var tileAt: [Int: Int] = [:]
-        for (index, tile) in stage.tiles.enumerated() where tile.position > 0 {
-            tileAt[Int(tile.position)] = index
+        for (index, tile) in stage.tiles.enumerated() where tile.meta.position > 0 {
+            tileAt[Int(tile.meta.position)] = index
         }
         func light(_ position: Int, level: Int) {
             guard let index = tileAt[position] else {
                 return
             }
             let lit = level == 0 ? stage.dimAt : answer.hopStart(level)
-            stage.tiles[index].litAt = min(stage.tiles[index].litAt, lit)
-            stage.tiles[index].revealAt = min(stage.tiles[index].revealAt, answer.reveal(level))
+            stage.tiles[index].meta.litAt = min(stage.tiles[index].meta.litAt, lit)
+            stage.tiles[index].meta.revealAt = min(
+                stage.tiles[index].meta.revealAt,
+                answer.reveal(level)
+            )
         }
         let raised = SIMD3<Float>(0, 0.3, 0)
         for (letter, chain) in chains.positions.enumerated() {
@@ -300,7 +303,8 @@ struct Day08Triangle {
                         revealEnd: answer.reveal(level),
                         lift: 1 + 0.18 * simd_distance(from, to) + 0.12 * Float(letter),
                         sway: 0,
-                        color: UInt32(chains.color(letter))
+                        color: UInt32(chains.color(letter)),
+                        pad: 0
                     )
                 )
             }

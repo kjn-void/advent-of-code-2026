@@ -4,19 +4,24 @@
 
 #include <simd/simd.h>
 
+#include "AoCShared.h"
+
 typedef struct Day01Params {
     uint32_t count;
 } Day01Params;
+AOC_ASSERT_SIZE(Day01Params, 4);
+
+/// `Day01RankParams.flags` bits.
+#define DAY01_RANK_MOST_OFTEN  (1u << 0)  ///< Set: most occurrences (part 1); clear: fewest > 0 (part 2).
+#define DAY01_RANK_FROM_COUNTS (1u << 1)  ///< Set: read histogram (first pass); clear: read kept keys.
 
 /// One pass of the top-k reduction (`day01_rank`): `count` entries in, the best 4 of every
 /// SIMD-group of them out.
 typedef struct Day01RankParams {
     uint32_t count;
-    /// 1: rank by most occurrences (part 1), 0: by fewest, ignoring IDs that never occur (part 2).
-    uint32_t mostOften;
-    /// 1: read the histogram itself (first pass), 0: the keys a previous pass kept.
-    uint32_t fromCounts;
+    uint32_t flags;  ///< DAY01_RANK_* bitmask.
 } Day01RankParams;
+AOC_ASSERT_SIZE(Day01RankParams, 8);
 
 /// `day01_answer`'s result: `status` 0 with the product and the three IDs (best first), 1 for
 /// fewer than three distinct IDs, 2 for a tie for third place between `ids[2]` and `tied`.
@@ -27,6 +32,7 @@ typedef struct Day01Answer {
     uint32_t ids[3];
     uint32_t tied;
 } Day01Answer;
+AOC_ASSERT_SIZE(Day01Answer, 28);
 
 // Visualization: a leaderboard race. Each row is an ID, a bar as long as its count, and the count.
 
@@ -52,6 +58,7 @@ typedef struct Day01Row {
     uint32_t winner;  ///< 1 if this ID is one of the part's three answer IDs.
     uint32_t place;   ///< Place in the race now (0 = off the board); part 2 draws it with the row.
 } Day01Row;
+AOC_ASSERT_SIZE(Day01Row, 28);
 
 typedef struct Day01VizParams {
     uint32_t rowCount;
@@ -66,23 +73,44 @@ typedef struct Day01VizParams {
     float viewTop;        ///< Place at the top of the view (part 2 pans down the field; 0 in part 1).
     uint32_t racers;      ///< IDs in the race.
 } Day01VizParams;
+AOC_ASSERT_SIZE(Day01VizParams, 44);
 
-/// Mini-map: one thin bar per racer in the whole field, sorted by place, beside the board.
-typedef struct Day01MinimapParams {
+/// World-space placement and extent of the mini-map.
+typedef struct Day01MinimapBounds {
+    simd_float2 origin;  ///< Top-left corner.
+    simd_float2 size;    ///< Bar length of maxCount, height of the whole field.
+} Day01MinimapBounds;
+AOC_ASSERT_SIZE(Day01MinimapBounds, 16);
+
+/// Race snapshot drawn by the mini-map.
+typedef struct Day01MinimapState {
     uint32_t line;      ///< Latest line counted.
     uint32_t racers;    ///< IDs drawn so far.
     uint32_t maxField;  ///< IDs drawn by the end (fixes the row height, so the map fills up).
     uint32_t maxCount;  ///< Final top count: the longest bar.
     uint32_t boardSize;
-    float windowTop;  ///< Place (0-based) at the top of the board's view, for the bracket.
     uint32_t part;
-    float time;           ///< step + progress
+    float windowTop;  ///< Place (0-based) at the top of the board's view, for the bracket.
+    float time;       ///< step + progress
+} Day01MinimapState;
+AOC_ASSERT_SIZE(Day01MinimapState, 32);
+
+/// Easing and highlight parameters for the mini-map.
+typedef struct Day01MinimapMotion {
     float overtakeSteps;  ///< Steps a place change eases over.
     float popSteps;       ///< Steps a draw's flash lasts.
     float highlight;      ///< 0 while racing, 1 once the result is in.
-    simd_float2 origin;   ///< Top-left corner.
-    simd_float2 size;     ///< Bar length of maxCount, height of the whole field.
+    uint32_t pad;
+} Day01MinimapMotion;
+AOC_ASSERT_SIZE(Day01MinimapMotion, 16);
+
+/// Mini-map: one thin bar per racer in the whole field, sorted by place, beside the board.
+typedef struct Day01MinimapParams {
+    Day01MinimapBounds bounds;
+    Day01MinimapState state;
+    Day01MinimapMotion motion;
 } Day01MinimapParams;
+AOC_ASSERT_SIZE(Day01MinimapParams, 64);
 
 /// Finale: the three answer IDs fly to the top as "a x b x c", smash together and become the
 /// product.
@@ -105,5 +133,6 @@ typedef struct Day01FinaleParams {
     float rowHeight;
     uint32_t part;
 } Day01FinaleParams;
+AOC_ASSERT_SIZE(Day01FinaleParams, 68);
 
 #endif  // DAY01_TYPES_H

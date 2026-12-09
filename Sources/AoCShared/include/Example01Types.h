@@ -4,12 +4,15 @@
 
 #include <simd/simd.h>
 
+#include "AoCShared.h"
+
 /// Constants for the solve kernels.
 typedef struct Example01Params {
     uint32_t byteCount;
     uint32_t lineCount;
     uint32_t spelledDigits;  ///< 0 = part 1 (digits only), 1 = part 2 ("one"..."nine" too).
 } Example01Params;
+AOC_ASSERT_SIZE(Example01Params, 12);
 
 /// Constants for the visualization kernel (one frame of the per-line animation).
 typedef struct Example01VizParams {
@@ -23,6 +26,7 @@ typedef struct Example01VizParams {
     uint32_t totalBefore;    ///< Running total before this line.
     uint32_t totalAfter;     ///< Running total including this line.
 } Example01VizParams;
+AOC_ASSERT_SIZE(Example01VizParams, 36);
 
 /// Glyph slots per voxel-text glyph (5 x 7 bitmap font).
 #define EXAMPLE01_GLYPH_PIXELS 35

@@ -584,25 +584,34 @@ final class Day03Scene: VisualizationScene {
             drawing ? 0 : min((Float(step - groups) + progress) / Float(finaleSteps(part: part)), 1)
 
         return Day03VizParams(
-            treeCount: UInt32(trees.count),
-            width: Int32(width),
-            height: Int32(height),
-            beadSquares: UInt32(beadSquares),
-            previousStart: UInt32(sweep.groupStarts[max(group - 1, 0)]),
-            groupStart: UInt32(sweep.groupStarts[group]),
-            groupEnd: UInt32(drawing ? sweep.groupStarts[group + 1] : sweep.squares.count),
-            drawing: drawing ? 1 : 0,
-            progress: progress,
-            score: UInt32(score),
-            scoreAge: scoreAge,
-            scorePop: scorePop,
-            sizeAge: Float(Double(progress) / (1.2 * speed)),
-            size: UInt32(drawing ? sweep.groupSizes[group] : 0),
-            viewCenter: framing.center,
-            viewHalfSize: SIMD2(framing.radius * 1.2, framing.radius * 1.05),
-            finale: finale,
-            time: frame.time,
-            part: UInt32(part)
+            view: Day03VizView(
+                center: framing.center,
+                halfSize: SIMD2(framing.radius * 1.2, framing.radius * 1.05)
+            ),
+            map: Day03VizMap(
+                treeCount: UInt32(trees.count),
+                width: Int32(width),
+                height: Int32(height),
+                beadSquares: UInt32(beadSquares)
+            ),
+            sweep: Day03VizSweep(
+                previousStart: UInt32(sweep.groupStarts[max(group - 1, 0)]),
+                groupStart: UInt32(sweep.groupStarts[group]),
+                groupEnd: UInt32(drawing ? sweep.groupStarts[group + 1] : sweep.squares.count),
+                flags: drawing ? DAY03_SWEEP_DRAWING : 0,
+                progress: progress,
+                sizeAge: Float(Double(progress) / (1.2 * speed)),
+                size: UInt32(drawing ? sweep.groupSizes[group] : 0),
+                finale: finale
+            ),
+            hud: Day03VizHud(
+                score: UInt32(score),
+                scoreAge: scoreAge,
+                scorePop: scorePop,
+                time: frame.time,
+                part: UInt32(part),
+                pad: 0
+            )
         )
     }
 

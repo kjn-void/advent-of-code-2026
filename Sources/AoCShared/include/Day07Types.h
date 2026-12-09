@@ -4,6 +4,8 @@
 
 #include <simd/simd.h>
 
+#include "AoCShared.h"
+
 /// The virtual location every "is at" rule starts from: always known, at 0,0.
 #define DAY07_ORIGIN 0u
 
@@ -18,6 +20,7 @@ typedef struct Day07Rule {
     uint32_t b;
     uint32_t padding;
 } Day07Rule;
+AOC_ASSERT_SIZE(Day07Rule, 24);
 
 typedef struct Day07Params {
     uint32_t locations;  // including the origin
@@ -25,12 +28,14 @@ typedef struct Day07Params {
     uint32_t target;        // the location to report, or 0 to solve all pinned locations
     uint32_t poolCapacity;  // entry capacity of the sparse elimination pool
 } Day07Params;
+AOC_ASSERT_SIZE(Day07Params, 16);
 
 /// A nonzero `(column, coefficient)` entry in a sparse linear equation (modulo 2^31 - 1).
 typedef struct Day07Entry {
     uint32_t column;
     uint32_t coefficient;
 } Day07Entry;
+AOC_ASSERT_SIZE(Day07Entry, 8);
 
 /// One sparse equation row during elimination: entries live at `pool[offset ..< offset + length]`.
 typedef struct Day07Row {
@@ -39,6 +44,7 @@ typedef struct Day07Row {
     uint32_t rhsX;
     uint32_t rhsY;
 } Day07Row;
+AOC_ASSERT_SIZE(Day07Row, 16);
 
 typedef struct Day07Result {
     int32_t x;
@@ -48,6 +54,7 @@ typedef struct Day07Result {
     uint32_t inexact;    // midpoints that are not whole numbers
     uint32_t overflow;   // 1 if the sparse entry pool filled up (caller retries with a larger pool)
 } Day07Result;
+AOC_ASSERT_SIZE(Day07Result, 24);
 
 // Visualization (Day07Scene.swift, Day07Viz.metal). Instances, in order:
 //   ground cells, the part's nodes, the part's beads, the prize (shovel or barrel), the giant X,
@@ -77,6 +84,7 @@ typedef struct Day07Node {
     uint32_t flags;
     uint32_t padding;
 } Day07Node;
+AOC_ASSERT_SIZE(Day07Node, 24);
 
 /// The stretch of a rule from one source to its target: a lava stream or a spring.
 typedef struct Day07Arm {
@@ -90,11 +98,13 @@ typedef struct Day07Arm {
     uint32_t isSpring;
     uint32_t padding;
 } Day07Arm;
+AOC_ASSERT_SIZE(Day07Arm, 40);
 
 typedef struct Day07Bead {
     uint32_t arm;
     float along;  // 0 at the source, 1 at the target
 } Day07Bead;
+AOC_ASSERT_SIZE(Day07Bead, 8);
 
 /// A letter of the name that pops up when a location is added.
 typedef struct Day07Letter {
@@ -103,23 +113,47 @@ typedef struct Day07Letter {
     uint32_t index;   // place in the name
     uint32_t length;  // of the name
 } Day07Letter;
+AOC_ASSERT_SIZE(Day07Letter, 16);
 
-typedef struct Day07VizParams {
-    float time;
+/// `Day07VizGoal.flags` bits.
+#define DAY07_VIZ_HAS_GOAL (1u << 0)  ///< Goal location exists and should be highlighted when found.
+
+/// Part mode, goal node, packed answer label, and spring keyframe count.
+typedef struct Day07VizGoal {
+    simd_uint4 label;
+    uint32_t goal;   // the node to find; only shown as found when DAY07_VIZ_HAS_GOAL is set
+    uint32_t flags;  // DAY07_VIZ_* bitmask
     uint32_t part;
-    uint32_t nodeFirst;  // the part's nodes, beads and letters
+    uint32_t keyframes;  // rows of nodeCount positions while the springs pull, 0 if there are none
+} Day07VizGoal;
+AOC_ASSERT_SIZE(Day07VizGoal, 32);
+
+/// Buffer slice offsets and counts for the active part's nodes, beads, and name-tag letters.
+typedef struct Day07VizRanges {
+    uint32_t nodeFirst;
     uint32_t nodeCount;
     uint32_t beadFirst;
     uint32_t beadCount;
     uint32_t letterFirst;
     uint32_t letterCount;
-    uint32_t goal;  // the node to find; only shown as found if hasGoal
-    uint32_t hasGoal;
-    uint32_t keyframes;  // rows of nodeCount positions while the springs pull, 0 if there are none
+} Day07VizRanges;
+AOC_ASSERT_SIZE(Day07VizRanges, 24);
+
+/// Animation clock and phase boundaries (in timeline steps).
+typedef struct Day07VizTimeline {
+    float time;
     float springStart;
     float springEnd;
     float found;  // when the lava reaches the shovel, or X hits the ground
-    simd_uint4 label;
+} Day07VizTimeline;
+AOC_ASSERT_SIZE(Day07VizTimeline, 16);
+
+typedef struct Day07VizParams {
+    Day07VizGoal goal;
+    Day07VizRanges ranges;
+    Day07VizTimeline timeline;
+    uint32_t pad[2];
 } Day07VizParams;
+AOC_ASSERT_SIZE(Day07VizParams, 80);
 
 #endif  // DAY07_TYPES_H

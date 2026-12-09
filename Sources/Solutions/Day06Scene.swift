@@ -24,7 +24,10 @@ final class Day06Scene: VisualizationScene {
     var stepCount: Int { stepCount(part: 1) }
     var preferredStepsPerSecond: Double { 1 }
     func stepCount(part: Int) -> Int {
-        Int((part == 1 ? params.middleLands + 3 : params.revealStart + 3.5).rounded(.up))
+        Int(
+            (part == 1 ? params.timeline.middleLands + 3 : params.timeline.revealStart + 3.5)
+                .rounded(.up)
+        )
     }
 
     /// Seconds before the first piece leaves the pile.
@@ -111,14 +114,16 @@ final class Day06Scene: VisualizationScene {
         middle: String
     ) -> Day06VizParams {
         var params = Day06VizParams()
-        params.lights = UInt32(placed.count)
-        params.wires = UInt32(wires)
-        params.maxRing = UInt32(max(side / 2, 1))
-        params.middle = UInt32(placed.firstIndex { $0.flags & DAY06_MIDDLE != 0 } ?? 0)
-        params.target = UInt32(placed.firstIndex { $0.flags & DAY06_TARGET != 0 } ?? placed.count)
-        params.halfSide = Float(side) / 2
-        params.middleText = SceneUtil.pack(middle)
-        params.middleLands =
+        params.board.lights = UInt32(placed.count)
+        params.board.wires = UInt32(wires)
+        params.board.maxRing = UInt32(max(side / 2, 1))
+        params.board.middle = UInt32(placed.firstIndex { $0.flags & DAY06_MIDDLE != 0 } ?? 0)
+        params.board.target = UInt32(
+            placed.firstIndex { $0.flags & DAY06_TARGET != 0 } ?? placed.count
+        )
+        params.board.halfSide = Float(side) / 2
+        params.labels.middleText = SceneUtil.pack(middle)
+        params.timeline.middleLands =
             placed.map { $0.flags & DAY06_MIDDLE != 0 ? $0.start + $0.flight : 0 }.max() ?? 0
         return params
     }
@@ -142,9 +147,9 @@ final class Day06Scene: VisualizationScene {
         result: Day06Result
     ) -> ([(row: Int, col: Int)], Int) {
         let lights = solution.ids.count
-        let side = Int(result.side)
+        let side = Int(result.grid.side)
         let distance = solution.distance.array
-        let neighborRow = Int(result.neighborCorner) * lights
+        let neighborRow = Int(result.grid.neighborCorner) * lights
         let cells = (0..<lights)
             .map { light in
                 let a = Int(distance[light])
@@ -216,26 +221,27 @@ final class Day06Scene: VisualizationScene {
         -> [Day06Line]
     {
         var planeLines: [Day06Line] = []
-        params.flipStart = Float(leadIn)
+        params.timeline.flipStart = Float(leadIn)
         if let located {
-            let orientation = result.orientation
+            let orientation = result.grid.orientation
             let swapAxes = orientation & 1 != 0
             let mirror = SIMD2<Int32>(orientation & 2 != 0 ? -1 : 1, orientation & 4 != 0 ? -1 : 1)
             // Columns of the matrix taking grid steps (row, col) to coordinate steps.
             let first = SIMD2<Int32>(swapAxes ? 0 : 1, swapAxes ? 1 : 0) &* mirror
             let second = SIMD2<Int32>(swapAxes ? 1 : 0, swapAxes ? 0 : 1) &* mirror
-            params.flipped = first.x * second.y - second.x * first.y < 0 ? 1 : 0
-            params.turn = atan2(Float(first.y), Float(first.x))
-            params.spacing = Float(result.spacing)
-            let spacing = Float(result.spacing)
+            params.transform.flags =
+                first.x * second.y - second.x * first.y < 0 ? DAY06_TRANSFORM_FLIPPED : 0
+            params.transform.turn = atan2(Float(first.y), Float(first.x))
+            params.transform.spacing = Float(result.grid.spacing)
+            let spacing = Float(result.grid.spacing)
             let center =
-                SIMD2<Float>(Float(result.offsetX), Float(result.offsetY))
-                + spacing * params.halfSide
+                SIMD2<Float>(Float(result.grid.offsetX), Float(result.grid.offsetY))
+                + spacing * params.board.halfSide
                 * SIMD2(Float(first.x + second.x), Float(first.y + second.y))
             let pegs = located.anchors.map { SIMD2(Float($0.x), Float($0.y)) - center }
-            params.pegs = (pegs[0], pegs[1], pegs[2])
-            params.targetText = SceneUtil.pack(located.answer)
-            let reach = spacing * params.halfSide + 6
+            params.transform.pegs = (pegs[0], pegs[1], pegs[2])
+            params.labels.targetText = SceneUtil.pack(located.answer)
+            let reach = spacing * params.board.halfSide + 6
             for (axis, alongZ) in [(0, UInt32(1)), (1, UInt32(0))] {
                 let low = Int(((center[axis] - reach) / 10).rounded(.up))
                 let high = Int(((center[axis] + reach) / 10).rounded(.down))
@@ -243,16 +249,23 @@ final class Day06Scene: VisualizationScene {
                 where planeLines.count < Int(DAY06_MAX_LINES) {
                     let text = SceneUtil.pack(String(tick * 10).prefix(Int(DAY06_TICK_CHARS)))
                     planeLines.append(
-                        Day06Line(at: Float(tick * 10) - center[axis], alongZ: alongZ, text: text)
+                        Day06Line(
+                            text: text,
+                            at: Float(tick * 10) - center[axis],
+                            alongZ: alongZ,
+                            pad: (0, 0)
+                        )
                     )
                 }
             }
         }
-        params.turnStart = params.flipStart + (params.flipped != 0 ? 2.5 : 0)
-        params.settleStart =
-            params.turnStart + (params.turn != 0 || params.spacing != 1 ? 2.5 : 0.5)
-        params.revealStart = params.settleStart + 1
-        params.lines = UInt32(planeLines.count)
+        let flipped = params.transform.flags & DAY06_TRANSFORM_FLIPPED != 0
+        params.timeline.turnStart = params.timeline.flipStart + (flipped ? 2.5 : 0)
+        params.timeline.settleStart =
+            params.timeline.turnStart
+            + (params.transform.turn != 0 || params.transform.spacing != 1 ? 2.5 : 0.5)
+        params.timeline.revealStart = params.timeline.settleStart + 1
+        params.board.lines = UInt32(planeLines.count)
         return planeLines
     }
 
@@ -285,8 +298,8 @@ final class Day06Scene: VisualizationScene {
 
     func update(_ frame: FrameContext) throws {
         var params = params
-        params.part = UInt32(frame.part)
-        params.time = Float(frame.step) + frame.progress
+        params.board.part = UInt32(frame.part)
+        params.timeline.time = Float(frame.step) + frame.progress
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
@@ -315,11 +328,12 @@ final class Day06Scene: VisualizationScene {
         }
         let ring = rings[order[rank]]
         let frame = rings.filter { $0 == 0 }.count
+        let maxRing = params.board.maxRing
         switch true {
         case rank < corners: return "the frame: corner \(rank + 1) of \(corners), two wires each"
         case ring == 0: return "the frame: edge piece \(rank - corners + 1) of \(frame - corners)"
         case rank == lights - 1: return ending
-        default: return "ring \(ring) of \(params.maxRing): fitting against the ring outside it"
+        default: return "ring \(ring) of \(maxRing): fitting against the ring outside it"
         }
     }
 
@@ -328,18 +342,18 @@ final class Day06Scene: VisualizationScene {
             return "light \(Day06.target) isn't in this input"
         }
         let pegs = anchors.map { "\($0.id) → \($0.x),\($0.y)" }.joined(separator: "   ")
-        let degrees = Int((params.turn * 180 / .pi).rounded())
+        let degrees = Int((params.transform.turn * 180 / .pi).rounded())
         let anchorIDs = anchors.map { "\($0.id)" }.joined(separator: ", ")
         switch t {
-        case ..<params.flipStart:
+        case ..<params.timeline.flipStart:
             return "the finished board; its lights must land on the pegs: \(pegs)"
 
-        case ..<params.turnStart: return "flip the board over"
+        case ..<params.timeline.turnStart: return "flip the board over"
 
-        case ..<params.settleStart:
-            return params.turn == 0 ? "no turn needed" : "turn it \(degrees)°"
+        case ..<params.timeline.settleStart:
+            return params.transform.turn == 0 ? "no turn needed" : "turn it \(degrees)°"
 
-        case ..<params.revealStart: return "lights \(anchorIDs) sit on their pegs"
+        case ..<params.timeline.revealStart: return "lights \(anchorIDs) sit on their pegs"
 
         default: return "light \(target) is at \(answer)"
         }

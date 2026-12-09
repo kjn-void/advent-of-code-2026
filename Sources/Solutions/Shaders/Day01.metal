@@ -43,7 +43,7 @@ constant uint kFlip = 0xFFFFFFFFu;
 ///   counts [buffer(0)]  The histogram (`counts[id]`), read on the first pass only.
 ///   keys   [buffer(1)]  The keys the previous pass kept (`params.count` of them), later passes.
 ///   out    [buffer(2)]  4 keys per SIMD-group of this pass, best first.
-///   params [buffer(3)]  `Day01RankParams { count, mostOften, fromCounts }`.
+///   params [buffer(3)]  `Day01RankParams { count, flags }`.
 ///
 /// GPU computation:
 ///   A key is a `uint2 (rank, tiebreak)` compared as a 64-bit number, so that the best ID has the
@@ -64,12 +64,12 @@ constant uint kFlip = 0xFFFFFFFFu;
     uint2 key = uint2(0u);     // 0: nothing (out of range, or an ID that never appears)
 
     if (i < params.count) {
-        if (params.fromCounts != 0) {
+        if ((params.flags & DAY01_RANK_FROM_COUNTS) != 0) {
             const uint id = i;
             const uint count = counts[id];
 
             if (count > 0) {
-                const uint rank = params.mostOften != 0 ? count : kFlip - count;
+                const uint rank = (params.flags & DAY01_RANK_MOST_OFTEN) != 0 ? count : kFlip - count;
                 const uint tiebreak = kFlip - id;  // equal counts: the smaller ID ranks higher
 
                 key = uint2(rank, tiebreak);

@@ -114,64 +114,65 @@ uint labelLength(const device uchar* labels, uint button) {
 
 /// Presses of the current item whose result the LED shows.
 uint shownPresses(const device Day05Item* items, constant Day05VizParams& p) {
-    if (p.item == DAY05_NONE) {
+    if (p.state.item == DAY05_NONE) {
         return 0;
     }
-    return min(uint(p.presses + 0.5f), items[p.item].presses);
+    return min(uint(p.state.presses + 0.5f), items[p.state.item].presses);
 }
 
 ulong displayed(const device Day05Item* items, const device Day05Step* steps, constant Day05VizParams& p) {
-    if (p.item == DAY05_NONE) {
+    if (p.state.item == DAY05_NONE) {
         return 0;
     }
     const uint shown = shownPresses(items, p);
-    return shown == 0u ? 0ul : steps[items[p.item].first + shown - 1u].value;
+    return shown == 0u ? 0ul : steps[items[p.state.item].first + shown - 1u].value;
 }
 
 /// How far `button` is pushed down (0...1): the key of the press under way bobs down and up.
 float keyDepth(uint button, const device Day05Item* items, const device Day05Step* steps, constant Day05VizParams& p) {
-    if (p.item == DAY05_NONE) {
+    if (p.state.item == DAY05_NONE) {
         return 0.0f;
     }
-    const Day05Item item = items[p.item];
-    const uint next = uint(p.presses);
+    const Day05Item item = items[p.state.item];
+    const uint next = uint(p.state.presses);
     if (next >= item.presses || steps[item.first + next].button != button) {
         return 0.0f;
     }
-    return sin(M_PI_F * fract(p.presses));
+    return sin(M_PI_F * fract(p.state.presses));
 }
 
 // ---- Instances ----
 
 AoCInstance panelBox(uint k, constant Day05VizParams& p) {
-    const float3 lo = float3(p.panel.xy, 0.0f);
-    const float3 hi = float3(p.panel.zw, 0.0f);
-    const float leftWidth = 2.0f * (p.centerX - lo.x);
+    const float3 lo = float3(p.panel.bounds.xy, 0.0f);
+    const float3 hi = float3(p.panel.bounds.zw, 0.0f);
+    const float leftWidth = 2.0f * (p.panel.centerX - lo.x);
     switch (k) {
         case 0:
             return box(float3((lo.xy + hi.xy) * 0.5f, -0.4f), float3(hi.xy - lo.xy, 0.8f), kBody);
         case 1:  // LED window
-            return box(float3(p.centerX, p.ledY, 0.02f), float3(float(p.digits) * 1.9f + 1.2f, 3.4f, 0.06f), kWindow);
+            return box(float3(p.panel.centerX, p.metrics.ledY, 0.02f),
+                       float3(float(p.panel.digits) * 1.9f + 1.2f, 3.4f, 0.06f), kWindow);
         case 2: {  // sum and count window
-            const float top = p.sumY + 1.0f;
-            const float bottom = p.countY - 1.0f;
-            return box(float3(p.centerX, (top + bottom) * 0.5f, 0.02f), float3(leftWidth - 1.0f, top - bottom, 0.06f),
-                       kWindow);
+            const float top = p.metrics.sumY + 1.0f;
+            const float bottom = p.metrics.countY - 1.0f;
+            return box(float3(p.panel.centerX, (top + bottom) * 0.5f, 0.02f),
+                       float3(leftWidth - 1.0f, top - bottom, 0.06f), kWindow);
         }
         case 3: {  // receipt paper
-            const float width = float(DAY05_TAPE_CHARS) * 6.0f * p.tapePitch * 0.11f + 0.8f;
-            const float top = p.tapeTop + 0.4f;
+            const float width = float(DAY05_TAPE_CHARS) * 6.0f * p.metrics.tapePitch * 0.11f + 0.8f;
+            const float top = p.metrics.tapeTop + 0.4f;
             const float bottom = lo.y + 0.6f;
-            return box(float3(p.tapeLeft - 0.4f + width * 0.5f, (top + bottom) * 0.5f, 0.03f),
+            return box(float3(p.metrics.tapeLeft - 0.4f + width * 0.5f, (top + bottom) * 0.5f, 0.03f),
                        float3(width, top - bottom, 0.04f), kPaper);
         }
         default:  // keypad well
         {
-            const uint rows = (p.buttons + p.columns - 1u) / p.columns;
-            const float width = float(p.columns) * (p.keyWidth + kKeyGap) + 0.5f;
+            const uint rows = (p.panel.buttons + p.panel.columns - 1u) / p.panel.columns;
+            const float width = float(p.panel.columns) * (p.panel.keyWidth + kKeyGap) + 0.5f;
             const float height = float(rows) * kKeyPitchY + 0.5f;
-            return box(float3(p.centerX, p.keyTop - height * 0.5f + 0.5f, 0.01f), float3(width, height, 0.04f),
-                       kWindow * 3.0f);
+            return box(float3(p.panel.centerX, p.metrics.keyTop - height * 0.5f + 0.5f, 0.01f),
+                       float3(width, height, 0.04f), kWindow * 3.0f);
         }
     }
 }
@@ -181,27 +182,27 @@ AoCInstance ledSegment(uint k, const device Day05Item* items, const device Day05
     const uint slot = k / 7u;
     const ulong value = displayed(items, steps, p);
     const float pitch = 1.9f;
-    const float x = p.centerX + (float(slot) - float(p.digits - 1u) * 0.5f) * pitch;
+    const float x = p.panel.centerX + (float(slot) - float(p.panel.digits - 1u) * 0.5f) * pitch;
     // A flash on each new display: brightest right after the press lands.
-    const float since = p.presses + 0.5f - floor(p.presses + 0.5f);
+    const float since = p.state.presses + 0.5f - floor(p.state.presses + 0.5f);
     const float glow =
-        p.item == DAY05_NONE || shownPresses(items, p) == 0u ? 0.0f : 0.5f * saturate(1.0f - since * 2.5f);
-    return segment(digitAt(value, slot, p.digits), k % 7u, float3(x, p.ledY, 0.08f), 1.15f, kLedOn, glow);
+        p.state.item == DAY05_NONE || shownPresses(items, p) == 0u ? 0.0f : 0.5f * saturate(1.0f - since * 2.5f);
+    return segment(digitAt(value, slot, p.panel.digits), k % 7u, float3(x, p.metrics.ledY, 0.08f), 1.15f, kLedOn, glow);
 }
 
 AoCInstance key(uint k, const device uchar* labels, const device Day05Item* items, const device Day05Step* steps,
                 constant Day05VizParams& p) {
     const uint button = k / DAY05_KEY;
     const uint part = k % DAY05_KEY;
-    const uint row = button / p.columns;
-    const uint column = button % p.columns;
-    const uint inRow = min(p.columns, p.buttons - row * p.columns);
-    const float x = p.centerX + (float(column) - float(inRow - 1u) * 0.5f) * (p.keyWidth + kKeyGap);
-    const float y = p.keyTop - kKeyHeight * 0.5f - float(row) * kKeyPitchY;
+    const uint row = button / p.panel.columns;
+    const uint column = button % p.panel.columns;
+    const uint inRow = min(p.panel.columns, p.panel.buttons - row * p.panel.columns);
+    const float x = p.panel.centerX + (float(column) - float(inRow - 1u) * 0.5f) * (p.panel.keyWidth + kKeyGap);
+    const float y = p.metrics.keyTop - kKeyHeight * 0.5f - float(row) * kKeyPitchY;
     const float depth = keyDepth(button, items, steps, p);
     const float front = 0.55f - 0.35f * depth;
     if (part == 0u) {
-        return box(float3(x, y, front - 0.25f), float3(p.keyWidth, kKeyHeight, 0.5f), mix(kKey, kKeyLit, depth));
+        return box(float3(x, y, front - 0.25f), float3(p.panel.keyWidth, kKeyHeight, 0.5f), mix(kKey, kKeyLit, depth));
     }
     const uint length = labelLength(labels, button);
     const uint c = (part - 1u) / 35u;
@@ -218,23 +219,23 @@ AoCInstance receipt(uint k, const device uchar* labels, const device Day05Item* 
                     constant Day05VizParams& p) {
     const uint row = k / DAY05_TAPE_ROW;
     const uint part = k % DAY05_TAPE_ROW;
-    if (p.item == DAY05_NONE || row >= shownPresses(items, p)) {
+    if (p.state.item == DAY05_NONE || row >= shownPresses(items, p)) {
         return hidden();
     }
-    const Day05Step step = steps[items[p.item].first + row];
-    const float pixel = p.tapePitch * 0.11f;
-    const float y = p.tapeTop - (float(row) + 0.5f) * p.tapePitch;
+    const Day05Step step = steps[items[p.state.item].first + row];
+    const float pixel = p.metrics.tapePitch * 0.11f;
+    const float y = p.metrics.tapeTop - (float(row) + 0.5f) * p.metrics.tapePitch;
     const bool newest = row + 1u == shownPresses(items, p);
     if (part == 0u) {
         if (!newest) {
             return hidden();
         }
         const float width = float(DAY05_TAPE_CHARS) * 6.0f * pixel + 0.4f;
-        return box(float3(p.tapeLeft - 0.2f + width * 0.5f, y, 0.06f), float3(width, p.tapePitch * 0.92f, 0.02f),
-                   float3(1.0f, 0.93f, 0.55f));
+        return box(float3(p.metrics.tapeLeft - 0.2f + width * 0.5f, y, 0.06f),
+                   float3(width, p.metrics.tapePitch * 0.92f, 0.02f), float3(1.0f, 0.93f, 0.55f));
     }
     const uint c = (part - 1u) / 35u;
-    const float3 origin = float3(p.tapeLeft, y, 0.08f);
+    const float3 origin = float3(p.metrics.tapeLeft, y, 0.08f);
     if (c < DAY05_LABEL_CHARS) {
         if (c >= labelLength(labels, step.button)) {
             return hidden();
@@ -257,27 +258,27 @@ AoCInstance counter(uint k, ulong value, uint slots, float y, float3 on, float g
     const uint slot = k / 7u;
     const float size = 0.62f;
     const float pitch = 1.1f;
-    const float x = p.rightX - (float(slots - 1u - slot) + 0.5f) * pitch;
+    const float x = p.panel.rightX - (float(slots - 1u - slot) + 0.5f) * pitch;
     return segment(digitAt(value, slot, slots), k % 7u, float3(x, y, 0.08f), size, on, glow);
 }
 
 AoCInstance word(uint k, constant Day05VizParams& p) {
     const uint c = k / 35u;
-    const float y = c < 5u ? p.sumY : p.countY;
-    const float left = p.centerX - (p.rightX - p.centerX) + 0.3f;
+    const float y = c < 5u ? p.metrics.sumY : p.metrics.countY;
+    const float left = p.panel.centerX - (p.panel.rightX - p.panel.centerX) + 0.3f;
     return glyph(kWords[c], k % 35u, float3(left, y, 0.08f), float(c % 5u), 0.16f, float3(0.6f, 0.62f, 0.66f));
 }
 
 AoCInstance cell(uint v, const device Day05Item* items, const device uint* order, constant Day05VizParams& p) {
     const float3 position = float3(float(v % 100u), 0.0f, float(v / 100u));
     const uint item = order[v];
-    if (item != DAY05_NONE && item == p.item) {
+    if (item != DAY05_NONE && item == p.state.item) {
         return box(position + float3(0.0f, 0.6f, 0.0f), float3(1.6f, 1.2f, 1.6f), float3(1.0f));
     }
-    if (item == DAY05_NONE || item >= p.found) {
+    if (item == DAY05_NONE || item >= p.state.found) {
         return box(position, float3(0.9f, 0.1f, 0.9f), float3(0.07f, 0.07f, 0.08f));
     }
-    const float t = float(items[item].presses) / float(max(p.maxPresses, 1u));
+    const float t = float(items[item].presses) / float(max(p.state.maxPresses, 1u));
     const float lift = 0.15f + 0.5f * t;
     return box(position + float3(0.0f, lift * 0.5f, 0.0f), float3(0.9f, lift, 0.9f), aoc::heatColor(t));
 }
@@ -302,16 +303,16 @@ AoCInstance cell(uint v, const device Day05Item* items, const device uint* order
                                 const device uchar* labels [[buffer(3)]], device AoCInstance* instances [[buffer(4)]],
                                 constant Day05VizParams& p [[buffer(5)]], uint i [[thread_position_in_grid]]) {
     const uint led = DAY05_PANEL;
-    const uint keys = led + p.digits * 7u;
-    const uint tape = keys + p.buttons * DAY05_KEY;
+    const uint keys = led + p.panel.digits * 7u;
+    const uint tape = keys + p.panel.buttons * DAY05_KEY;
     const uint sum = tape + DAY05_TAPE * DAY05_TAPE_ROW;
     const uint count = sum + DAY05_SUM_DIGITS * 7u;
     const uint text = count + DAY05_COUNT_DIGITS * 7u;
-    if (i >= p.mainCount + DAY05_MINI) {
+    if (i >= p.panel.mainCount + DAY05_MINI) {
         return;
     }
-    const float settle = saturate(1.0f - p.sumAge);
-    const float pulse = p.finale * (0.5f + 0.5f * sin(p.time * 5.0f));
+    const float settle = saturate(1.0f - p.state.sumAge);
+    const float pulse = p.state.finale * (0.5f + 0.5f * sin(p.state.time * 5.0f));
     AoCInstance out;
     if (i < led) {
         out = panelBox(i, p);
@@ -323,17 +324,18 @@ AoCInstance cell(uint v, const device Day05Item* items, const device uint* order
         out = receipt(i - tape, labels, items, steps, p);
     } else if (i < count) {
         const uint k = i - sum;
-        out = k / 7u >= p.sumDigits
-                  ? hidden()
-                  : counter(k, p.sum, p.sumDigits, p.sumY, kSumOn, max(settle * settle * 0.6f, pulse * 0.5f), p);
+        out = k / 7u >= p.panel.sumDigits ? hidden()
+                                          : counter(k, p.state.sum, p.panel.sumDigits, p.metrics.sumY, kSumOn,
+                                                    max(settle * settle * 0.6f, pulse * 0.5f), p);
     } else if (i < text) {
-        out = counter(i - count, ulong(p.found), DAY05_COUNT_DIGITS, p.countY, kCountOn, settle * settle * 0.4f, p);
-    } else if (i < p.mainCount) {
+        out = counter(i - count, ulong(p.state.found), DAY05_COUNT_DIGITS, p.metrics.countY, kCountOn,
+                      settle * settle * 0.4f, p);
+    } else if (i < p.panel.mainCount) {
         out = word(i - text, p);
-    } else if (i == p.mainCount) {
+    } else if (i == p.panel.mainCount) {
         out = box(float3(49.5f, -0.15f, 49.5f), float3(102.0f, 0.2f, 102.0f), float3(0.03f, 0.03f, 0.035f));
     } else {
-        out = cell(i - p.mainCount - 1u, items, order, p);
+        out = cell(i - p.panel.mainCount - 1u, items, order, p);
     }
     instances[i] = out;
 }

@@ -10,12 +10,20 @@
 
 #include <simd/simd.h>
 
+#if defined(__METAL_VERSION__) || defined(__cplusplus)
+#define AOC_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#else
+#define AOC_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
+#endif
+#define AOC_ASSERT_SIZE(type, bytes) AOC_STATIC_ASSERT(sizeof(type) == (bytes), #type " ABI size mismatch")
+
 /// One box drawn by the visualizer. Scenes (or their compute kernels) write arrays of these.
 typedef struct AoCInstance {
     simd_float3 position;  ///< Box center in world units.
     simd_float3 scale;     ///< Full box extents along x/y/z.
     simd_float4 color;     ///< Linear RGBA. Emission strength in `w` is ignored; alpha < 1 blends.
 } AoCInstance;
+AOC_ASSERT_SIZE(AoCInstance, 48);
 
 /// Per-frame uniforms for the instanced box renderer.
 typedef struct AoCFrameUniforms {
@@ -24,12 +32,15 @@ typedef struct AoCFrameUniforms {
     simd_float3 lightDirection;  ///< Normalized, pointing *toward* the light.
     float time;
     float fogDensity;
+    float pad[2];
 } AoCFrameUniforms;
+AOC_ASSERT_SIZE(AoCFrameUniforms, 112);
 
 /// Dimensions of a row-major 2D grid passed to kernels as a constant.
 typedef struct AoCGridSize {
     uint32_t width;
     uint32_t height;
 } AoCGridSize;
+AOC_ASSERT_SIZE(AoCGridSize, 8);
 
 #endif  // AOC_SHARED_H

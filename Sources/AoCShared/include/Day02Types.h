@@ -4,12 +4,15 @@
 
 #include <simd/simd.h>
 
+#include "AoCShared.h"
+
 /// Number of waypoint colors (`r, o, y, g, b, v`); program entries are indices 0..<DAY02_COLORS.
 #define DAY02_COLORS 6u
 
 typedef struct Day02Params {
     uint32_t count;
 } Day02Params;
+AOC_ASSERT_SIZE(Day02Params, 4);
 
 // Instance layout of day02_instances, in order. Swift doesn't import arithmetic macros, so the
 // totals are spelled out (Day02Viz.metal static_asserts them against their parts).
@@ -28,9 +31,10 @@ typedef struct Day02Params {
 #define DAY02_CONFETTI       96
 #define DAY02_INSTANCE_COUNT 1318  // ground + road + flags + crops + ring + robot + sparks + "+d" + score + confetti
 
-typedef struct Day02VizParams {
+/// Robot drive state along the road and its most recent arrival pop.
+typedef struct Day02VizRobot {
     /// Robot position along the road, in waypoints from the start (eased between targets).
-    float robot;
+    float position;
     /// Waypoint the robot is heading for (its next target); -1 once the program has ended.
     int32_t target;
     /// The last waypoint reached as a target, its distance and its age (pop durations).
@@ -40,6 +44,11 @@ typedef struct Day02VizParams {
     /// Strength of the car's pop on arrival (0...1): smaller when the next flag comes sooner than
     /// a pop takes, so fast playback doesn't jitter.
     float carPop;
+} Day02VizRobot;
+AOC_ASSERT_SIZE(Day02VizRobot, 24);
+
+/// Distance scoreboard, finale progress, and ambient clock.
+typedef struct Day02VizHud {
     /// Score: distance traveled so far, and the ages (in pop durations) of its last milestone
     /// (every 100) and of its last increment.
     uint32_t score;
@@ -50,6 +59,13 @@ typedef struct Day02VizParams {
     /// Seconds since the scene started, for the flags' flutter.
     float time;
     uint32_t part;
+} Day02VizHud;
+AOC_ASSERT_SIZE(Day02VizHud, 24);
+
+typedef struct Day02VizParams {
+    Day02VizRobot robot;
+    Day02VizHud hud;
 } Day02VizParams;
+AOC_ASSERT_SIZE(Day02VizParams, 48);
 
 #endif  // DAY02_TYPES_H

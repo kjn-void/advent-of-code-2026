@@ -528,21 +528,21 @@ final class Day04Scene: VisualizationScene {
         let time = Double(frame.step) + Double(frame.progress)
         let speed = max(frame.stepsPerSecond, 0.01)
         var params = Day04VizParams()
-        params.part = UInt32(part)
-        params.mainCount = UInt32(mainCount)
-        params.miniCount = UInt32(miniCount)
-        params.barcodeCount = UInt32(codes.count)
-        params.maxLength = UInt32(maxLength)
-        params.colorCount = UInt32(solution.length)
-        params.bays = UInt32(bays)
-        params.time = frame.time
-        params.raceSize = raceSize
-        params.clashFrom = DAY04_NONE
-        params.clashTo = DAY04_NONE
-        params.bestLane = -1
+        params.layout.part = UInt32(part)
+        params.layout.mainCount = UInt32(mainCount)
+        params.layout.miniCount = UInt32(miniCount)
+        params.layout.barcodeCount = UInt32(codes.count)
+        params.layout.maxLength = UInt32(maxLength)
+        params.layout.colorCount = UInt32(solution.length)
+        params.pier.bays = UInt32(bays)
+        params.board.time = frame.time
+        params.race.size = raceSize
+        params.trial.clashFrom = DAY04_NONE
+        params.trial.clashTo = DAY04_NONE
+        params.race.bestLane = -1
         if part == 1 {
             fillPartOne(&params, time: time, speed: speed)
-            placed = Float(params.placed)
+            placed = Float(params.pier.placed)
         } else {
             fillPartTwo(&params, time: time, speed: speed)
         }
@@ -583,47 +583,47 @@ extension Day04Scene {
 
     private func fillPartOne(_ params: inout Day04VizParams, time: Double, speed: Double) {
         guard let (visit, t) = pace.item(at: time) else {
-            params.barcode = DAY04_NONE
-            params.placed = UInt32(codes.count)
-            params.placedDrop = 1
-            params.score = UInt32(totals.last ?? 0)
-            params.finale = Self.linear(
+            params.trial.barcode = DAY04_NONE
+            params.pier.placed = UInt32(codes.count)
+            params.pier.placedDrop = 1
+            params.board.score = UInt32(totals.last ?? 0)
+            params.board.finale = Self.linear(
                 Float(time - pace.itemSteps),
                 from: 0,
                 to: Float(Self.finaleSteps) * 0.5
             )
-            params.scoreAge = 2
-            params.labelWord = UInt32(DAY04_LABEL_DONE)
+            params.board.scoreAge = 2
+            params.board.labelWord = UInt32(DAY04_LABEL_DONE)
             return
         }
         let barcode = order[visit]
         let period = periods[barcode]
-        params.barcode = UInt32(barcode)
-        params.period = UInt32(period)
-        params.slideIn = Self.ease(Self.linear(t, from: 0, to: Self.trialsStart))
+        params.trial.barcode = UInt32(barcode)
+        params.trial.period = UInt32(period)
+        params.pier.slideIn = Self.ease(Self.linear(t, from: 0, to: Self.trialsStart))
         if t >= Self.trialsStart {
             fillPartOneTrial(&params, barcode: barcode, period: period, t: t)
         }
-        params.repaint = Self.linear(t, from: Self.trialsEnd, to: Self.landing - 0.02)
-        params.lift = Self.linear(t, from: Self.landing - 0.02, to: 1)
+        params.pier.repaint = Self.linear(t, from: Self.trialsEnd, to: Self.landing - 0.02)
+        params.pier.lift = Self.linear(t, from: Self.landing - 0.02, to: 1)
         let landed = t >= Self.landing
-        params.placed = UInt32(visit + (landed ? 1 : 0))
-        params.placedDrop = landed ? Self.linear(t, from: Self.landing, to: 1) : 1
+        params.pier.placed = UInt32(visit + (landed ? 1 : 0))
+        params.pier.placedDrop = landed ? Self.linear(t, from: Self.landing, to: 1) : 1
         let scored = t >= Self.scored
-        params.score = UInt32(totals[visit] + (scored ? period : 0))
+        params.board.score = UInt32(totals[visit] + (scored ? period : 0))
         let item = pace.stepsPerItem(visit)
         let changed =
             scored
             ? pace.start(of: visit) + Double(Self.scored) * item
             : pace.start(of: max(visit - 1, 0)) + Double(Self.scored)
                 * pace.stepsPerItem(max(visit - 1, 0))
-        (params.scoreAge, params.scorePop) = Self.pop(
+        (params.board.scoreAge, params.board.scorePop) = Self.pop(
             time: time,
             changed: changed,
             itemSteps: item,
             speed: speed
         )
-        if visit == 0 && !scored { params.scoreAge = 2 }
+        if visit == 0 && !scored { params.board.scoreAge = 2 }
     }
 
     private func fillPartOneTrial(
@@ -634,57 +634,57 @@ extension Day04Scene {
     ) {
         let x = min((t - Self.trialsStart) / (Self.trialsEnd - Self.trialsStart), 1) * Float(period)
         let trial = min(Int(x), period - 1) + 1
-        params.trial = UInt32(trial)
-        params.trialProgress = t >= Self.trialsEnd ? 1 : x - Float(trial - 1)
+        params.trial.trial = UInt32(trial)
+        params.trial.progress = t >= Self.trialsEnd ? 1 : x - Float(trial - 1)
         let clash = Self.firstClash(codes[barcode], period: trial)
         if let (from, to) = clash {
-            params.clashFrom = UInt32(from)
-            params.clashTo = UInt32(to)
+            params.trial.clashFrom = UInt32(from)
+            params.trial.clashTo = UInt32(to)
         }
-        params.labelWord = UInt32(DAY04_LABEL_TAPE)
-        params.labelNumber = UInt32(trial)
-        params.labelTone = clash == nil ? 1 : 2
+        params.board.labelWord = UInt32(DAY04_LABEL_TAPE)
+        params.board.labelNumber = UInt32(trial)
+        params.board.labelTone = clash == nil ? 1 : 2
     }
 
     private func fillPartTwo(_ params: inout Day04VizParams, time: Double, speed: Double) {
         let state = race.state(at: time)
-        params.tapePeriod = UInt32(state.thread)
-        params.threadFail = UInt32(state.threadFail)
-        params.head = Float(state.head)
-        params.stepping = state.stepping ? 1 : 0
+        params.tape.period = UInt32(state.thread)
+        params.tape.threadFail = UInt32(state.threadFail)
+        params.tape.head = Float(state.head)
+        params.tape.flags = state.stepping ? DAY04_TAPE_STEPPING : 0
         let window = closeUp(state)
-        params.closeCols = UInt32(window.columns)
-        params.rowStart = UInt32(window.start)
-        params.rowCount = UInt32(window.rows)
-        params.clock = Float(state.clock)
-        params.lanes = UInt32(race.fails.count)
-        params.raceRows = UInt32(DAY04_RACE_ROWS)
-        params.survivorCount = UInt32(race.fits.count)
-        params.best = UInt32(race.answer)
-        params.bestLane = state.bestLane.map(Float.init) ?? -1
-        params.finale = state.finale
-        params.scoreAge = 2
+        params.tape.closeCols = UInt32(window.columns)
+        params.tape.rowStart = UInt32(window.start)
+        params.tape.rowCount = UInt32(window.rows)
+        params.race.clock = Float(state.clock)
+        params.race.lanes = UInt32(race.fails.count)
+        params.race.rows = UInt32(DAY04_RACE_ROWS)
+        params.race.survivorCount = UInt32(race.fits.count)
+        params.race.best = UInt32(race.answer)
+        params.race.bestLane = state.bestLane.map(Float.init) ?? -1
+        params.board.finale = state.finale
+        params.board.scoreAge = 2
         switch state.phase {
         case .demo:
             // Colors checked so far; each lands halfway through its slot.
-            params.score = UInt32(min(Int(state.head + 0.5), state.threadFail + 1))
-            params.labelWord = UInt32(DAY04_LABEL_THREAD)
-            params.labelNumber = UInt32(state.thread)
-            params.labelTone = state.head >= Double(state.threadFail) + 0.5 ? 2 : 0
+            params.board.score = UInt32(min(Int(state.head + 0.5), state.threadFail + 1))
+            params.board.labelWord = UInt32(DAY04_LABEL_THREAD)
+            params.board.labelNumber = UInt32(state.thread)
+            params.board.labelTone = state.head >= Double(state.threadFail) + 0.5 ? 2 : 0
 
         case .race:
-            params.score = UInt32(state.clock)
-            params.labelWord = UInt32(DAY04_LABEL_ALIVE)
-            params.labelNumber = UInt32(race.alive(after: state.clock))
+            params.board.score = UInt32(state.clock)
+            params.board.labelWord = UInt32(DAY04_LABEL_ALIVE)
+            params.board.labelNumber = UInt32(race.alive(after: state.clock))
 
         case .best, .done:
             let arrived = (state.bestLane ?? 0) <= Double(race.answer) + 0.01
-            params.score = UInt32(arrived ? race.answer : race.count)
-            params.labelWord = arrived ? UInt32(DAY04_LABEL_BEST) : UInt32(DAY04_LABEL_FIT)
-            params.labelNumber = UInt32(race.fits.count)
-            params.labelTone = 1
+            params.board.score = UInt32(arrived ? race.answer : race.count)
+            params.board.labelWord = arrived ? UInt32(DAY04_LABEL_BEST) : UInt32(DAY04_LABEL_FIT)
+            params.board.labelNumber = UInt32(race.fits.count)
+            params.board.labelTone = 1
             if arrived {
-                (params.scoreAge, params.scorePop) = Self.pop(
+                (params.board.scoreAge, params.board.scorePop) = Self.pop(
                     time: time,
                     changed: race.bestStart + 2.5,
                     itemSteps: 2,

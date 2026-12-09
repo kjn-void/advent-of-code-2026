@@ -46,6 +46,17 @@ summing results. If it computes part of the answer, it belongs in a kernel.
 - **Iterate until stable:** a `changed` flag (`aoc::markChanged`) and a CPU loop around `gpu.run`
   is fine. The loop only drives the GPU, and the linter allows loops whose body dispatches.
 
+## Shared POD structs (`DayNNTypes.h`)
+
+- **Compose small sub-structs:** keep each leaf POD struct cohesive and small (≤ 8–10 fields); if a
+  uniform or result struct grows past ~12 fields, compose nested POD sub-structs inside it rather
+  than accumulating a large flat struct (nested C structs stay one contiguous GPU buffer).
+- **Pack multi-flag states:** combine related boolean/state switches into a documented
+  `uint32_t flags` bitmask with `#define` bit constants instead of separate `uint32_t` fields.
+- **Guard the ABI layout:** `#include "AoCShared.h"`, order wide types (`simd_float4`/`simd_float3`,
+  `simd_float2`, `uint64_t`) cleanly with explicit padding so there are no hidden holes, and add
+  `AOC_ASSERT_SIZE(Type, Bytes);` for every shared struct.
+
 ## Workflow
 
 1. `scripts/new-day.sh N` (or `make new-day D=N`) scaffolds the files from `templates/`.

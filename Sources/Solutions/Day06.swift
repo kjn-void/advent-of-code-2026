@@ -297,10 +297,10 @@ public final class Day06: Solution, Sendable {
                 .value(params)
             )
         }
-        guard result[0].corners == UInt32(DAY06_CORNERS), result[0].matches == 1 else {
+        guard result[0].part1.corners == UInt32(DAY06_CORNERS), result[0].part1.matches == 1 else {
             throw SolutionError.malformedInput("not a square grid with one middle light")
         }
-        return "\(result[0].middle)"
+        return "\(result[0].part1.middle)"
     }
 
     /// Part 2's question: light 2026, once lights 1, 2 and 3 are on these coordinates.
@@ -351,15 +351,15 @@ public final class Day06: Solution, Sendable {
             )
         }
         let decoded = result[0]
-        guard decoded.corners == UInt32(DAY06_CORNERS) else {
+        guard decoded.part1.corners == UInt32(DAY06_CORNERS) else {
             throw SolutionError.malformedInput("not a square grid")
         }
-        guard decoded.found == UInt32(DAY06_ANCHORS) + 1 else {
+        guard decoded.part2.found == UInt32(DAY06_ANCHORS) + 1 else {
             throw SolutionError.malformedInput("an anchor or light \(target) is missing")
         }
-        guard decoded.fits > 0, decoded.disagree == 0 else {
+        guard decoded.part2.fits > 0, decoded.part2.disagree == 0 else {
             throw SolutionError.malformedInput("no single way to place the grid on the anchors")
         }
-        return "\(decoded.x),\(decoded.y)"
+        return "\(decoded.part2.x),\(decoded.part2.y)"
     }
 }

@@ -81,44 +81,46 @@ static float3 canopyColor(uint found, float finale, float time, uint t) {
 
 /// How much a corner tree of a square of the current size pops (0 when it isn't one or isn't popping).
 static float cornerPop(uint t, const device uint* offsets, const device uint* corners, constant Day03VizParams& p) {
-    if (p.drawing == 0 || p.progress < kDone) {
+    if ((p.sweep.flags & DAY03_SWEEP_DRAWING) == 0 || p.sweep.progress < kDone) {
         return 0.0f;
     }
     bool corner = false;
-    for (uint k = offsets[t]; k < offsets[t + 1] && corners[k] < p.groupEnd; ++k) {
-        corner = corner || corners[k] >= p.groupStart;
+    for (uint k = offsets[t]; k < offsets[t + 1] && corners[k] < p.sweep.groupEnd; ++k) {
+        corner = corner || corners[k] >= p.sweep.groupStart;
     }
     if (!corner) {
         return 0.0f;
     }
-    const float a = aoc::linear(p.progress, kDone, 1.0f);
+    const float a = aoc::linear(p.sweep.progress, kDone, 1.0f);
     return sin(a * M_PI_F) * (1.0f - 0.5f * a);
 }
 
 /// Bead `b`: slot `b / (4 DAY03_BEADS)` is a square of the previous size (fading out) or of the
 /// current one (drawing on).
 static AoCInstance bead(uint b, bool minimap, const device int4* squares, constant Day03VizParams& p) {
-    const uint index = p.previousStart + b / (4u * DAY03_BEADS);
+    const uint index = p.sweep.previousStart + b / (4u * DAY03_BEADS);
     const uint edge = (b / DAY03_BEADS) % 4u;
     const float along = (float(b % DAY03_BEADS) + 0.5f) / float(DAY03_BEADS);
-    if (index >= p.groupEnd) {
+    if (index >= p.sweep.groupEnd) {
         return hidden();
     }
     const int4 s = squares[index];
     float alpha = 1.0f;
     float size = minimap ? 1.3f : 0.34f;
-    float3 color = squareColor(s, p.part);
-    if (index >= p.groupStart && p.drawing != 0) {
+    float3 color = squareColor(s, p.hud.part);
+    const bool drawing = (p.sweep.flags & DAY03_SWEEP_DRAWING) != 0;
+    if (index >= p.sweep.groupStart && drawing) {
         // Edges draw on one after another until kDone, then the squares glow as they count.
-        if (float(edge) + along > aoc::linear(p.progress, 0.0f, kDone) * 4.0f) {
+        if (float(edge) + along > aoc::linear(p.sweep.progress, 0.0f, kDone) * 4.0f) {
             return hidden();
         }
-        const float glow = aoc::phase(p.progress, kDone, kDone + 0.1f) * (1.0f - aoc::linear(p.progress, kDone, 1.0f));
+        const float glow =
+            aoc::phase(p.sweep.progress, kDone, kDone + 0.1f) * (1.0f - aoc::linear(p.sweep.progress, kDone, 1.0f));
         color = mix(color, float3(1.0f), 0.5f * glow);
         size *= 1.0f + 0.35f * glow;
     } else {
         // The size before fades out over this step (the last one over the finale's first half).
-        const float age = p.drawing != 0 ? p.progress : saturate(p.finale * 2.0f);
+        const float age = drawing ? p.sweep.progress : saturate(p.sweep.finale * 2.0f);
         alpha = 0.85f * (1.0f - age);
         if (alpha <= 0.01f) {
             return hidden();
@@ -133,7 +135,7 @@ static AoCInstance bead(uint b, bool minimap, const device int4* squares, consta
 }
 
 static AoCInstance ground(constant Day03VizParams& p, float3 color) {
-    const float2 size = float2(float(p.width), float(p.height));
+    const float2 size = float2(float(p.map.width), float(p.map.height));
     return box(float3(size.x * 0.5f - 0.5f, -0.1f, size.y * 0.5f - 0.5f), float3(size.x + 2.0f, 0.2f, size.y + 2.0f),
                color);
 }
@@ -156,14 +158,15 @@ static uint digitAt(uint value, uint index, uint digits) {
 
 /// Pixel `pixel` of the score's digit `slot`, centered at `kScoreX` on the board.
 static AoCInstance scorePixel(uint slot, uint pixel, constant Day03VizParams& p) {
-    const uint digits = digitCount(p.score);
+    const uint digits = digitCount(p.hud.score);
     const uint col = pixel % 5u;
     const uint row = pixel / 5u;
-    if (slot >= digits || !aoc::glyphPixel(uchar('0' + digitAt(p.score, slot, digits)), col, row)) {
+    if (slot >= digits || !aoc::glyphPixel(uchar('0' + digitAt(p.hud.score, slot, digits)), col, row)) {
         return hidden();
     }
-    const float settle = saturate(1.0f - p.scoreAge);
-    const float pop = p.scorePop * settle * settle * 0.22f + p.finale * 0.12f * (0.5f + 0.5f * sin(p.time * 6.0f));
+    const float settle = saturate(1.0f - p.hud.scoreAge);
+    const float pop =
+        p.hud.scorePop * settle * settle * 0.22f + p.sweep.finale * 0.12f * (0.5f + 0.5f * sin(p.hud.time * 6.0f));
     const float pixelSize = 1.0f + pop;
     const float x = kScoreX + (float(slot * 6u + col) - (float(digits * 6u) - 1.0f) * 0.5f + 0.5f) * pixelSize;
     const float y = (3.0f - float(row)) * pixelSize;
@@ -173,22 +176,22 @@ static AoCInstance scorePixel(uint slot, uint pixel, constant Day03VizParams& p)
 
 /// Pixel `pixel` of character `index` of the size label ("side 12" / "area 13"), left-aligned.
 static AoCInstance labelPixel(uint index, uint pixel, constant Day03VizParams& p) {
-    if (p.drawing == 0) {
+    if ((p.sweep.flags & DAY03_SWEEP_DRAWING) == 0) {
         return hidden();
     }
-    const uint digits = digitCount(p.size);
+    const uint digits = digitCount(p.sweep.size);
     uchar c = ' ';
     if (index < 5u) {
-        c = kWords[p.part == 1 ? 0 : 1][index];
+        c = kWords[p.hud.part == 1 ? 0 : 1][index];
     } else if (index - 5u < digits) {
-        c = uchar('0' + digitAt(p.size, index - 5u, digits));
+        c = uchar('0' + digitAt(p.sweep.size, index - 5u, digits));
     }
     const uint col = pixel % 5u;
     const uint row = pixel / 5u;
     if (!aoc::glyphPixel(c, col, row)) {
         return hidden();
     }
-    const float flash = saturate(1.0f - p.sizeAge);
+    const float flash = saturate(1.0f - p.sweep.sizeAge);
     const float pixelSize = 0.6f * (1.0f + 0.2f * flash * flash);
     const float x = -56.0f + float(index * 6u + col) * pixelSize;
     const float y = (3.0f - float(row)) * pixelSize;
@@ -200,8 +203,8 @@ static AoCInstance labelPixel(uint index, uint pixel, constant Day03VizParams& p
                                 const device uint* offsets [[buffer(2)]], const device uint* corners [[buffer(3)]],
                                 device AoCInstance* out [[buffer(4)]], constant Day03VizParams& p [[buffer(5)]],
                                 uint i [[thread_position_in_grid]]) {
-    const uint t = p.treeCount;
-    const uint beads = p.beadSquares * 4u * DAY03_BEADS;
+    const uint t = p.map.treeCount;
+    const uint beads = p.map.beadSquares * 4u * DAY03_BEADS;
     const uint mainCount = 1u + 2u * t + beads;
     const uint miniCount = 1u + t + beads + 4u;
     if (i >= mainCount + miniCount + DAY03_BOARD_COUNT) {
@@ -220,8 +223,9 @@ static AoCInstance labelPixel(uint index, uint pixel, constant Day03VizParams& p
                 inst = box(float3(float(at.x), 0.3f, float(at.y)), float3(0.22f, 0.6f, 0.22f),
                            float3(0.33f, 0.22f, 0.12f));
             } else {
-                const uint found = foundOn(tree, p.score, offsets, corners);
-                const float3 color = mix(canopyColor(found, p.finale, p.time, tree), float3(1.0f), 0.6f * pop);
+                const uint found = foundOn(tree, p.hud.score, offsets, corners);
+                const float3 color =
+                    mix(canopyColor(found, p.sweep.finale, p.hud.time, tree), float3(1.0f), 0.6f * pop);
                 const float height = 0.9f * (1.0f + 0.6f * pop);
                 inst = box(float3(float(at.x), 0.6f + height * 0.5f, float(at.y)),
                            float3(0.8f, height, 0.8f) * float3(1.0f + 0.25f * pop, 1.0f, 1.0f + 0.25f * pop), color);
@@ -237,18 +241,19 @@ static AoCInstance labelPixel(uint index, uint pixel, constant Day03VizParams& p
         } else if (j < 1u + t) {
             const uint tree = j - 1u;
             const int2 at = trees[tree];
-            const uint found = foundOn(tree, p.score, offsets, corners);
-            const float3 color = found == 0 ? float3(0.10f, 0.34f, 0.14f) : canopyColor(found, p.finale, p.time, tree);
+            const uint found = foundOn(tree, p.hud.score, offsets, corners);
+            const float3 color =
+                found == 0 ? float3(0.10f, 0.34f, 0.14f) : canopyColor(found, p.sweep.finale, p.hud.time, tree);
             inst = box(float3(float(at.x), 0.15f, float(at.y)), float3(0.95f, 0.3f, 0.95f), color);
         } else if (j < 1u + t + beads) {
             inst = bead(j - 1u - t, true, squares, p);
-        } else if (p.finale <= 0.0f) {
+        } else if (p.sweep.finale <= 0.0f) {
             // The main view's frame: top, bottom, left, right.
             const uint side = j - 1u - t - beads;
             // Kept on the map: the frame's sides clamp to its edges.
-            const float2 limit = float2(float(p.width), float(p.height)) - 0.5f;
-            const float2 lo = clamp(p.viewCenter - p.viewHalfSize, float2(-0.5f), limit);
-            const float2 hi = clamp(p.viewCenter + p.viewHalfSize, float2(-0.5f), limit);
+            const float2 limit = float2(float(p.map.width), float(p.map.height)) - 0.5f;
+            const float2 lo = clamp(p.view.center - p.view.halfSize, float2(-0.5f), limit);
+            const float2 hi = clamp(p.view.center + p.view.halfSize, float2(-0.5f), limit);
             const float2 c = (lo + hi) * 0.5f;
             const float2 h = (hi - lo) * 0.5f;
             const float thick = 0.7f;

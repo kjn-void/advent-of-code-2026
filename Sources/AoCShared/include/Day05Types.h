@@ -4,6 +4,8 @@
 
 #include <simd/simd.h>
 
+#include "AoCShared.h"
+
 // Button kinds (`Day05Button.kind`).
 #define DAY05_APPEND  0  // [A]     appends A's digits
 #define DAY05_MUL     1  // [*A]
@@ -24,6 +26,7 @@ typedef struct Day05Button {
     uint32_t bDigits;
     uint32_t pad;
 } Day05Button;
+AOC_ASSERT_SIZE(Day05Button, 40);
 
 typedef struct Day05Params {
     uint32_t buttons;    ///< Buttons on the microwave.
@@ -32,6 +35,7 @@ typedef struct Day05Params {
     uint32_t k;          ///< Bitonic stage: size of the sequences being merged.
     uint32_t j;          ///< Bitonic step: compare-exchange distance.
 } Day05Params;
+AOC_ASSERT_SIZE(Day05Params, 20);
 
 /// What `day05_sum_distinct` leaves for the CPU: the sum of distinct values as two 64-bit halves
 /// ({lo, hi} 32-bit pairs for `aoc::atomicAdd64`), and whether any value overflowed.
@@ -41,6 +45,7 @@ typedef struct Day05Result {
     uint32_t overflow;
     uint32_t pad;
 } Day05Result;
+AOC_ASSERT_SIZE(Day05Result, 24);
 
 // ---- Visualization (Day05Viz.metal) ----
 //
@@ -74,6 +79,7 @@ typedef struct Day05Item {
     uint32_t first;
     uint32_t presses;
 } Day05Item;
+AOC_ASSERT_SIZE(Day05Item, 16);
 
 /// One press of an item's sequence: the button and the display after it.
 typedef struct Day05Step {
@@ -81,36 +87,56 @@ typedef struct Day05Step {
     uint32_t button;
     uint32_t pad;
 } Day05Step;
+AOC_ASSERT_SIZE(Day05Step, 16);
 
-/// Per-frame parameters for `day05_instances`.
-typedef struct Day05VizParams {
+/// Front-panel geometry, keypad counts, and horizontal anchors.
+typedef struct Day05VizPanel {
+    simd_float4 bounds;  ///< minX, minY, maxX, maxY of the body.
+    uint32_t buttons;    ///< Keys on the keypad.
+    uint32_t columns;    ///< Keys per keypad row.
+    uint32_t digits;     ///< LED digits.
+    uint32_t mainCount;  ///< Instances in the main view (the minimap follows).
+    uint32_t sumDigits;  ///< Digits the sum is shown in (up to DAY05_SUM_DIGITS).
+    float keyWidth;      ///< Key cap width (fits the longest label).
+    float centerX;       ///< Center of the LED, keypad and sum column.
+    float rightX;        ///< Right edge of the sum and count digits.
+} Day05VizPanel;
+AOC_ASSERT_SIZE(Day05VizPanel, 48);
+
+/// Active playback state, running sum, and animation clock.
+typedef struct Day05VizState {
     uint64_t sum;  ///< Sum of the numbers found so far.
     uint32_t part;
-    uint32_t buttons;     ///< Keys on the keypad.
-    uint32_t columns;     ///< Keys per keypad row.
-    uint32_t digits;      ///< LED digits.
-    uint32_t mainCount;   ///< Instances in the main view (the minimap follows).
     uint32_t item;        ///< Item being played, or DAY05_NONE.
     uint32_t found;       ///< Items found so far (the minimap lights them).
     uint32_t maxPresses;  ///< Longest sequence of any item (colors the minimap by presses).
     float presses;        ///< Presses of the item played so far; the fraction is the next key going down.
     float sumAge;         ///< Time since the sum last changed, in pop lengths (>= 1: settled).
-    float keyWidth;       ///< Key cap width (fits the longest label).
     float finale;         ///< 0...1 once every number is found.
     float time;
+} Day05VizState;
+AOC_ASSERT_SIZE(Day05VizState, 40);
 
-    // Layout (Day05Scene.Layout), in world units on the panel's front.
-    simd_float4 panel;  ///< minX, minY, maxX, maxY of the body.
-    float centerX;      ///< Center of the LED, keypad and sum column.
-    float rightX;       ///< Right edge of the sum and count digits.
+/// Vertical panel anchors and receipt spacing (Day05Scene.Layout).
+typedef struct Day05VizMetrics {
     float ledY;
     float keyTop;  ///< Top of the keypad's first row.
     float sumY;
     float countY;
     float tapeLeft;
     float tapeTop;
-    float tapePitch;     ///< Height of one receipt row.
-    uint32_t sumDigits;  ///< Digits the sum is shown in (up to DAY05_SUM_DIGITS).
+    float tapePitch;  ///< Height of one receipt row.
+    float pad;
+} Day05VizMetrics;
+AOC_ASSERT_SIZE(Day05VizMetrics, 32);
+
+/// Per-frame parameters for `day05_instances`.
+typedef struct Day05VizParams {
+    Day05VizPanel panel;
+    Day05VizState state;
+    Day05VizMetrics metrics;
+    uint32_t pad[2];
 } Day05VizParams;
+AOC_ASSERT_SIZE(Day05VizParams, 128);
 
 #endif  // DAY05_TYPES_H

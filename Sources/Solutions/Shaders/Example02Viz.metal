@@ -115,8 +115,8 @@ float fade(float age, float life) {
 float rippleOn(uint cell, constant Example02VizParams& p) {
     float strongest = 0.0f;
     for (uint r = 0; r < EXAMPLE02_RIPPLES; ++r) {
-        if (p.rippleCell[r] == cell) {
-            strongest = max(strongest, fade(p.rippleAge[r], kRippleLife));
+        if (p.ripples.cell[r] == cell) {
+            strongest = max(strongest, fade(p.ripples.age[r], kRippleLife));
         }
     }
     return strongest;
@@ -126,14 +126,14 @@ float rippleOn(uint cell, constant Example02VizParams& p) {
 float ghostDistance(constant Example02VizParams& p, const device Example02Route* route,
                     const device Example02Segment* segments) {
     const float total = float(route->total);
-    const float run = total * aoc::phase(p.progress, 0.25f, 0.80f);
-    if (p.progress < 0.80f || route->loopStart == EXAMPLE02_NONE || route->count == 0) {
+    const float run = total * aoc::phase(p.candidate.progress, 0.25f, 0.80f);
+    if (p.candidate.progress < 0.80f || route->loopStart == EXAMPLE02_NONE || route->count == 0) {
         return run;
     }
     // Trapped: keep circling the loop during the verdict.
     const float loopFrom = float(segments[route->loopStart].start);
     const float loopLength = max(total - loopFrom, 1.0f);
-    return loopFrom + fmod(total - loopFrom + (p.progress - 0.80f) * 2.5f * loopLength, loopLength);
+    return loopFrom + fmod(total - loopFrom + (p.candidate.progress - 0.80f) * 2.5f * loopLength, loopLength);
 }
 
 /// Position and heading of the ghost guard at `distance` along the route.
@@ -156,35 +156,35 @@ float3 ghostAt(float distance, const device Example02Route* route, const device 
 /// Floor tile, obstacle, or (part 2) a crate on cell `cell`.
 Box cellBox(uint cell, const device uchar* blocked, const device uint* candidateOf, const device uint* loopFlags,
             constant Example02VizParams& p) {
-    const float3 at = world(cell, p.size);
+    const float3 at = world(cell, p.frame.size);
     const uint h = aoc::hash(cell);
     if (blocked[cell] != 0) {
         const float shade = 0.85f + 0.3f * float(h & 0xffu) / 255.0f;
-        const float flash = cell == p.bumpCell ? fade(p.bumpAge, 2.0f) : 0.0f;
+        const float flash = cell == p.guard.bumpCell ? fade(p.guard.bumpAge, 2.0f) : 0.0f;
         const float height = 1.1f + 0.25f * flash;
         const float width = 0.9f * (1.0f + 0.12f * flash);
         return box(at + float3(0.0f, height * 0.5f, 0.0f), float3(width, height, width),
                    mix(kStone * shade, kBumpOrange, flash * flash));
     }
 
-    if (p.part == 2) {
+    if (p.frame.part == 2) {
         const uint candidate = candidateOf[cell];
-        if (candidate != EXAMPLE02_NONE && candidate < p.candidate && loopFlags[candidate] != 0) {
+        if (candidate != EXAMPLE02_NONE && candidate < p.candidate.index && loopFlags[candidate] != 0) {
             return box(at + float3(0.0f, 0.3f, 0.0f), float3(0.62f, 0.6f, 0.62f), kMagenta * 0.8f);
         }
-        if (cell == p.candidateCell && p.progress >= 0.10f) {
-            const float fall = aoc::linear(p.progress, 0.10f, 0.25f);
-            const float squash = 0.35f * aoc::springBack(aoc::linear(p.progress, 0.25f, 0.45f));
+        if (cell == p.candidate.cell && p.candidate.progress >= 0.10f) {
+            const float fall = aoc::linear(p.candidate.progress, 0.10f, 0.25f);
+            const float squash = 0.35f * aoc::springBack(aoc::linear(p.candidate.progress, 0.25f, 0.45f));
             float3 scale =
                 float3(0.78f * (1.0f + squash * 0.5f), 0.78f * (1.0f - squash), 0.78f * (1.0f + squash * 0.5f));
             float3 color = kCrate;
-            if (p.progress >= 0.80f) {
-                const float verdict = aoc::phase(p.progress, 0.80f, 0.88f);
-                if (p.candidateLoops != 0) {
+            if (p.candidate.progress >= 0.80f) {
+                const float verdict = aoc::phase(p.candidate.progress, 0.80f, 0.88f);
+                if ((p.candidate.flags & EXAMPLE02_CANDIDATE_LOOPS) != 0) {
                     color = mix(kCrate, kMagenta, verdict);
-                    scale *= 1.0f + 0.35f * aoc::springBack(aoc::linear(p.progress, 0.80f, 1.0f));
+                    scale *= 1.0f + 0.35f * aoc::springBack(aoc::linear(p.candidate.progress, 0.80f, 1.0f));
                 } else {
-                    scale *= 1.0f - aoc::phase(p.progress, 0.82f, 0.98f);
+                    scale *= 1.0f - aoc::phase(p.candidate.progress, 0.82f, 0.98f);
                 }
             }
             const float y = scale.y * 0.5f + 9.0f * (1.0f - fall) * (1.0f - fall);
@@ -192,7 +192,7 @@ Box cellBox(uint cell, const device uchar* blocked, const device uint* candidate
         }
     }
 
-    const bool even = ((cell % p.size.width) + (cell / p.size.width)) % 2 == 0;
+    const bool even = ((cell % p.frame.size.width) + (cell / p.frame.size.width)) % 2 == 0;
     return box(at + float3(0.0f, -0.05f, 0.0f), float3(0.96f, 0.1f, 0.96f), even ? kFloorA : kFloorB);
 }
 
@@ -201,11 +201,11 @@ Box trailBar(uint cell, uint firstTick, bool horizontal, constant Example02VizPa
     if (firstTick == EXAMPLE02_NONE) {
         return hidden();
     }
-    const float age = p.time - (float(firstTick) - 0.5f);
+    const float age = p.frame.time - (float(firstTick) - 0.5f);
     float3 color;
     float grow = 1.0f;
     float height = 0.14f;
-    if (p.part == 2) {
+    if (p.frame.part == 2) {
         // The original path, lit where the guard has already walked.
         color = age >= 0.0f ? aoc::heatColor(0.34f) * 0.75f : kDimTrail;
     } else {
@@ -226,36 +226,36 @@ Box trailBar(uint cell, uint firstTick, bool horizontal, constant Example02VizPa
     const float across = 0.34f * grow;
     const float along = mix(0.34f, 1.0f, saturate(grow));
     const float3 scale = horizontal ? float3(along, height, across) : float3(across, height, along);
-    return box(world(cell, p.size) + float3(0.0f, height * 0.5f, 0.0f), scale, color);
+    return box(world(cell, p.frame.size) + float3(0.0f, height * 0.5f, 0.0f), scale, color);
 }
 
 /// Segment `s` of the ghost's route, revealed as far as the ghost has run (part 2).
 Box routeBar(uint s, constant Example02VizParams& p, const device Example02Route* route,
              const device Example02Segment* segments) {
-    if (p.part != 2 || p.candidateCell == EXAMPLE02_NONE || s >= route->count || p.progress < 0.25f) {
+    if (p.frame.part != 2 || p.candidate.cell == EXAMPLE02_NONE || s >= route->count || p.candidate.progress < 0.25f) {
         return hidden();
     }
     const Example02Segment segment = segments[s];
-    const float run = float(route->total) * aoc::phase(p.progress, 0.25f, 0.80f);
+    const float run = float(route->total) * aoc::phase(p.candidate.progress, 0.25f, 0.80f);
     const float shown = clamp(run - float(segment.start), 0.0f, float(segment.length));
     if (shown <= 0.0f) {
         return hidden();
     }
     float thickness = 0.24f;
     float3 color = kCyan;
-    if (p.progress >= 0.80f) {
-        const float verdict = aoc::phase(p.progress, 0.80f, 0.86f);
+    if (p.candidate.progress >= 0.80f) {
+        const float verdict = aoc::phase(p.candidate.progress, 0.80f, 0.86f);
         const bool inLoop = route->loopStart != EXAMPLE02_NONE && s >= route->loopStart;
         if (inLoop) {
-            const float pulse = 0.5f + 0.5f * sin((p.progress - 0.80f) * 60.0f);
+            const float pulse = 0.5f + 0.5f * sin((p.candidate.progress - 0.80f) * 60.0f);
             color = mix(kCyan, kMagenta, verdict);
             thickness *= 1.0f + 0.6f * verdict * pulse;
         } else {
-            thickness *= 1.0f - aoc::phase(p.progress, 0.82f, 0.97f);
+            thickness *= 1.0f - aoc::phase(p.candidate.progress, 0.82f, 0.97f);
         }
     }
     const float3 dir = dirVector(segment.direction);
-    const float3 center = world(segment.from, p.size) + dir * (shown * 0.5f) + float3(0.0f, 0.42f, 0.0f);
+    const float3 center = world(segment.from, p.frame.size) + dir * (shown * 0.5f) + float3(0.0f, 0.42f, 0.0f);
     const float length = shown + thickness;
     const float3 scale =
         segment.direction % 2 == 0 ? float3(length, 0.16f, thickness) : float3(thickness, 0.16f, length);
@@ -279,8 +279,8 @@ Box actorPart(uint part, float3 base, uint direction, float3 bodyColor, float sc
 
 /// One cube of ripple ring `r`.
 Box rippleCube(uint r, uint k, constant Example02VizParams& p) {
-    const uint cell = p.rippleCell[r];
-    const float age = p.rippleAge[r];
+    const uint cell = p.ripples.cell[r];
+    const float age = p.ripples.age[r];
     if (cell == EXAMPLE02_NONE || age < 0.0f || age >= kRippleLife) {
         return hidden();
     }
@@ -289,13 +289,14 @@ Box rippleCube(uint r, uint k, constant Example02VizParams& p) {
     const float radius = 0.4f + 2.2f * aoc::easeOutCubic(life);
     const float3 offset = float3(cos(angle) * radius, 0.3f + 0.5f * sin(kPi * life), sin(angle) * radius);
     const float size = 0.34f * (1.0f - life * life);
-    return box(world(cell, p.size) + offset, float3(size), p.part == 2 ? kMagenta : mix(kFlash, kCyan, life));
+    return box(world(cell, p.frame.size) + offset, float3(size),
+               p.frame.part == 2 ? kMagenta : mix(kFlash, kCyan, life));
 }
 
 /// One voxel of the score.
 Box scoreVoxel(uint digitSlot, uint pixel, constant Example02VizParams& p) {
     uint digits = 1;
-    for (uint v = p.score; v >= 10; v /= 10) {
+    for (uint v = p.score.value; v >= 10; v /= 10) {
         ++digits;
     }
     if (digitSlot >= digits) {
@@ -305,16 +306,16 @@ Box scoreVoxel(uint digitSlot, uint pixel, constant Example02VizParams& p) {
     for (uint i = digitSlot + 1; i < digits; ++i) {
         power *= 10;
     }
-    const uint digit = (p.score / power) % 10;
+    const uint digit = (p.score.value / power) % 10;
     const uint col = pixel % 5;
     const uint row = pixel / 5;
     if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
         return hidden();
     }
 
-    const float v = p.scoreVoxel;
+    const float v = p.score.voxel;
     // Pop: zoom in with overshoot, then spring back (every 100 tiles; part 2: every loop).
-    const float popAge = p.sinceMilestone;
+    const float popAge = p.score.sinceMilestone;
     float pop = 0.0f;
     if (popAge >= 0.0f && popAge < 1.5f) {
         pop = aoc::easeOutBack(popAge / 1.5f);
@@ -326,19 +327,19 @@ Box scoreVoxel(uint digitSlot, uint pixel, constant Example02VizParams& p) {
     float x = float(digitSlot * 6 + col) - (float(digits * 6) - 1.0f) * 0.5f + 0.5f;
     float y = 3.0f - float(row);
     // Digits that changed with the last increment hop.
-    if (p.score > 0 && ((p.score - 1) / power) % 10 != digit) {
-        y += 1.4f * sin(kPi * saturate(p.sinceIncrement / 1.2f)) * step(p.sinceIncrement, 1.2f);
+    if (p.score.value > 0 && ((p.score.value - 1) / power) % 10 != digit) {
+        y += 1.4f * sin(kPi * saturate(p.score.sinceIncrement / 1.2f)) * step(p.score.sinceIncrement, 1.2f);
     }
     // Revisit: no points, so the score shakes and grays out.
-    const float shake = p.part == 1 ? exp(-max(p.sinceRevisit, 0.0f) * 0.45f) : 0.0f;
-    x += 1.2f * sin(p.sinceRevisit * 11.0f) * shake;
+    const float shake = p.frame.part == 1 ? exp(-max(p.score.sinceRevisit, 0.0f) * 0.45f) : 0.0f;
+    x += 1.2f * sin(p.score.sinceRevisit * 11.0f) * shake;
 
-    float3 color = p.part == 2 ? mix(kGold, kMagenta, 0.55f) : kGold;
+    float3 color = p.frame.part == 2 ? mix(kGold, kMagenta, 0.55f) : kGold;
     color = mix(color, kGrey, 0.85f * shake);
     color = mix(color, float3(1.0f), 0.6f * saturate(pop));
     const float3 right = float3(1.0f, 0.0f, 0.0f);
     const float3 up = float3(0.0f, cos(kPitch), -sin(kPitch));
-    const float3 position = p.scoreAnchor + (right * x + up * y) * v * zoom;
+    const float3 position = p.score.anchor + (right * x + up * y) * v * zoom;
     return box(position, float3(v * zoom * 0.92f), color);
 }
 
@@ -396,7 +397,7 @@ Box scoreVoxel(uint digitSlot, uint pixel, constant Example02VizParams& p) {
     const device uint* loopFlags [[buffer(4)]], const device Example02Route* route [[buffer(5)]],
     const device Example02Segment* segments [[buffer(6)]], device AoCInstance* out [[buffer(7)]],
     constant Example02VizParams& p [[buffer(8)]], uint i [[thread_position_in_grid]]) {
-    const uint cells = p.size.width * p.size.height;
+    const uint cells = p.frame.size.width * p.frame.size.height;
     if (i >= EXAMPLE02_INSTANCE_COUNT(cells)) {
         return;
     }
@@ -405,8 +406,9 @@ Box scoreVoxel(uint digitSlot, uint pixel, constant Example02VizParams& p) {
     const uint rippleBase = actorBase + EXAMPLE02_ACTOR_SLOTS;
     const uint scoreBase = rippleBase + EXAMPLE02_RIPPLES * EXAMPLE02_RIPPLE_CUBES;
 
-    const bool ghostVisible = p.part == 2 && p.candidateCell != EXAMPLE02_NONE && p.progress >= 0.25f &&
-                              (p.progress < 0.92f || p.candidateLoops != 0);
+    const bool ghostVisible = p.frame.part == 2 && p.candidate.cell != EXAMPLE02_NONE &&
+                              p.candidate.progress >= 0.25f &&
+                              (p.candidate.progress < 0.92f || (p.candidate.flags & EXAMPLE02_CANDIDATE_LOOPS) != 0);
     Box b = hidden();
     if (i < cells) {
         b = cellBox(i, blocked, candidateOf, loopFlags, p);
@@ -419,10 +421,10 @@ Box scoreVoxel(uint digitSlot, uint pixel, constant Example02VizParams& p) {
     } else if (i < rippleBase) {
         const uint part = i - actorBase;
         if (part < 3) {
-            b = actorPart(part, p.guardPosition, p.guardDirection, kGold, 1.0f);
+            b = actorPart(part, p.guard.position, p.guard.direction, kGold, 1.0f);
         } else if (ghostVisible) {
             uint direction;
-            const float3 at = ghostAt(ghostDistance(p, route, segments), route, segments, p.size, direction);
+            const float3 at = ghostAt(ghostDistance(p, route, segments), route, segments, p.frame.size, direction);
             b = actorPart(part - 3, at + float3(0.0f, 0.1f, 0.0f), direction, kCyan, 0.85f);
         }
     } else if (i < scoreBase) {

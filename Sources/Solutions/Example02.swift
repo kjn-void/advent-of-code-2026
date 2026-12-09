@@ -392,7 +392,7 @@ final class Example02Scene: VisualizationScene {
 
     func update(_ frame: FrameContext) throws {
         var params = makeParams(step: frame.step, progress: frame.progress, part: frame.part)
-        let candidate = Int(params.candidate)
+        let candidate = Int(params.candidate.index)
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             if frame.part == 2, candidate < loopSearch.candidates.count {
                 stamp = stamp == .max ? 1 : stamp + 1
@@ -413,7 +413,7 @@ final class Example02Scene: VisualizationScene {
                 )
                 encoder.barrier()
             } else {
-                params.candidateCell = EXAMPLE02_NONE
+                params.candidate.cell = EXAMPLE02_NONE
             }
             encoder.dispatch(
                 drawPipeline,
@@ -439,71 +439,71 @@ final class Example02Scene: VisualizationScene {
 
     private func makeParams(step: Int, progress: Float, part: Int) -> Example02VizParams {
         var params = Example02VizParams()
-        params.size = solution.size
-        params.part = UInt32(part)
+        params.frame.size = solution.size
+        params.frame.part = UInt32(part)
         let time = guardTime(step: step, progress: progress, part: part)
-        params.time = Float(time)
+        params.frame.time = Float(time)
         let pose = guardPose(at: time)
-        params.guardPosition = pose.position
-        params.guardDirection = pose.direction
+        params.guard.position = pose.position
+        params.guard.direction = pose.direction
         let up = SIMD3<Float>(0, cos(Self.pitch), -sin(Self.pitch))
-        params.scoreAnchor = pose.position * SIMD3(1, 0, 1) + up * scoreOffset
-        params.scoreVoxel = scoreVoxel
-        params.bumpCell = EXAMPLE02_NONE
-        params.candidateCell = EXAMPLE02_NONE
+        params.score.anchor = pose.position * SIMD3(1, 0, 1) + up * scoreOffset
+        params.score.voxel = scoreVoxel
+        params.guard.bumpCell = EXAMPLE02_NONE
+        params.candidate.cell = EXAMPLE02_NONE
         let never: Float = 1e6
-        params.sinceIncrement = never
-        params.sinceRevisit = never
-        params.sinceMilestone = never
+        params.score.sinceIncrement = never
+        params.score.sinceRevisit = never
+        params.score.sinceMilestone = never
         var ripples: [(cell: UInt32, age: Float)] = []
 
         if part == 2 {
             let candidate = min(step, max(loopSearch.candidates.count - 1, 0))
-            params.candidate = UInt32(candidate)
-            params.progress = progress
+            params.candidate.index = UInt32(candidate)
+            params.candidate.progress = progress
             guard candidate < loopSearch.candidates.count else {
                 return params
             }
-            params.candidateCell = loopSearch.candidates[candidate]
+            params.candidate.cell = loopSearch.candidates[candidate]
             let loops = loopSearch.loops[candidate] != 0
-            params.candidateLoops = loops ? 1 : 0
+            params.candidate.flags = loops ? EXAMPLE02_CANDIDATE_LOOPS : 0
             let verdict = loops && progress >= 0.8
-            params.score = UInt32(timeline.loopsBefore[candidate] + (verdict ? 1 : 0))
+            params.score.value = UInt32(timeline.loopsBefore[candidate] + (verdict ? 1 : 0))
             if verdict {
                 let age = (progress - 0.8) * 40  // the 0.8...1 verdict phase spans one ripple life
-                params.sinceIncrement = age
-                params.sinceMilestone = age
-                ripples.append((params.candidateCell, age))
+                params.score.sinceIncrement = age
+                params.score.sinceMilestone = age
+                ripples.append((params.candidate.cell, age))
             }
         } else {
             let event = timeline.events(at: time)
-            params.score = event.score
-            params.sinceIncrement = event.sinceIncrement
-            params.sinceRevisit = event.sinceRevisit
-            params.sinceMilestone = event.sinceMilestone
+            params.score.value = event.score
+            params.score.sinceIncrement = event.sinceIncrement
+            params.score.sinceRevisit = event.sinceRevisit
+            params.score.sinceMilestone = event.sinceMilestone
             if let bump = event.bump {
-                params.bumpCell = bump.cell
-                params.bumpAge = bump.age
+                params.guard.bumpCell = bump.cell
+                params.guard.bumpAge = bump.age
             }
             ripples = event.ripples
         }
 
-        Self.packRipples(ripples, never: never, into: &params)
+        Self.packRipples(ripples, never: never, into: &params.ripples)
         return params
     }
 
     private static func packRipples(
         _ ripples: [(cell: UInt32, age: Float)],
         never: Float,
-        into params: inout Example02VizParams
+        into target: inout Example02VizRipples
     ) {
-        withUnsafeMutableBytes(of: &params.rippleCell) { raw in
+        withUnsafeMutableBytes(of: &target.cell) { raw in
             let cells = raw.bindMemory(to: UInt32.self)
             for index in cells.indices {
                 cells[index] = index < ripples.count ? ripples[index].cell : EXAMPLE02_NONE
             }
         }
-        withUnsafeMutableBytes(of: &params.rippleAge) { raw in
+        withUnsafeMutableBytes(of: &target.age) { raw in
             let ages = raw.bindMemory(to: Float.self)
             for index in ages.indices {
                 ages[index] = index < ripples.count ? ripples[index].age : never

@@ -83,7 +83,7 @@ using namespace metal;
             } else {
                 atomic_store_explicit(&distance[corner * lights + light], 0u, memory_order_relaxed);
             }
-            result->cornerLight[corner] = light;
+            result->part1.cornerLight[corner] = light;
         }
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
@@ -91,7 +91,7 @@ using namespace metal;
     const uint cornersFound = atomic_load_explicit(&cornerCount, memory_order_relaxed);
 
     if (tid == 0) {
-        result->corners = cornersFound;
+        result->part1.corners = cornersFound;
     }
     if (cornersFound != DAY06_CORNERS) {
         return;  // every thread sees the same count, so all leave together; the CPU rejects it
@@ -200,7 +200,7 @@ using namespace metal;
             const uint wanted = k < DAY06_ANCHORS ? params.anchor[k] : params.target;
 
             if (id == wanted) {
-                result->anchorLight[k] = light;
+                result->part2.anchorLight[k] = light;
                 atomic_fetch_add_explicit(&foundCount, 1u, memory_order_relaxed);
             }
         }
@@ -231,14 +231,14 @@ using namespace metal;
 
         if (balanced) {
             atomic_fetch_add_explicit(&matchCount, 1u, memory_order_relaxed);
-            result->middle = id;
+            result->part1.middle = id;
         }
     }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (tid == 0) {
-        result->matches = atomic_load_explicit(&matchCount, memory_order_relaxed);
-        result->found = atomic_load_explicit(&foundCount, memory_order_relaxed);
+        result->part1.matches = atomic_load_explicit(&matchCount, memory_order_relaxed);
+        result->part2.found = atomic_load_explicit(&foundCount, memory_order_relaxed);
     }
 }
 
@@ -280,7 +280,7 @@ int2 orient(int2 p, uint orientation) {
     constexpr uint kOrientations = 8;
     const uint lights = params.lights;
 
-    if (i != 0 || result->corners != DAY06_CORNERS) {
+    if (i != 0 || result->part1.corners != DAY06_CORNERS) {
         return;
     }
 
@@ -289,7 +289,7 @@ int2 orient(int2 p, uint orientation) {
     uint neighborCorner = 1;
 
     for (uint corner = 1; corner < DAY06_CORNERS; ++corner) {
-        const uint wires = distance[result->cornerLight[corner]];
+        const uint wires = distance[result->part1.cornerLight[corner]];
 
         if (wires < side) {
             side = wires;
@@ -301,16 +301,16 @@ int2 orient(int2 p, uint orientation) {
         return;  // disconnected graph: corner 0 cannot reach any other corner
     }
 
-    result->side = side;
-    result->neighborCorner = neighborCorner;
-    if (result->found != DAY06_ANCHORS + 1) {
+    result->grid.side = side;
+    result->grid.neighborCorner = neighborCorner;
+    if (result->part2.found != DAY06_ANCHORS + 1) {
         return;  // the CPU rejects it; the grid coordinates above still serve the visualization
     }
 
     int2 grid[DAY06_ANCHORS + 1];
 
     for (uint k = 0; k <= kTarget; ++k) {
-        const uint light = result->anchorLight[k];
+        const uint light = result->part2.anchorLight[k];
         const uint rawFirst = distance[light];
         const uint rawNeighbor = distance[neighborCorner * lights + light];
 
@@ -357,14 +357,14 @@ int2 orient(int2 p, uint orientation) {
         disagree = disagree || (fits > 0 && any(target != placed));
         placed = target;
         ++fits;
-        result->orientation = orientation;
-        result->spacing = spacing;
-        result->offsetX = offset.x;
-        result->offsetY = offset.y;
+        result->grid.orientation = orientation;
+        result->grid.spacing = spacing;
+        result->grid.offsetX = offset.x;
+        result->grid.offsetY = offset.y;
     }
 
-    result->x = placed.x;
-    result->y = placed.y;
-    result->fits = fits;
-    result->disagree = disagree ? 1u : 0u;
+    result->part2.x = placed.x;
+    result->part2.y = placed.y;
+    result->part2.fits = fits;
+    result->part2.disagree = disagree ? 1u : 0u;
 }

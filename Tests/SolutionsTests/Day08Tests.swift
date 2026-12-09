@@ -82,11 +82,11 @@ struct Day08Tests {
         let scene = try Self.scene(Day08.exampleInput!)
         let stages = [scene.triangle.stage, scene.dive.stage]
         for (stage, password) in zip(stages, [try solution.part1(), try solution.part2()]) {
-            let word = stage.tiles.filter { $0.flags & DAY08_FINAL != 0 }
-            #expect(word.map { UInt8($0.character) } == Array(password.utf8))
+            let word = stage.tiles.filter { $0.meta.flags & DAY08_FINAL != 0 }
+            #expect(word.map { UInt8($0.meta.character) } == Array(password.utf8))
         }
-        let letters = stages[0].tiles.filter { $0.position > 0 }
-        #expect(letters.map { UInt8($0.character) } == Self.extend("abcde", steps: 11))
+        let letters = stages[0].tiles.filter { $0.meta.position > 0 }
+        #expect(letters.map { UInt8($0.meta.character) } == Self.extend("abcde", steps: 11))
     }
 
     /// No step copies a letter that is still in the air.
@@ -95,10 +95,10 @@ struct Day08Tests {
     func stepsOnlyCopyLettersThatHaveLanded(seed: String) throws {
         let triangle = try Self.scene("Seed: \(seed)\nPassword start: 900\nPassword length: 8")
             .triangle
-        let letters = triangle.stage.tiles.filter { $0.position > 0 }
+        let letters = triangle.stage.tiles.filter { $0.meta.position > 0 }
         for (index, step) in triangle.steps.enumerated() {
             let sources = letters[index..<(2 * index + 1)]
-            #expect(sources.allSatisfy { $0.start + $0.duration <= step.x })
+            #expect(sources.allSatisfy { $0.flight.start + $0.flight.duration <= step.x })
         }
     }
 }

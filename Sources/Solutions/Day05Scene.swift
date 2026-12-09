@@ -335,38 +335,7 @@ final class Day05Scene: VisualizationScene {
 
     func update(_ frame: FrameContext) throws {
         let part = min(max(frame.part, 1), 2)
-        let story = story(part)
-        let time = Double(frame.step) + Double(frame.progress)
-        let now = state(at: time, part: part)
-        let speed = max(frame.stepsPerSecond, 1e-3)
-        let sumAge = now.bankedAt.map { Float((time - $0) / speed / Self.popSeconds) } ?? 9
-        let params = Day05VizParams(
-            sum: story.sums[now.found],
-            part: UInt32(part),
-            buttons: UInt32(solution.buttons.count),
-            columns: UInt32(layout.columns),
-            digits: UInt32(layout.digits),
-            mainCount: UInt32(mainCount),
-            item: now.item >= 0 ? UInt32(now.item) : DAY05_NONE,
-            found: UInt32(now.found),
-            maxPresses: UInt32(story.maxPresses),
-            presses: now.presses,
-            sumAge: sumAge,
-            keyWidth: layout.keyWidth,
-            finale: Float(min(max((time - story.pace.itemSteps) / Double(Self.finaleSteps), 0), 1)),
-            time: frame.time,
-            panel: layout.panel,
-            centerX: 0,
-            rightX: layout.rightX,
-            ledY: layout.ledY,
-            keyTop: layout.keyTop,
-            sumY: layout.sumY,
-            countY: layout.countY,
-            tapeLeft: layout.tapeLeft,
-            tapeTop: layout.tapeTop,
-            tapePitch: layout.tapePitch,
-            sumDigits: UInt32(layout.sumDigits)
-        )
+        let params = makeParams(frame: frame, part: part)
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
@@ -379,6 +348,51 @@ final class Day05Scene: VisualizationScene {
                 .value(params)
             )
         }
+    }
+
+    private func makeParams(frame: FrameContext, part: Int) -> Day05VizParams {
+        let story = story(part)
+        let time = Double(frame.step) + Double(frame.progress)
+        let now = state(at: time, part: part)
+        let speed = max(frame.stepsPerSecond, 1e-3)
+        let sumAge = now.bankedAt.map { Float((time - $0) / speed / Self.popSeconds) } ?? 9
+        return Day05VizParams(
+            panel: Day05VizPanel(
+                bounds: layout.panel,
+                buttons: UInt32(solution.buttons.count),
+                columns: UInt32(layout.columns),
+                digits: UInt32(layout.digits),
+                mainCount: UInt32(mainCount),
+                sumDigits: UInt32(layout.sumDigits),
+                keyWidth: layout.keyWidth,
+                centerX: 0,
+                rightX: layout.rightX
+            ),
+            state: Day05VizState(
+                sum: story.sums[now.found],
+                part: UInt32(part),
+                item: now.item >= 0 ? UInt32(now.item) : DAY05_NONE,
+                found: UInt32(now.found),
+                maxPresses: UInt32(story.maxPresses),
+                presses: now.presses,
+                sumAge: sumAge,
+                finale: Float(
+                    min(max((time - story.pace.itemSteps) / Double(Self.finaleSteps), 0), 1)
+                ),
+                time: frame.time
+            ),
+            metrics: Day05VizMetrics(
+                ledY: layout.ledY,
+                keyTop: layout.keyTop,
+                sumY: layout.sumY,
+                countY: layout.countY,
+                tapeLeft: layout.tapeLeft,
+                tapeTop: layout.tapeTop,
+                tapePitch: layout.tapePitch,
+                pad: 0
+            ),
+            pad: (0, 0)
+        )
     }
 
     func caption(step: Int, part: Int) -> String {

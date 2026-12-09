@@ -345,31 +345,31 @@ final class Day09Scene: VisualizationScene {
         let labelScale = max(span * 0.0115, 0.18)
         let labelZ = Float(replay.height) * 0.5 + 4.5 * labelScale + 1.0
         var p1 = Day09VizParams()
-        p1.width = UInt32(replay.width)
-        p1.height = UInt32(replay.height)
-        p1.firstFrame = 0
-        p1.lastFrame = UInt32(max(replay.sweeps.count - 1, 0))
-        p1.part = 1
-        p1.heroComp = .max
-        p1.heroCellA = .max
-        p1.heroCellB = .max
-        p1.pulseStart = .infinity
-        p1.pulseSteps = timeline.pulseSteps
-        p1.labelStart = timeline.part1LabelStart
-        p1.labelZ = labelZ
-        p1.labelScale = labelScale
-        p1.label = SceneUtil.pack(answers[0].map(Self.formatted) ?? "")
+        p1.board.width = UInt32(replay.width)
+        p1.board.height = UInt32(replay.height)
+        p1.board.firstFrame = 0
+        p1.board.lastFrame = UInt32(max(replay.sweeps.count - 1, 0))
+        p1.board.part = 1
+        p1.hero.comp = .max
+        p1.hero.cellA = .max
+        p1.hero.cellB = .max
+        p1.playback.pulseStart = .infinity
+        p1.playback.pulseSteps = timeline.pulseSteps
+        p1.label.start = timeline.part1LabelStart
+        p1.label.z = labelZ
+        p1.label.scale = labelScale
+        p1.label.text = SceneUtil.pack(answers[0].map(Self.formatted) ?? "")
 
         var p2 = p1
-        p2.firstFrame = UInt32(replay.sweeps.count)
-        p2.lastFrame = UInt32(max(roundsCount - 1, 0))
-        p2.part = 2
-        p2.cutCount = UInt32(cutCount)
-        p2.labelStart = timeline.part2LabelStart
-        p2.label = SceneUtil.pack(answers[1].map(Self.formatted) ?? "")
+        p2.board.firstFrame = UInt32(replay.sweeps.count)
+        p2.board.lastFrame = UInt32(max(roundsCount - 1, 0))
+        p2.board.part = 2
+        p2.board.cutCount = UInt32(cutCount)
+        p2.label.start = timeline.part2LabelStart
+        p2.label.text = SceneUtil.pack(answers[1].map(Self.formatted) ?? "")
         if replay.loop != nil {
-            p2.loopLength = UInt32(replay.traceCount)
-            p2.pulseStart = timeline.pulseStart
+            p2.board.loopLength = UInt32(replay.traceCount)
+            p2.playback.pulseStart = timeline.pulseStart
         }
         return [p1, p2]
     }
@@ -434,16 +434,16 @@ final class Day09Scene: VisualizationScene {
     func update(_ frame: FrameContext) throws {
         let time = Float(frame.step) + frame.progress
         var params = baseParams[frame.part == 2 ? 1 : 0]
-        params.time = time
+        params.playback.time = time
         if frame.part == 1 {
-            params.framePos = timeline.part1Frame(at: time)
-            params.part1Dim = simd_smoothstep(
+            params.playback.framePos = timeline.part1Frame(at: time)
+            params.playback.part1Dim = simd_smoothstep(
                 timeline.part1FinaleStart,
                 timeline.part1FinaleStart + 1.2,
                 time
             )
         } else {
-            params.framePos = timeline.part2Frame(at: time)
+            params.playback.framePos = timeline.part2Frame(at: time)
             applyHeroParams(&params, at: time)
         }
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
@@ -469,15 +469,15 @@ final class Day09Scene: VisualizationScene {
         let local = time - hero.start
         let focusIn = simd_smoothstep(0.0, 0.65, local)
         let focusOut = 1.0 - simd_smoothstep(hero.duration - 0.75, hero.duration, local)
-        params.heroComp = hero.event.compRoot
-        params.heroCellA = UInt32(hero.event.cellA)
-        params.heroCellB = UInt32(hero.event.cellB)
-        params.heroFocus = min(focusIn, focusOut)
+        params.hero.comp = hero.event.compRoot
+        params.hero.cellA = UInt32(hero.event.cellA)
+        params.hero.cellB = UInt32(hero.event.cellB)
+        params.hero.focus = min(focusIn, focusOut)
         let snipLocal = hero.snipTime - hero.start
         let arcIn = simd_smoothstep(0.85, 1.25, local)
         let arcOff = local < snipLocal ? Float(1.0) : Float(0.0)
-        params.heroArc = arcIn * arcOff
-        params.heroSnipAge = time - hero.snipTime
+        params.hero.arc = arcIn * arcOff
+        params.hero.snipAge = time - hero.snipTime
     }
 
     // MARK: Camera
@@ -506,7 +506,7 @@ final class Day09Scene: VisualizationScene {
             timeline.part1LabelStart + 0.8,
             time
         )
-        let endFocus = SIMD3<Float>(0, 0, baseParams[0].labelZ * 0.12)
+        let endFocus = SIMD3<Float>(0, 0, baseParams[0].label.z * 0.12)
         let focus = simd_mix(
             part1Focus,
             simd_mix(.zero, endFocus, SIMD3(repeating: labelPull)),
@@ -564,7 +564,7 @@ final class Day09Scene: VisualizationScene {
             timeline.part2LabelStart + 0.8,
             time
         )
-        let focus = SIMD3<Float>(0, 0, baseParams[1].labelZ * 0.12 * labelPull)
+        let focus = SIMD3<Float>(0, 0, baseParams[1].label.z * 0.12 * labelPull)
         return (focus, farRadius * (1 + 0.06 * labelPull))
     }
 

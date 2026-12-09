@@ -300,36 +300,36 @@ float placeAfter(int line, uint slot, uint firstDraw, const device uint* places,
                               const device uint* field [[buffer(2)]], const device uint* draws [[buffer(3)]],
                               const device uint* drawStart [[buffer(4)]], device AoCInstance* out [[buffer(5)]],
                               constant Day01MinimapParams& p [[buffer(6)]], uint slot [[thread_position_in_grid]]) {
-    if (slot > p.maxField + 1) {
+    if (slot > p.state.maxField + 1) {
         return;
     }
-    const float rowHeight = p.size.y / float(max(p.maxField, 1u));
+    const float rowHeight = p.bounds.size.y / float(max(p.state.maxField, 1u));
     AoCInstance inst;
 
-    if (slot >= p.maxField) {
+    if (slot >= p.state.maxField) {
         // ---- the places shown on the board: a band behind the bars and a marker down the left
         // edge (at least 3 units tall, so it stays visible when the field is hundreds deep) ----
-        const float rows = float(min(p.boardSize, p.racers));
-        const float top = p.origin.y - p.windowTop * rowHeight;
+        const float rows = float(min(p.state.boardSize, p.state.racers));
+        const float top = p.bounds.origin.y - p.state.windowTop * rowHeight;
         const float height = rows * rowHeight;
-        const float fade = p.racers == 0 ? 0.0f : 1.0f - 0.6f * p.highlight;
-        if (slot == p.maxField) {
-            inst.position = float3(p.origin.x + p.size.x * 0.5f, top - height * 0.5f, -0.6f);
-            inst.scale = float3(p.size.x + 3.0f, height + 0.6f, 0.2f);
+        const float fade = p.state.racers == 0 ? 0.0f : 1.0f - 0.6f * p.motion.highlight;
+        if (slot == p.state.maxField) {
+            inst.position = float3(p.bounds.origin.x + p.bounds.size.x * 0.5f, top - height * 0.5f, -0.6f);
+            inst.scale = float3(p.bounds.size.x + 3.0f, height + 0.6f, 0.2f);
             inst.color = float4(1.0f, 1.0f, 1.0f, 0.12f * fade);
         } else {
             const float marker = max(height, 3.0f);
             // Keep the marker inside the map when the window is at its top or bottom edge.
-            const float center =
-                clamp(top - height * 0.5f, p.origin.y - p.size.y + marker * 0.5f, p.origin.y - marker * 0.5f);
-            inst.position = float3(p.origin.x - 2.2f, center, 0.0f);
+            const float center = clamp(top - height * 0.5f, p.bounds.origin.y - p.bounds.size.y + marker * 0.5f,
+                                       p.bounds.origin.y - marker * 0.5f);
+            inst.position = float3(p.bounds.origin.x - 2.2f, center, 0.0f);
             inst.scale = float3(1.2f, marker, 1.0f);
             inst.color = float4(kWhite, 0.85f * fade);
         }
         out[slot] = inst;
         return;
     }
-    if (slot >= p.racers) {
+    if (slot >= p.state.racers) {
         inst.position = float3(0.0f);
         inst.scale = float3(0.0f);
         inst.color = float4(0.0f);
@@ -343,7 +343,7 @@ float placeAfter(int line, uint slot, uint firstDraw, const device uint* places,
     uint hi = drawStart[slot + 1];
     while (lo < hi) {
         const uint mid = (lo + hi) / 2;
-        if (draws[mid] <= p.line) {
+        if (draws[mid] <= p.state.line) {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -351,34 +351,36 @@ float placeAfter(int line, uint slot, uint firstDraw, const device uint* places,
     }
     const uint count = lo - begin;
     const uint firstDraw = draws[begin];
-    const float x = (p.time - float(draws[lo - 1])) / p.popSteps;  // latest draw's flash
+    const float x = (p.state.time - float(draws[lo - 1])) / p.motion.popSteps;  // latest draw's flash
     const bool flashing = x >= 0.0f && x < 1.0f;
 
     // Eased place: each change at line j eases in over overtakeSteps from time j (as on the board).
-    const int window = int(ceil(p.overtakeSteps));
-    const int first = int(p.line) - window;
+    const int window = int(ceil(p.motion.overtakeSteps));
+    const int first = int(p.state.line) - window;
     float place = placeAfter(first - 1, slot, firstDraw, places, placeStart, field);
     float previous = place;
-    for (int j = max(first, 0); j <= int(p.line); ++j) {
+    for (int j = max(first, 0); j <= int(p.state.line); ++j) {
         const float next = placeAfter(j, slot, firstDraw, places, placeStart, field);
-        place += (next - previous) * smoothstep(0.0f, 1.0f, (p.time - float(j)) / p.overtakeSteps);
+        place += (next - previous) * smoothstep(0.0f, 1.0f, (p.state.time - float(j)) / p.motion.overtakeSteps);
         previous = next;
     }
 
-    const float unit = p.size.x / float(max(p.maxCount, 1u));
+    const float unit = p.bounds.size.x / float(max(p.state.maxCount, 1u));
     const float grow = flashing ? aoc::easeOutBack(aoc::linear(x, 0.0f, 0.5f)) : 1.0f;
     const float length = max((float(count - 1) + grow) * unit, 0.4f);
-    const bool onBoard = place > p.windowTop - 0.5f && place < p.windowTop + float(p.boardSize) - 0.5f;
-    const bool answer = p.part == 1 ? place < 3.0f : place > float(p.racers) - 3.5f;
-    float3 color = answer || place < 3.0f ? standingsColor(place, p.part, p.racers) : kField * (onBoard ? 1.0f : 0.6f);
-    color *= mix(1.0f, answer ? 1.0f : 0.35f, p.highlight);
+    const bool onBoard =
+        place > p.state.windowTop - 0.5f && place < p.state.windowTop + float(p.state.boardSize) - 0.5f;
+    const bool answer = p.state.part == 1 ? place < 3.0f : place > float(p.state.racers) - 3.5f;
+    float3 color =
+        answer || place < 3.0f ? standingsColor(place, p.state.part, p.state.racers) : kField * (onBoard ? 1.0f : 0.6f);
+    color *= mix(1.0f, answer ? 1.0f : 0.35f, p.motion.highlight);
     float z = 0.0f;
     if (flashing) {
         const float f = (1.0f - x) * (1.0f - x);
         color = mix(color, float3(1.0f), f);
         z = 2.0f * f;
     }
-    inst.position = float3(p.origin.x + length * 0.5f, p.origin.y - (place + 0.5f) * rowHeight, z);
+    inst.position = float3(p.bounds.origin.x + length * 0.5f, p.bounds.origin.y - (place + 0.5f) * rowHeight, z);
     // A flash thickens the bar by a fixed amount: visible in a field of hundreds, not bloated in a
     // field of six.
     const float thickness = max(rowHeight * 0.85f, 0.06f) + (flashing ? 1.2f * (1.0f - x) : 0.0f);

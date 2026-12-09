@@ -86,9 +86,9 @@ float3 componentColor(uint root) {
 }
 
 float2 cellWorld(uint cell, constant Day09VizParams& p) {
-    const float2 boardSize = float2(p.width, p.height);
+    const float2 boardSize = float2(p.board.width, p.board.height);
 
-    return float2(cell % p.width, cell / p.width) + 0.5f - 0.5f * boardSize;
+    return float2(cell % p.board.width, cell / p.board.width) + 0.5f - 0.5f * boardSize;
 }
 
 /// Varied 3D PCB component for an obstruction cell using its 5 allocated boxes.
@@ -136,7 +136,7 @@ AoCInstance pcbComponent(uint cell, uint piece, float2 tile, float dimFactor, co
         return box(float3(tile.x, 0.36f, tile.y), float3(0.46f, 0.34f, 0.46f), float4(kCopper * 1.1f * dim, 1.0f));
     }
     if (piece == 2u) {
-        const float blink = 0.45f + 0.55f * sin(p.time * 3.5f + 6.28f * random01(cell));
+        const float blink = 0.45f + 0.55f * sin(p.playback.time * 3.5f + 6.28f * random01(cell));
         const float3 led = (cell & 2u) != 0 ? float3(0.10f, 1.05f, 0.45f) : float3(1.10f, 0.65f, 0.10f);
 
         return box(float3(tile.x, 0.58f, tile.y), float3(0.16f, 0.10f, 0.16f), float4(led * blink * dim, 1.0f));
@@ -147,7 +147,7 @@ AoCInstance pcbComponent(uint cell, uint piece, float2 tile, float dimFactor, co
 /// Main PCB slab (0) and 4 thin gold silkscreen border rims (1..4).
 AoCInstance boardBox(uint k, constant Day09VizParams& p) {
     constexpr float kBoardDepth = 0.26f;
-    const float2 size = float2(p.width, p.height);
+    const float2 size = float2(p.board.width, p.board.height);
     const float rim = 0.24f;
 
     if (k == 0u) {
@@ -167,13 +167,13 @@ AoCInstance boardBox(uint k, constant Day09VizParams& p) {
 /// Part 2 finale: leading comet illuminates the Hamiltonian rainbow ribbon; 5 extra comets orbit.
 /// Returns (illuminated [0 or 1], cometHeat [0..1]).
 float2 hamiltonianState(uint place, constant Day09VizParams& p) {
-    if (p.loopLength == 0u || p.time < p.pulseStart) {
+    if (p.board.loopLength == 0u || p.playback.time < p.playback.pulseStart) {
         return float2(0.0f);
     }
 
-    const float elapsed = p.time - p.pulseStart;
-    const float headFrac = elapsed / max(p.pulseSteps, 0.1f);
-    const float placeFrac = float(place) / float(p.loopLength);
+    const float elapsed = p.playback.time - p.playback.pulseStart;
+    const float headFrac = elapsed / max(p.playback.pulseSteps, 0.1f);
+    const float placeFrac = float(place) / float(p.board.loopLength);
     const bool lit = headFrac >= placeFrac;
     float heat = 0.0f;
 
@@ -202,33 +202,33 @@ float2 hamiltonianState(uint place, constant Day09VizParams& p) {
 
 /// Pulsing crimson 3D short-circuit danger arc over the active hero cut.
 AoCInstance heroArcBead(uint bead, constant Day09VizParams& p) {
-    if (p.part != 2u || p.heroArc <= 0.001f || p.heroCellA == 0xFFFFFFFFu || p.heroCellB == 0xFFFFFFFFu) {
+    if (p.board.part != 2u || p.hero.arc <= 0.001f || p.hero.cellA == 0xFFFFFFFFu || p.hero.cellB == 0xFFFFFFFFu) {
         return hidden();
     }
 
-    const float2 a = cellWorld(p.heroCellA, p);
-    const float2 b = cellWorld(p.heroCellB, p);
+    const float2 a = cellWorld(p.hero.cellA, p);
+    const float2 b = cellWorld(p.hero.cellB, p);
     const float along = (float(bead) + 0.5f) / float(DAY09_ARC_BEADS);
     const float angle = M_PI_F * along;
     const float2 xz = mix(a, b, along);
     const float lift = 0.65f + 1.35f * sin(angle);
-    const float pulse = 0.5f + 0.5f * sin(p.time * 18.0f - along * 6.0f);
-    const float size = (0.12f + 0.07f * pulse) * p.heroArc;
+    const float pulse = 0.5f + 0.5f * sin(p.playback.time * 18.0f - along * 6.0f);
+    const float size = (0.12f + 0.07f * pulse) * p.hero.arc;
     const float3 color = mix(kCrimson, kHot, 0.35f * pulse);
 
-    return box(float3(xz.x, lift, xz.y), float3(size), float4(color, p.heroArc));
+    return box(float3(xz.x, lift, xz.y), float3(size), float4(color, p.hero.arc));
 }
 
 /// 3D spark bursts: dramatic crimson explosion on hero snips, plus board-wide cut flashes.
 AoCInstance sparkBox(uint k, const device Day09Cut* cuts, constant Day09VizParams& p) {
-    if (p.part != 2u) {
+    if (p.board.part != 2u) {
         return hidden();
     }
 
     // Hero cut snip: all 64 sparks erupt from the snipped join midpoint.
-    if (p.heroCellA != 0xFFFFFFFFu && p.heroSnipAge >= 0.0f && p.heroSnipAge < 1.35f) {
-        const float flight = p.heroSnipAge / 1.35f;
-        const float2 mid = 0.5f * (cellWorld(p.heroCellA, p) + cellWorld(p.heroCellB, p));
+    if (p.hero.cellA != 0xFFFFFFFFu && p.hero.snipAge >= 0.0f && p.hero.snipAge < 1.35f) {
+        const float flight = p.hero.snipAge / 1.35f;
+        const float2 mid = 0.5f * (cellWorld(p.hero.cellA, p) + cellWorld(p.hero.cellB, p));
         const float angle = 6.28318f * random01(k * 73u + 11u);
         const float speed = 1.6f + 4.2f * random01(k * 197u + 5u);
         const float peak = 1.8f + 3.4f * random01(k * 313u + 19u);
@@ -240,21 +240,21 @@ AoCInstance sparkBox(uint k, const device Day09Cut* cuts, constant Day09VizParam
         return box(float3(xz.x, max(y, 0.08f), xz.y), float3(size), float4(color, 1.0f - flight));
     }
 
-    // Board-wide rounds: each spark slot lights up on cuts firing around `p.time`.
-    if (p.cutCount == 0u || p.time >= p.pulseStart) {
+    // Board-wide rounds: each spark slot lights up on cuts firing around `p.playback.time`.
+    if (p.board.cutCount == 0u || p.playback.time >= p.playback.pulseStart) {
         return hidden();
     }
 
     // Pick a cut assigned to this spark lane that is currently active.
-    for (uint idx = k; idx < p.cutCount; idx += DAY09_SPARKS) {
+    for (uint idx = k; idx < p.board.cutCount; idx += DAY09_SPARKS) {
         const Day09Cut cut = cuts[idx];
-        const float age = p.time - cut.cutTime;
+        const float age = p.playback.time - cut.cutTime;
 
         if (age >= 0.0f && age < 0.75f) {
             const float flight = age / 0.75f;
             const float2 mid = 0.5f * (cellWorld(cut.cellA, p) + cellWorld(cut.cellB, p));
             const float y = 0.4f + 2.8f * flight * (1.0f - flight);
-            const float size = (0.45f + 0.35f * (1.0f - flight)) * max(float(p.width) / 90.0f, 0.45f);
+            const float size = (0.45f + 0.35f * (1.0f - flight)) * max(float(p.board.width) / 90.0f, 0.45f);
             const float3 color = mix(kHot, kCrimson, flight);
 
             return box(float3(mid.x, y, mid.y), float3(size), float4(color, 1.0f - flight));
@@ -266,29 +266,29 @@ AoCInstance sparkBox(uint k, const device Day09Cut* cuts, constant Day09VizParam
 uint labelLength(constant Day09VizParams& p) {
     uint length = 0u;
 
-    while (length < DAY09_LABEL_CHARS && ((p.label[length / 4u] >> (8u * (length % 4u))) & 0xFFu) != 0u) {
+    while (length < DAY09_LABEL_CHARS && ((p.label.text[length / 4u] >> (8u * (length % 4u))) & 0xFFu) != 0u) {
         ++length;
     }
     return length;
 }
 
 AoCInstance labelBox(uint k, constant Day09VizParams& p) {
-    const float shown = saturate((p.time - p.labelStart) / 0.55f);
+    const float shown = saturate((p.playback.time - p.label.start) / 0.55f);
     const uint length = labelLength(p);
 
     if (shown <= 0.0f || length == 0u) {
         return hidden();
     }
 
-    const float pixel = p.labelScale * aoc::easeOutBack(shown);
-    const float3 center = float3(0.0f, 1.4f * p.labelScale + 0.5f, p.labelZ);
+    const float pixel = p.label.scale * aoc::easeOutBack(shown);
+    const float3 center = float3(0.0f, 1.4f * p.label.scale + 0.5f, p.label.z);
 
     if (k == 0u) {
         const float3 size =
-            float3((float(length) * 6.0f + 3.0f) * p.labelScale, 0.25f * p.labelScale + 0.1f, 10.5f * p.labelScale);
+            float3((float(length) * 6.0f + 3.0f) * p.label.scale, 0.25f * p.label.scale + 0.1f, 10.5f * p.label.scale);
         const float stretch = 1.08f * saturate(2.5f * shown) - 0.08f * shown;
 
-        return box(center - float3(0.0f, 0.35f * p.labelScale + 0.12f, 0.0f), size * float3(stretch, 1.0f, 1.0f),
+        return box(center - float3(0.0f, 0.35f * p.label.scale + 0.12f, 0.0f), size * float3(stretch, 1.0f, 1.0f),
                    float4(kLabelPlate, 0.96f));
     }
 
@@ -301,7 +301,7 @@ AoCInstance labelBox(uint k, constant Day09VizParams& p) {
         return hidden();
     }
 
-    const uchar ch = uchar((p.label[c / 4u] >> (8u * (c % 4u))) & 0xFFu);
+    const uchar ch = uchar((p.label.text[c / 4u] >> (8u * (c % 4u))) & 0xFFu);
 
     if (!aoc::glyphPixel(ch, col, row)) {
         return hidden();
@@ -321,7 +321,7 @@ AoCInstance labelBox(uint k, constant Day09VizParams& p) {
                                 const device uint* compIds [[buffer(3)]], const device uint* order [[buffer(4)]],
                                 const device Day09Cut* cuts [[buffer(5)]], device AoCInstance* out [[buffer(6)]],
                                 constant Day09VizParams& params [[buffer(7)]], uint i [[thread_position_in_grid]]) {
-    const uint cellCount = params.width * params.height;
+    const uint cellCount = params.board.width * params.board.height;
     const uint boardStart = cellCount * DAY09_CELL_BOXES;
     const uint arcStart = boardStart + DAY09_BOARD_BOXES;
     const uint sparkStart = arcStart + DAY09_ARC_BEADS;
@@ -349,18 +349,19 @@ AoCInstance labelBox(uint k, constant Day09VizParams& p) {
     const uchar printed = board[cell];
 
     if ((printed & DAY09_OBSTRUCTION) != 0) {
-        const float obsDim = params.part == 2u ? max(params.heroFocus * 0.7f, 0.0f) : params.part1Dim * 0.35f;
+        const float obsDim =
+            params.board.part == 2u ? max(params.hero.focus * 0.7f, 0.0f) : params.playback.part1Dim * 0.35f;
 
         out[i] = pcbComponent(cell, piece, tile, obsDim, params);
         return;
     }
 
     const uint side = piece == 0u ? 4u : piece - 1u;
-    const uint prevIdx = min(uint(floor(params.framePos)), params.lastFrame);
-    const uint nextIdx = min(prevIdx + 1u, params.lastFrame);
-    const float blend = smoothstep(0.0f, 0.85f, params.framePos - float(prevIdx));
+    const uint prevIdx = min(uint(floor(params.playback.framePos)), params.board.lastFrame);
+    const uint nextIdx = min(prevIdx + 1u, params.board.lastFrame);
+    const float blend = smoothstep(0.0f, 0.85f, params.playback.framePos - float(prevIdx));
 
-    const device uchar* partFrames = frames + params.firstFrame * cellCount;
+    const device uchar* partFrames = frames + params.board.firstFrame * cellCount;
     const uchar before = partFrames[prevIdx * cellCount + cell];
     const uchar after = partFrames[nextIdx * cellCount + cell];
     const bool settlesNow = isSettled(after) && !isSettled(before);
@@ -382,15 +383,15 @@ AoCInstance labelBox(uint k, constant Day09VizParams& p) {
     float dim = 1.0f;
     float widthBoost = 1.0f;
 
-    if (params.part == 1u) {
+    if (params.board.part == 1u) {
         const bool wasIntact = popcount(uint(printed)) == 1;
         const float settleT = settledTimes[cell];
-        const float age = params.time - settleT;
+        const float age = params.playback.time - settleT;
         const bool settledYet = isSettled(after) && age >= 0.0f;
 
         if (wasIntact) {
             color = kGold;
-            dim = mix(1.0f, 0.32f, params.part1Dim);
+            dim = mix(1.0f, 0.32f, params.playback.part1Dim);
         } else if (settledYet) {
             // Causal solder heat-map: white-hot -> gold -> fiery amber -> warm copper.
             const float heat = exp(-0.30f * age);
@@ -399,15 +400,15 @@ AoCInstance labelBox(uint k, constant Day09VizParams& p) {
             color = mix(warm, kHot, smoothstep(0.42f, 1.0f, heat));
             lift = 0.65f * exp(-1.4f * age);
             widthBoost = 1.0f + 0.45f * exp(-1.8f * age);
-            dim = mix(1.0f, 0.22f, params.part1Dim);
+            dim = mix(1.0f, 0.22f, params.playback.part1Dim);
         } else {
             // Hovering 3D cyan uncertainty hologram; pulses brightly during the Part 1 finale.
-            const float shimmer = 0.85f + 0.15f * sin(params.time * 4.5f + 6.28f * random01(cell));
-            const float crackBoost = 1.0f + 1.15f * params.part1Dim * shimmer;
+            const float shimmer = 0.85f + 0.15f * sin(params.playback.time * 4.5f + 6.28f * random01(cell));
+            const float crackBoost = 1.0f + 1.15f * params.playback.part1Dim * shimmer;
 
             color = kGhost * crackBoost;
-            lift = (0.18f + 0.75f * uncertainty) + 0.18f * params.part1Dim * shimmer;
-            widthBoost = 1.0f + 0.35f * params.part1Dim;
+            lift = (0.18f + 0.75f * uncertainty) + 0.18f * params.playback.part1Dim * shimmer;
+            widthBoost = 1.0f + 0.35f * params.playback.part1Dim;
         }
     } else {
         // Part 2: rainbow connected components, hero-cut spotlight/lift, and Hamiltonian ribbon finale.
@@ -429,30 +430,30 @@ AoCInstance labelBox(uint k, constant Day09VizParams& p) {
         lift += 0.55f * uncertainty * (1.0f - solid);
 
         // Hero-cut spotlight: dim non-hero cells, lift the threatening snake into 3D.
-        if (params.heroFocus > 0.001f && params.heroComp != 0xFFFFFFFFu) {
-            const bool isHero = prevComp == params.heroComp || nextComp == params.heroComp;
-            const bool isEndpoint = cell == params.heroCellA || cell == params.heroCellB;
+        if (params.hero.focus > 0.001f && params.hero.comp != 0xFFFFFFFFu) {
+            const bool isHero = prevComp == params.hero.comp || nextComp == params.hero.comp;
+            const bool isEndpoint = cell == params.hero.cellA || cell == params.hero.cellB;
 
             if (isHero) {
-                lift += 0.55f * params.heroFocus;
-                widthBoost = 1.0f + 0.28f * params.heroFocus;
-                if (isEndpoint && params.heroArc > 0.0f) {
-                    const float warn = 0.5f + 0.5f * sin(params.time * 18.0f);
+                lift += 0.55f * params.hero.focus;
+                widthBoost = 1.0f + 0.28f * params.hero.focus;
+                if (isEndpoint && params.hero.arc > 0.0f) {
+                    const float warn = 0.5f + 0.5f * sin(params.playback.time * 18.0f);
 
-                    color = mix(color, kCrimson, 0.65f * warn * params.heroArc);
+                    color = mix(color, kCrimson, 0.65f * warn * params.hero.arc);
                 }
             } else {
-                dim = mix(1.0f, 0.14f, params.heroFocus);
+                dim = mix(1.0f, 0.14f, params.hero.focus);
             }
         }
 
         // Finale: Hamiltonian rainbow ribbon swept by racing comets.
-        if (params.loopLength > 0u && params.time >= params.pulseStart) {
+        if (params.board.loopLength > 0u && params.playback.time >= params.playback.pulseStart) {
             const uint place = order[cell];
             const float2 ham = hamiltonianState(place, params);
-            const float loopHue = fract(float(place) / float(params.loopLength));
+            const float loopHue = fract(float(place) / float(params.board.loopLength));
             const float3 ribbon = hueColor(loopHue, 0.92f, 1.05f);
-            const float wave = 0.16f * sin(loopHue * 18.8495f - params.time * 3.0f);
+            const float wave = 0.16f * sin(loopHue * 18.8495f - params.playback.time * 3.0f);
 
             if (ham.x > 0.0f) {
                 color = mix(ribbon, kHot, 0.85f * ham.y);
@@ -466,7 +467,7 @@ AoCInstance labelBox(uint k, constant Day09VizParams& p) {
     }
 
     const float3 finalColor =
-        (params.part == 1u ? mix(kGhost, color, max(solid, params.part1Dim * 0.5f)) : color) * dim;
+        (params.board.part == 1u ? mix(kGhost, color, max(solid, params.playback.part1Dim * 0.5f)) : color) * dim;
     const float alpha = mix(0.22f + 0.58f * share, 1.0f, solid) * saturate(share / 0.22f);
     const float traceH = mix(0.06f, 0.15f, solid);
     const float traceW = 0.32f * mix(mix(0.62f, 1.0f, share), 1.0f, solid) * widthBoost;

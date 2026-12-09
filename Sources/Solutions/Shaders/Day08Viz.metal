@@ -81,41 +81,41 @@ float copying(uint position, const device float2* steps, constant Day08VizParams
 
 /// One box of a tile: the plate (0) or a pixel of its letter.
 AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2* steps, constant Day08VizParams& p) {
-    const float age = p.time - tile.start;
-    const bool hasPlate = (tile.flags & DAY08_PLATE) != 0;
-    const bool isPop = (tile.flags & DAY08_POPS) != 0;
-    const bool hasLanded = age >= tile.duration;
+    const float age = p.time - tile.flight.start;
+    const bool hasPlate = (tile.meta.flags & DAY08_PLATE) != 0;
+    const bool isPop = (tile.meta.flags & DAY08_POPS) != 0;
+    const bool hasLanded = age >= tile.flight.duration;
 
-    if (age < 0.0f || (part == 0 && !hasPlate) || (hasLanded && (tile.flags & DAY08_ABSORBED) != 0)) {
+    if (age < 0.0f || (part == 0 && !hasPlate) || (hasLanded && (tile.meta.flags & DAY08_ABSORBED) != 0)) {
         return hidden();
     }
 
-    const float travelled = saturate(age / tile.duration);
-    float3 center = tile.home.xyz;
-    float width = tile.home.w;
+    const float travelled = saturate(age / tile.flight.duration);
+    float3 center = tile.flight.home.xyz;
+    float width = tile.flight.home.w;
 
     if (isPop) {
         width *= max(aoc::easeOutBack(travelled), 0.0f);
     } else {
-        center = pathPoint(tile.from.xyz, tile.home.xyz, tile.lift, tile.sway, travelled);
-        width = mix(tile.from.w, tile.home.w, smoothstep(0.0f, 1.0f, travelled));
+        center = pathPoint(tile.flight.from.xyz, tile.flight.home.xyz, tile.flight.lift, tile.flight.sway, travelled);
+        width = mix(tile.flight.from.w, tile.flight.home.w, smoothstep(0.0f, 1.0f, travelled));
     }
 
     // How bright the tile is: lit while copied, flashing when it lands or a trace passes.
-    const bool isKnown = (tile.flags & DAY08_KNOWN) != 0 || p.time >= tile.revealAt;
-    const bool hasColor = tile.color != DAY08_NO_COLOR;
-    const float copied = tile.position > 0 ? copying(tile.position, steps, p) : 0.0f;
-    const float landing = isPop ? 0.0f : 0.45f * flash(p.time, tile.start + tile.duration, 5.0f);
-    const float traced = flash(p.time, tile.litAt, 2.0f);
-    const float answered = flash(p.time, tile.revealAt, 2.5f);
+    const bool isKnown = (tile.meta.flags & DAY08_KNOWN) != 0 || p.time >= tile.meta.revealAt;
+    const bool hasColor = tile.meta.color != DAY08_NO_COLOR;
+    const float copied = tile.meta.position > 0 ? copying(tile.meta.position, steps, p) : 0.0f;
+    const float landing = isPop ? 0.0f : 0.45f * flash(p.time, tile.flight.start + tile.flight.duration, 5.0f);
+    const float traced = flash(p.time, tile.meta.litAt, 2.0f);
+    const float answered = flash(p.time, tile.meta.revealAt, 2.5f);
     const float highlight = saturate(max(max(copied, landing), max(0.7f * traced, 0.8f * answered)));
-    const bool isOnTrace = p.time >= tile.litAt || (tile.flags & DAY08_FINAL) != 0;
+    const bool isOnTrace = p.time >= tile.meta.litAt || (tile.meta.flags & DAY08_FINAL) != 0;
     const float dimmed = isOnTrace ? 0.0f : aoc::phase(p.time, p.dimAt, p.dimAt + 1.0f);
 
     float3 plate = kNeighbour;
 
     if (hasColor) {
-        const float3 known = 0.62f * seedColor(tile.color, p.seedLength);
+        const float3 known = 0.62f * seedColor(tile.meta.color, p.seedLength);
         const float3 blank = kBlank * (0.28f + 0.72f * traced);
 
         plate = isKnown ? known : blank;
@@ -133,7 +133,7 @@ AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2
     const uint column = (part - 1) % 5;
     const uint row = (part - 1) / 5;
 
-    if ((hasPlate && !(isKnown && hasColor)) || !aoc::glyphPixel(uchar(tile.character), column, row)) {
+    if ((hasPlate && !(isKnown && hasColor)) || !aoc::glyphPixel(uchar(tile.meta.character), column, row)) {
         return hidden();
     }
 

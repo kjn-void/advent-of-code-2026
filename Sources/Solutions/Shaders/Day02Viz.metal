@@ -64,12 +64,12 @@ float swing(float s) {
 
 /// World position (y = 0) of road position s, with the robot at the origin.
 float3 roadPoint(float s, constant Day02VizParams& p) {
-    return float3(swing(s) - swing(p.robot), 0.0f, -(s - p.robot) * kSpacing);
+    return float3(swing(s) - swing(p.robot.position), 0.0f, -(s - p.robot.position) * kSpacing);
 }
 
 /// Fades things in at the far end of the view and out just behind the robot.
 float viewFade(float s, constant Day02VizParams& p) {
-    const float u = s - p.robot;
+    const float u = s - p.robot.position;
     return saturate((u + kBehind) / 0.8f) * saturate((kAhead - u) / 1.6f);
 }
 
@@ -91,22 +91,23 @@ float3 flagColor(int k, constant Day02VizParams& p) {
     const float3 color = waypointColor(k);
     const float3 lit = mix(color, float3(1.0f), 0.12f) * 1.1f;
     const float3 muted = mix(color, float3(0.36f), 0.5f) * 0.72f;
-    if (k == p.target) {
+    if (k == p.robot.target) {
         return lit;
     }
-    if (k == p.arrived && p.finale <= 0.0f) {
-        return mix(lit, muted, saturate(p.arrivedAge));
+    if (k == p.robot.arrived && p.hud.finale <= 0.0f) {
+        return mix(lit, muted, saturate(p.robot.arrivedAge));
     }
-    return k == p.arrived ? lit : muted;
+    return k == p.robot.arrived ? lit : muted;
 }
 
 /// Target flags grow in as the robot sets off toward them.
 float flagScale(int k, constant Day02VizParams& p) {
-    if (k == p.target) {
-        return 1.0f + 0.3f * aoc::easeOutBack(saturate((p.robot - float(max(p.arrived, 0))) * 2.0f + 0.25f));
+    if (k == p.robot.target) {
+        return 1.0f +
+               0.3f * aoc::easeOutBack(saturate((p.robot.position - float(max(p.robot.arrived, 0))) * 2.0f + 0.25f));
     }
-    if (k == p.arrived) {
-        return 1.0f + 0.3f * (1.0f - saturate(p.arrivedAge));
+    if (k == p.robot.arrived) {
+        return 1.0f + 0.3f * (1.0f - saturate(p.robot.arrivedAge));
     }
     return 1.0f;
 }
@@ -115,7 +116,7 @@ Box roadPiece(uint i, constant Day02VizParams& p) {
     const uint sample = i / 4;
     const uint part = i % 4;
     // Anchored to the road, so the slabs and dashes scroll with it.
-    const float s = floor(p.robot * 8.0f) / 8.0f - 1.75f + float(sample) / 8.0f;
+    const float s = floor(p.robot.position * 8.0f) / 8.0f - 1.75f + float(sample) / 8.0f;
     const float fade = viewFade(s, p);
     const float3 at = roadPoint(s, p);
     const float depth = kSpacing / 8.0f * 1.08f;
@@ -139,7 +140,7 @@ Box roadPiece(uint i, constant Day02VizParams& p) {
 
 /// Waypoint in flag slot `slot`: slots cover the waypoints from two behind the robot onward.
 int slotWaypoint(uint slot, constant Day02VizParams& p) {
-    return int(floor(p.robot)) - 2 + int(slot);
+    return int(floor(p.robot.position)) - 2 + int(slot);
 }
 
 Box flagPiece(uint slot, uint part, constant Day02VizParams& p) {
@@ -168,7 +169,7 @@ Box flagPiece(uint slot, uint part, constant Day02VizParams& p) {
     const float col = float(cell % DAY02_CLOTH_COLS);
     const float row = float(cell / DAY02_CLOTH_COLS);
     const float v = 0.72f * size;
-    const float wave = sin(p.time * 4.5f - col * 0.9f + float(k) * 1.7f);
+    const float wave = sin(p.hud.time * 4.5f - col * 0.9f + float(k) * 1.7f);
     const float free = col / float(DAY02_CLOTH_COLS - 1);
     const float3 offset =
         float3(0.16f * size + (col + 0.5f) * v, pole - (row + 0.5f) * v - 0.25f * free * v, 0.55f * v * free * wave);
@@ -199,21 +200,22 @@ Box crop(uint slot, uint part, constant Day02VizParams& p) {
 
 /// Ring of glowing cubes circling the target's marker.
 Box ringCube(uint i, constant Day02VizParams& p) {
-    if (p.target < 0) {
+    if (p.robot.target < 0) {
         return hidden();
     }
-    const float3 at = roadPoint(float(p.target), p);
-    const float angle = 2.0f * M_PI_F * float(i) / float(DAY02_RING) + p.time * 1.5f;
-    const float radius = 2.3f + 0.25f * sin(p.time * 5.0f);
-    const float3 offset = float3(cos(angle) * radius, 0.4f + 0.2f * sin(p.time * 6.0f + float(i)), sin(angle) * radius);
-    return box(at + offset, float3(0.42f), flagColor(p.target, p), viewFade(float(p.target), p));
+    const float3 at = roadPoint(float(p.robot.target), p);
+    const float angle = 2.0f * M_PI_F * float(i) / float(DAY02_RING) + p.hud.time * 1.5f;
+    const float radius = 2.3f + 0.25f * sin(p.hud.time * 5.0f);
+    const float3 offset =
+        float3(cos(angle) * radius, 0.4f + 0.2f * sin(p.hud.time * 6.0f + float(i)), sin(angle) * radius);
+    return box(at + offset, float3(0.42f), flagColor(p.robot.target, p), viewFade(float(p.robot.target), p));
 }
 
 /// Car part `i` around its own center on the ground, before the pop.
 Box carPart(uint i, constant Day02VizParams& p) {
     const float3 silver = float3(0.80f, 0.83f, 0.88f);
     const float3 dark = float3(0.09f, 0.09f, 0.11f);
-    const float3 tip = p.target >= 0 ? flagColor(p.target, p) : kGold;
+    const float3 tip = p.robot.target >= 0 ? flagColor(p.robot.target, p) : kGold;
     switch (i) {
         case 0:
             return box(float3(0.0f, 1.35f, 0.0f), float3(2.2f, 1.3f, 2.8f), silver);
@@ -251,14 +253,15 @@ Box carPart(uint i, constant Day02VizParams& p) {
 /// flag's color, then springs back), hops for joy in the finale.
 Box robotPart(uint i, constant Day02VizParams& p) {
     Box b = carPart(i, p);
-    const float driving = p.target >= 0 ? abs(sin(p.robot * 2.0f * M_PI_F)) : 0.0f;
-    const float hop = p.finale > 0.0f ? 2.2f * abs(sin(p.finale * 3.0f * M_PI_F)) * (1.0f - p.finale) : 0.0f;
-    const float popped = p.arrived >= 0 ? p.carPop * pop(p.arrivedAge) : 0.0f;
+    const float driving = p.robot.target >= 0 ? abs(sin(p.robot.position * 2.0f * M_PI_F)) : 0.0f;
+    const float hop =
+        p.hud.finale > 0.0f ? 2.2f * abs(sin(p.hud.finale * 3.0f * M_PI_F)) * (1.0f - p.hud.finale) : 0.0f;
+    const float popped = p.robot.arrived >= 0 ? p.robot.carPop * pop(p.robot.arrivedAge) : 0.0f;
     const float3 stretch = float3(1.0f + 0.25f * popped, 1.0f + 0.45f * popped, 1.0f + 0.25f * popped);
     b.position = b.position * stretch + float3(0.0f, 0.14f * driving + hop + 0.6f * max(popped, 0.0f), 0.0f);
     b.scale *= stretch;
-    if (p.arrived >= 0 && (i == 0 || i == 2)) {  // body and head flash in the flag's color
-        const float3 flash = mix(waypointColor(p.arrived), kWhite, 0.2f);
+    if (p.robot.arrived >= 0 && (i == 0 || i == 2)) {  // body and head flash in the flag's color
+        const float3 flash = mix(waypointColor(p.robot.arrived), kWhite, 0.2f);
         b.color.rgb = mix(b.color.rgb, flash, 0.7f * saturate(popped));
     }
     return b;
@@ -266,20 +269,21 @@ Box robotPart(uint i, constant Day02VizParams& p) {
 
 /// Burst from the flag just reached.
 Box spark(uint i, constant Day02VizParams& p) {
-    const float age = p.arrivedAge;
-    if (p.arrived < 0 || age < 0.0f || age >= 1.5f) {
+    const float age = p.robot.arrivedAge;
+    if (p.robot.arrived < 0 || age < 0.0f || age >= 1.5f) {
         return hidden();
     }
-    const float scale = flagScale(p.arrived, p);
-    const float3 origin = roadPoint(float(p.arrived), p) + float3(kFlagSide + 1.8f * scale, kPole * scale - 1.0f, 0.0f);
-    const uint h = aoc::hash(i * 7919u + uint(p.arrived));
+    const float scale = flagScale(p.robot.arrived, p);
+    const float3 origin =
+        roadPoint(float(p.robot.arrived), p) + float3(kFlagSide + 1.8f * scale, kPole * scale - 1.0f, 0.0f);
+    const uint h = aoc::hash(i * 7919u + uint(p.robot.arrived));
     const float angle = float(h & 0xffffu) / 65535.0f * 2.0f * M_PI_F;
     const float lift = float((h >> 16) & 0xffu) / 255.0f;
     const float3 direction = float3(cos(angle), 0.6f + lift, sin(angle) * 0.8f);
     const float3 position = origin + direction * age * 5.0f - float3(0.0f, 4.0f * age * age, 0.0f);
     const float size = 0.5f * (1.0f - age / 1.5f);
-    return box(position, float3(size), mix(kWhite, waypointColor(p.arrived), saturate(age * 1.5f)),
-               viewFade(float(p.arrived), p));
+    return box(position, float3(size), mix(kWhite, waypointColor(p.robot.arrived), saturate(age * 1.5f)),
+               viewFade(float(p.robot.arrived), p));
 }
 
 /// Plus sign in the 5x7 grid.
@@ -295,30 +299,31 @@ float3 facing(float3 anchor, float x, float y, float voxel) {
 
 /// "+d" rising from the flag just reached.
 Box plusLabel(uint glyph, uint pixel, constant Day02VizParams& p) {
-    const float age = p.arrivedAge;
-    if (p.arrived < 0 || p.arrivedDistance == 0 || age < 0.0f || age >= 1.8f) {
+    const float age = p.robot.arrivedAge;
+    if (p.robot.arrived < 0 || p.robot.arrivedDistance == 0 || age < 0.0f || age >= 1.8f) {
         return hidden();
     }
     const uint col = pixel % 5;
     const uint row = pixel / 5;
-    const bool set = glyph == 0 ? plusPixel(col, row) : aoc::glyphPixel(uchar('0' + p.arrivedDistance), col, row);
+    const bool set = glyph == 0 ? plusPixel(col, row) : aoc::glyphPixel(uchar('0' + p.robot.arrivedDistance), col, row);
     if (!set) {
         return hidden();
     }
-    const float scale = flagScale(p.arrived, p);
-    const float3 anchor = roadPoint(float(p.arrived), p) +
+    const float scale = flagScale(p.robot.arrived, p);
+    const float3 anchor = roadPoint(float(p.robot.arrived), p) +
                           float3(kFlagSide + 1.8f, kPole * scale + 2.5f + 3.0f * aoc::easeOutCubic(age / 1.8f), 0.0f);
     const float voxel = 0.42f * aoc::easeOutBack(saturate(age / 0.35f));
     const float x = float(glyph * 6 + col) - 5.5f;
     const float y = 3.0f - float(row);
-    const float alpha = (1.0f - saturate((age - 1.2f) / 0.6f)) * viewFade(float(p.arrived), p);
-    return box(facing(anchor, x, y, voxel), float3(voxel * 0.92f), mix(waypointColor(p.arrived), kWhite, 0.25f), alpha);
+    const float alpha = (1.0f - saturate((age - 1.2f) / 0.6f)) * viewFade(float(p.robot.arrived), p);
+    return box(facing(anchor, x, y, voxel), float3(voxel * 0.92f), mix(waypointColor(p.robot.arrived), kWhite, 0.25f),
+               alpha);
 }
 
 /// The distance counter above the road.
 Box scoreVoxel(uint slot, uint pixel, constant Day02VizParams& p) {
     uint digits = 1;
-    for (uint v = p.score; v >= 10; v /= 10) {
+    for (uint v = p.hud.score; v >= 10; v /= 10) {
         ++digits;
     }
     if (slot >= digits) {
@@ -328,42 +333,43 @@ Box scoreVoxel(uint slot, uint pixel, constant Day02VizParams& p) {
     for (uint i = slot + 1; i < digits; ++i) {
         power *= 10;
     }
-    const uint digit = (p.score / power) % 10;
+    const uint digit = (p.hud.score / power) % 10;
     const uint col = pixel % 5;
     const uint row = pixel / 5;
     if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
         return hidden();
     }
-    const float arrival = pop(p.arrivedAge);
-    const float milestone = pop(p.milestoneAge);
-    const float finale = aoc::easeOutBack(saturate(p.finale / 0.3f));
+    const float arrival = pop(p.robot.arrivedAge);
+    const float milestone = pop(p.hud.milestoneAge);
+    const float finale = aoc::easeOutBack(saturate(p.hud.finale / 0.3f));
     const float zoom = 1.0f + 0.22f * arrival + 0.5f * milestone + 0.25f * finale;
     float y = 3.0f - float(row);
     // Digits that changed with the last waypoint passed hop.
-    if (p.score > 0 && ((p.score - 1) / power) % 10 != digit && p.incrementAge >= 0.0f && p.incrementAge < 1.0f) {
-        y += 1.3f * sin(M_PI_F * p.incrementAge);
+    if (p.hud.score > 0 && ((p.hud.score - 1) / power) % 10 != digit && p.hud.incrementAge >= 0.0f &&
+        p.hud.incrementAge < 1.0f) {
+        y += 1.3f * sin(M_PI_F * p.hud.incrementAge);
     }
     const float x = float(slot * 6 + col) - (float(digits * 6) - 1.0f) * 0.5f + 0.5f;
     float3 color = kWhite;
-    if (p.arrived >= 0) {
-        color = mix(color, waypointColor(p.arrived), 0.75f * saturate(1.0f - p.arrivedAge));
+    if (p.robot.arrived >= 0) {
+        color = mix(color, waypointColor(p.robot.arrived), 0.75f * saturate(1.0f - p.robot.arrivedAge));
     }
     color = mix(color, float3(1.0f), 0.6f * saturate(milestone));
-    color = mix(color, kGold, saturate(p.finale / 0.2f));
+    color = mix(color, kGold, saturate(p.hud.finale / 0.2f));
     const float voxel = 1.5f * zoom;
     return box(facing(kScoreAnchor, x, y, voxel), float3(voxel * 0.92f), color);
 }
 
 /// Confetti in the waypoint colors, raining down in the finale.
 Box confetti(uint i, constant Day02VizParams& p) {
-    if (p.finale <= 0.0f || p.finale >= 1.0f) {
+    if (p.hud.finale <= 0.0f || p.hud.finale >= 1.0f) {
         return hidden();
     }
     const uint h = aoc::hash(i * 2654435761u + 17u);
     const float rx = float(h & 0x3ffu) / 1023.0f;
     const float rz = float((h >> 10) & 0x3ffu) / 1023.0f;
     const float speed = 0.7f + 0.6f * float((h >> 20) & 0xffu) / 255.0f;
-    const float t = p.finale;
+    const float t = p.hud.finale;
     const float3 position =
         float3((rx - 0.5f) * 60.0f + 1.5f * sin(t * 9.0f + float(i)), 34.0f - 40.0f * t * speed, -14.0f - rz * 40.0f);
     const float flip = abs(sin(t * 14.0f + float(i)));

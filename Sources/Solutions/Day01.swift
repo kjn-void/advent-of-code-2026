@@ -176,11 +176,11 @@ public final class Day01: Solution, Sendable {
             var count = counts.count
             var pass = 0
             repeat {
-                let params = Day01RankParams(
-                    count: UInt32(count),
-                    mostOften: mostOften ? 1 : 0,
-                    fromCounts: pass == 0 ? 1 : 0
-                )
+                var flags: UInt32 = mostOften ? DAY01_RANK_MOST_OFTEN : 0
+                if pass == 0 {
+                    flags |= DAY01_RANK_FROM_COUNTS
+                }
+                let params = Day01RankParams(count: UInt32(count), flags: flags)
                 let (input, output) = pass.isMultiple(of: 2) ? (keys.1, keys.0) : (keys.0, keys.1)
                 encoder.dispatch(
                     rank,

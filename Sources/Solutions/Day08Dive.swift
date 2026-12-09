@@ -119,8 +119,8 @@ struct Day08Dive {
                     flags: DAY08_PLATE | DAY08_POPS | (isSeed ? DAY08_KNOWN : 0)
                 )
                 if isSeed {
-                    tile.litAt = lands
-                    tile.revealAt = answer.reveal(level)
+                    tile.meta.litAt = lands
+                    tile.meta.revealAt = answer.reveal(level)
                 }
                 stage.tiles.append(tile)
             }
@@ -148,8 +148,8 @@ struct Day08Dive {
             color: color,
             flags: DAY08_PLATE | DAY08_POPS
         )
-        top.litAt = top.start
-        top.revealAt = answer.reveal(0)
+        top.meta.litAt = top.flight.start
+        top.meta.revealAt = answer.reveal(0)
         stage.tiles.append(top)
         for level in chain.indices.dropLast() {
             let next = hop(chain, from: level)
@@ -164,11 +164,11 @@ struct Day08Dive {
                 color: color,
                 flags: DAY08_PLATE | (next.level == answer.hops ? DAY08_ABSORBED : 0)
             )
-            tile.from = SIMD4(from, Self.tileWidth)
-            tile.lift = swing.lift
-            tile.sway = swing.sway
-            tile.litAt = next.start
-            tile.revealAt = answer.reveal(next.level)
+            tile.flight.from = SIMD4(from, Self.tileWidth)
+            tile.flight.lift = swing.lift
+            tile.flight.sway = swing.sway
+            tile.meta.litAt = next.start
+            tile.meta.revealAt = answer.reveal(next.level)
             stage.tiles.append(tile)
             stage.arcs.append(
                 Day08Arc(
@@ -180,7 +180,8 @@ struct Day08Dive {
                     revealEnd: answer.reveal(level),
                     lift: swing.lift,
                     sway: swing.sway,
-                    color: UInt32(color)
+                    color: UInt32(color),
+                    pad: 0
                 )
             )
         }

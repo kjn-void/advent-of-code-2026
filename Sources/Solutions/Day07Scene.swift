@@ -84,9 +84,9 @@ final class Day07Scene: VisualizationScene {
             Self.params(maps[0], part: 1, after: nil, label: shovel),
             Self.params(maps[1], part: 2, after: maps[0], label: barrel),
         ]
-        params[0].letterCount = UInt32(tags[0].count)
-        params[1].letterFirst = UInt32(tags[0].count)
-        params[1].letterCount = UInt32(tags[1].count)
+        params[0].ranges.letterCount = UInt32(tags[0].count)
+        params[1].ranges.letterFirst = UInt32(tags[0].count)
+        params[1].ranges.letterCount = UInt32(tags[1].count)
         self.params = params
 
         instances = gpu.buffer(
@@ -105,7 +105,10 @@ final class Day07Scene: VisualizationScene {
             + 2 + Int(DAY07_LABEL_CHARS) * 35
         let varying =
             params.map {
-                Int($0.nodeCount + $0.beadCount + $0.letterCount * UInt32(DAY07_LETTER_BOXES))
+                Int(
+                    $0.ranges.nodeCount + $0.ranges.beadCount
+                        + $0.ranges.letterCount * UInt32(DAY07_LETTER_BOXES)
+                )
             }
             .max() ?? 0
         return fixed + varying
@@ -205,24 +208,24 @@ final class Day07Scene: VisualizationScene {
         label: String?
     ) -> Day07VizParams {
         var params = Day07VizParams()
-        params.part = part
-        params.nodeFirst = UInt32(first?.nodes.count ?? 0)
-        params.nodeCount = UInt32(map.nodes.count)
-        params.beadFirst = UInt32(first?.beads.count ?? 0)
-        params.beadCount = UInt32(map.beads.count)
-        params.goal = params.nodeFirst + UInt32(map.goal)
-        params.hasGoal = label == nil ? 0 : 1
-        params.keyframes = map.frames.isEmpty ? 0 : UInt32(Day07Map.keyframes)
-        params.springStart = map.timeline.springStart
-        params.springEnd = map.timeline.springEnd
-        params.found = map.timeline.found
-        params.label = SceneUtil.pack(label ?? "")
+        params.goal.part = part
+        params.ranges.nodeFirst = UInt32(first?.nodes.count ?? 0)
+        params.ranges.nodeCount = UInt32(map.nodes.count)
+        params.ranges.beadFirst = UInt32(first?.beads.count ?? 0)
+        params.ranges.beadCount = UInt32(map.beads.count)
+        params.goal.goal = params.ranges.nodeFirst + UInt32(map.goal)
+        params.goal.flags = label == nil ? 0 : DAY07_VIZ_HAS_GOAL
+        params.goal.keyframes = map.frames.isEmpty ? 0 : UInt32(Day07Map.keyframes)
+        params.timeline.springStart = map.timeline.springStart
+        params.timeline.springEnd = map.timeline.springEnd
+        params.timeline.found = map.timeline.found
+        params.goal.label = SceneUtil.pack(label ?? "")
         return params
     }
 
     func update(_ frame: FrameContext) throws {
         var params = params[frame.part == 2 ? 1 : 0]
-        params.time = Float(frame.step) + frame.progress
+        params.timeline.time = Float(frame.step) + frame.progress
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,

@@ -555,22 +555,30 @@ final class Example03Scene: VisualizationScene {
         let state = timelineState(step: frame.step, progress: frame.progress, part: frame.part)
         let windowBottom = UInt32(max(0, Int(state.cameraY.rounded(.down)) - 18))
         let params = Example03VizParams(
-            part: UInt32(frame.part),
-            totalRows: UInt32(recording.rows),
-            windowBottom: windowBottom,
-            settledCount: UInt32(state.settledCount),
-            activeRock: state.activeRock,
-            progress: frame.progress,
-            cameraY: state.cameraY,
-            time: frame.time,
-            cycleStart: UInt32(recording.cycle.cycleStart),
-            cycleLength: UInt32(recording.cycle.cycleLength),
-            isHyperJump: state.isHyperJump ? 1 : 0,
-            padding: 0,
-            displayHeight: state.displayHeight,
-            previousHeight: state.previousHeight,
-            impactAge: state.impactAge,
-            popAmount: state.popAmount
+            counter: Example03VizCounter(
+                displayHeight: state.displayHeight,
+                previousHeight: state.previousHeight,
+                impactAge: state.impactAge,
+                popAmount: state.popAmount
+            ),
+            window: Example03VizWindow(
+                part: UInt32(frame.part),
+                totalRows: UInt32(recording.rows),
+                windowBottom: windowBottom,
+                settledCount: UInt32(state.settledCount)
+            ),
+            motion: Example03VizMotion(
+                activeRock: state.activeRock,
+                progress: frame.progress,
+                cameraY: state.cameraY,
+                time: frame.time
+            ),
+            cycle: Example03VizCycle(
+                start: UInt32(recording.cycle.cycleStart),
+                length: UInt32(recording.cycle.cycleLength),
+                flags: state.isHyperJump ? EXAMPLE03_VIZ_HYPER_JUMP : 0,
+                pad: 0
+            )
         )
 
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in

@@ -89,20 +89,22 @@ struct Map {
 
     bool isLoose(uint node) const thread { return (nodes[node].flags & DAY07_LOOSE) != 0; }
 
+    bool hasGoal() const thread { return (p.goal.flags & DAY07_VIZ_HAS_GOAL) != 0; }
+
     /// How far through the springs' pull the timeline is.
-    float pull() const thread { return aoc::linear(p.time, p.springStart, p.springEnd); }
+    float pull() const thread { return aoc::linear(p.timeline.time, p.timeline.springStart, p.timeline.springEnd); }
 
     /// Where a node is right now, seen from above.
     float2 flat(uint node) const thread {
-        if (!isFloating(node) || p.keyframes == 0) {
+        if (!isFloating(node) || p.goal.keyframes == 0) {
             return nodes[node].home;
         }
 
-        const float position = pow(pull(), DAY07_KEYFRAME_EASE) * float(p.keyframes);
-        const uint frame = min(uint(position), p.keyframes - 1);
-        const uint column = node - p.nodeFirst;
+        const float position = pow(pull(), DAY07_KEYFRAME_EASE) * float(p.goal.keyframes);
+        const uint frame = min(uint(position), p.goal.keyframes - 1);
+        const uint column = node - p.ranges.nodeFirst;
 
-        return mix(frames[frame * p.nodeCount + column], frames[(frame + 1) * p.nodeCount + column],
+        return mix(frames[frame * p.ranges.nodeCount + column], frames[(frame + 1) * p.ranges.nodeCount + column],
                    saturate(position - float(frame)));
     }
 
@@ -115,11 +117,11 @@ struct Map {
         }
 
         const float hang = nodes[node].hang;
-        const float bob = 0.5f * sin(p.time * 1.7f + 6.28f * random(node));
+        const float bob = 0.5f * sin(p.timeline.time * 1.7f + 6.28f * random(node));
         float height = hang + bob;
 
-        if (node == p.goal && p.hasGoal != 0) {
-            const float fall = aoc::linear(p.time, p.springEnd, p.found);
+        if (node == p.goal.goal && hasGoal()) {
+            const float fall = aoc::linear(p.timeline.time, p.timeline.springEnd, p.timeline.found);
 
             height = mix(height, kLavaY, fall * fall);
         } else if (!isLoose(node)) {
@@ -142,15 +144,15 @@ struct Map {
         return 1.0f - exp(-0.22f * distance(flat(arm.target), wanted));
     }
 
-    float sinceFound() const thread { return p.hasGoal != 0 ? p.time - p.found : -1.0f; }
+    float sinceFound() const thread { return hasGoal() ? p.timeline.time - p.timeline.found : -1.0f; }
 
-    float2 goalAt() const thread { return nodes[p.goal].home; }
+    float2 goalAt() const thread { return nodes[p.goal.goal].home; }
 
     /// The heat left in lava that arrived `age` ago. In part 1 it shows how many rounds ago that was:
     /// each round halves it, down to dull embers, so the new streams stand out. In part 2 it stays
     /// hotter until the goal is found.
     float heat(float age) const thread {
-        if (p.part == 1) {
+        if (p.goal.part == 1) {
             constexpr float kEmber = 0.07f;
             const float rounds = max(age, 0.0f) / DAY07_ROUND;
 
@@ -164,7 +166,7 @@ struct Map {
     float3 lava(float heat) const thread {
         constexpr float kColdest = 0.3f;
         constexpr float kFullyLit = 0.5f;
-        const float lit = p.part == 1 ? mix(kColdest, 1.0f, smoothstep(0.0f, kFullyLit, heat)) : 1.0f;
+        const float lit = p.goal.part == 1 ? mix(kColdest, 1.0f, smoothstep(0.0f, kFullyLit, heat)) : 1.0f;
 
         return lavaColor(heat) * lit;
     }
@@ -177,9 +179,9 @@ AoCInstance ground(uint i, thread const Map& map) {
     const float bump = groundNoise(xz * 0.11f) * 0.7f + groundNoise(xz * 0.45f + 37.0f) * 0.3f;
     float glow = 0.0f;
 
-    for (uint k = 0; k < map.p.nodeCount; ++k) {
-        const uint node = map.p.nodeFirst + k;
-        const float age = map.p.time - map.nodes[node].placed;
+    for (uint k = 0; k < map.p.ranges.nodeCount; ++k) {
+        const uint node = map.p.ranges.nodeFirst + k;
+        const float age = map.p.timeline.time - map.nodes[node].placed;
 
         if (map.isFloating(node) || age < 0.0f) {
             continue;
@@ -207,7 +209,7 @@ AoCInstance ground(uint i, thread const Map& map) {
 
 AoCInstance location(uint node, thread const Map& map) {
     const Day07Node info = map.nodes[node];
-    const float age = map.p.time - info.placed;
+    const float age = map.p.timeline.time - info.placed;
 
     if (age <= 0.0f) {
         return hidden();
@@ -220,18 +222,19 @@ AoCInstance location(uint node, thread const Map& map) {
         const float grounded = 1.0f - smoothstep(kLavaY, kLavaY + 3.0f, at.y);
         const float3 resting = map.isLoose(node) ? kLoose : mix(kFloating, float3(0.35f, 1.0f, 0.75f), grounded);
 
-        if (node == map.p.goal && map.p.hasGoal != 0) {
-            const bool homing = map.p.time >= map.p.springStart && map.p.time < map.p.found;
+        if (node == map.p.goal.goal && map.hasGoal()) {
+            const bool homing =
+                map.p.timeline.time >= map.p.timeline.springStart && map.p.timeline.time < map.p.timeline.found;
 
             if (homing) {
                 constexpr float3 kFlashLow = float3(0.95f, 0.12f, 0.08f);
                 constexpr float3 kFlashHigh = float3(1.0f, 0.98f, 0.88f);
-                const float flash = smoothstep(-0.25f, 0.35f, sin(map.p.time * 16.0f));
+                const float flash = smoothstep(-0.25f, 0.35f, sin(map.p.timeline.time * 16.0f));
 
                 return box(at, float3(2.4f + 0.8f * flash) * pop, mix(kFlashLow, kFlashHigh, flash));
             }
 
-            const float pulse = 0.5f + 0.5f * sin(map.p.time * 5.0f);
+            const float pulse = 0.5f + 0.5f * sin(map.p.timeline.time * 5.0f);
 
             return box(at, float3(2.4f) * pop, mix(kGold, float3(1.0f), 0.5f * pulse));
         }
@@ -239,7 +242,7 @@ AoCInstance location(uint node, thread const Map& map) {
     }
 
     const bool isVent = (info.flags & DAY07_VENT) != 0;
-    const float flicker = 0.06f * sin(map.p.time * 4.0f + 6.28f * random(node));
+    const float flicker = 0.06f * sin(map.p.timeline.time * 4.0f + 6.28f * random(node));
     const float spurt = isVent ? 2.2f * exp(-2.5f * age) : 0.0f;
     const float3 size = isVent ? float3(1.7f, 1.5f + spurt, 1.7f) : float3(1.35f, 1.1f, 1.35f);
 
@@ -249,7 +252,7 @@ AoCInstance location(uint node, thread const Map& map) {
 /// A drop of a lava stream, once the stream has got that far.
 AoCInstance lavaBead(Day07Bead bead, Day07Arm arm, uint seed, thread const Map& map) {
     const float reached = mix(arm.start, arm.arrive, bead.along);
-    const float age = map.p.time - reached;
+    const float age = map.p.timeline.time - reached;
 
     if (age <= 0.0f) {
         return hidden();
@@ -264,8 +267,8 @@ AoCInstance lavaBead(Day07Bead bead, Day07Arm arm, uint seed, thread const Map& 
     const float2 xz = from + path * bead.along + across * meander;
 
     const float heat = map.heat(age);
-    const float ripple = map.p.part == 1 ? 0.10f * saturate(2.0f * heat) : 0.10f;
-    const float surge = ripple * sin(bead.along * length * 0.9f - map.p.time * 4.0f);
+    const float ripple = map.p.goal.part == 1 ? 0.10f * saturate(2.0f * heat) : 0.10f;
+    const float surge = ripple * sin(bead.along * length * 0.9f - map.p.timeline.time * 4.0f);
     const float width = (0.50f + 0.23f * random(seed)) * aoc::easeOutCubic(saturate(age / 0.25f));
 
     return box(float3(xz.x, kLavaY - 0.1f, xz.y), float3(width, 0.5f, width), map.lava(heat + surge));
@@ -273,7 +276,7 @@ AoCInstance lavaBead(Day07Bead bead, Day07Arm arm, uint seed, thread const Map& 
 
 /// A bead of a coiled spring between two locations, wherever they are.
 AoCInstance springBead(Day07Bead bead, Day07Arm arm, thread const Map& map) {
-    const float age = map.p.time - arm.start;
+    const float age = map.p.timeline.time - arm.start;
 
     if (age <= 0.0f) {
         return hidden();
@@ -282,7 +285,7 @@ AoCInstance springBead(Day07Bead bead, Day07Arm arm, thread const Map& map) {
     const float3 from = map.at(arm.source);
     const float3 to = map.at(arm.target);
     const float strain = map.strain(arm);
-    const float coil = bead.along * 25.0f + map.p.time * 2.0f * strain;
+    const float coil = bead.along * 25.0f + map.p.timeline.time * 2.0f * strain;
     const float radius = 0.10f + 0.35f * strain;
     const float3 at = mix(from, to, bead.along) + radius * float3(cos(coil), sin(coil), -cos(coil));
     const float fade = min(min(map.fade(arm.a), map.fade(arm.b)), map.fade(arm.target));
@@ -302,7 +305,7 @@ AoCInstance prize(uint k, thread const Map& map) {
     const float rise = aoc::easeOutBack(saturate((since - 0.15f) / 0.7f));
     const float2 xz = map.goalAt();
 
-    if (map.p.part == 1) {
+    if (map.p.goal.part == 1) {
         constexpr float3 kWood = float3(0.62f, 0.38f, 0.17f);
         constexpr float3 kSteel = float3(0.72f, 0.77f, 0.85f);
         const float3 sizes[DAY07_PRIZE_BOXES] = {float3(5.4f, 6.4f, 0.9f), float3(1.2f, 12.0f, 1.2f),
@@ -313,9 +316,9 @@ AoCInstance prize(uint k, thread const Map& map) {
     }
 
     // Uncertain: it never quite decides where it is.
-    const float tick = floor(map.p.time * 9.0f);
+    const float tick = floor(map.p.timeline.time * 9.0f);
     const float2 jitter = 0.3f * float2(random(uint(tick)) - 0.5f, random(uint(tick) + 977u) - 0.5f);
-    const float shimmer = 0.5f + 0.5f * sin(map.p.time * 7.0f);
+    const float shimmer = 0.5f + 0.5f * sin(map.p.timeline.time * 7.0f);
     const float lift = -9.0f * (1.0f - rise);
 
     if (k == 0) {
@@ -333,7 +336,7 @@ AoCInstance cross(uint k, thread const Map& map) {
     const uint arm = k / DAY07_CROSS_BEADS;
     const float age = since - 0.05f * float(step);
 
-    if (map.p.part != 2 || age <= 0.0f) {
+    if (map.p.goal.part != 2 || age <= 0.0f) {
         return hidden();
     }
 
@@ -343,7 +346,7 @@ AoCInstance cross(uint k, thread const Map& map) {
     constexpr float3 kCrimson = float3(0.72f, 0.022f, 0.018f);
     constexpr float3 kScarlet = float3(1.0f, 0.12f, 0.05f);
     const float pop = aoc::easeOutBack(saturate(age / 0.3f));
-    const float pulse = 0.5f + 0.5f * sin(float(step) * 0.8f - map.p.time * 5.0f);
+    const float pulse = 0.5f + 0.5f * sin(float(step) * 0.8f - map.p.timeline.time * 5.0f);
     const float3 color = mix(mix(kDeepRed, kCrimson, pulse), kScarlet, 0.65f * exp(-age));
 
     return box(float3(xz.x, 0.9f, xz.y), float3(2.2f, 1.2f, 2.2f) * pop, color);
@@ -388,7 +391,7 @@ AoCInstance beacon(thread const Map& map) {
 uint labelLength(thread const Map& map) {
     uint length = 0;
 
-    while (length < DAY07_LABEL_CHARS && ((map.p.label[length / 4] >> (8u * (length % 4))) & 0xFFu) != 0) {
+    while (length < DAY07_LABEL_CHARS && ((map.p.goal.label[length / 4] >> (8u * (length % 4))) & 0xFFu) != 0) {
         ++length;
     }
     return length;
@@ -436,7 +439,7 @@ AoCInstance label(uint k, thread const Map& map) {
         return hidden();
     }
 
-    const uchar character = uchar((map.p.label[c / 4] >> (8u * (c % 4))) & 0xFFu);
+    const uchar character = uchar((map.p.goal.label[c / 4] >> (8u * (c % 4))) & 0xFFu);
 
     if (!aoc::glyphPixel(character, col, row)) {
         return hidden();
@@ -458,11 +461,11 @@ AoCInstance nameTag(uint k, Day07Letter letter, thread const Map& map) {
     constexpr float kSettle = 0.65f;
     constexpr float kFade = 0.35f;
     constexpr float kOvershoot = 0.8f;
-    const bool isGoal = letter.node == map.p.goal;
+    const bool isGoal = letter.node == map.p.goal.goal;
     const bool isMinor = map.isFloating(letter.node) && !isGoal;
-    const bool stays = isGoal && map.p.part == 1;
+    const bool stays = isGoal && map.p.goal.part == 1;
     const float leave = isMinor ? 0.35f : 1.0f;
-    const float age = map.p.time - map.nodes[letter.node].placed;
+    const float age = map.p.timeline.time - map.nodes[letter.node].placed;
 
     if (age <= 0.0f || (!stays && age >= leave + kFade)) {
         return hidden();
@@ -517,24 +520,24 @@ AoCInstance nameTag(uint k, Day07Letter letter, thread const Map& map) {
                                 device AoCInstance* instances [[buffer(4)]], constant Day07VizParams& p [[buffer(5)]],
                                 const device Day07Letter* letters [[buffer(6)]], uint i [[thread_position_in_grid]]) {
     const uint locations = DAY07_GROUND_WIDTH * DAY07_GROUND_DEPTH;
-    const uint firstBead = locations + p.nodeCount;
-    const uint prizes = firstBead + p.beadCount;
+    const uint firstBead = locations + p.ranges.nodeCount;
+    const uint prizes = firstBead + p.ranges.beadCount;
     const uint crosses = prizes + DAY07_PRIZE_BOXES;
     const uint sparks = crosses + DAY07_CROSS_ARMS * DAY07_CROSS_BEADS;
     const uint beacons = sparks + DAY07_FOUNTAIN;
     const uint plates = beacons + 1;
     const uint labels = plates + 1;
     const uint tags = labels + DAY07_LABEL_CHARS * 35u;
-    const uint end = tags + p.letterCount * DAY07_LETTER_BOXES;
+    const uint end = tags + p.ranges.letterCount * DAY07_LETTER_BOXES;
     const Map map = {nodes, arms, frames, p};
     AoCInstance out = hidden();
 
     if (i < locations) {
         out = ground(i, map);
     } else if (i < firstBead) {
-        out = location(p.nodeFirst + i - locations, map);
+        out = location(p.ranges.nodeFirst + i - locations, map);
     } else if (i < prizes) {
-        const Day07Bead bead = beads[p.beadFirst + i - firstBead];
+        const Day07Bead bead = beads[p.ranges.beadFirst + i - firstBead];
         const Day07Arm arm = arms[bead.arm];
 
         out = arm.isSpring != 0 ? springBead(bead, arm, map) : lavaBead(bead, arm, i, map);
@@ -553,7 +556,7 @@ AoCInstance nameTag(uint k, Day07Letter letter, thread const Map& map) {
     } else if (i < end) {
         const uint k = i - tags;
 
-        out = nameTag(k % DAY07_LETTER_BOXES, letters[p.letterFirst + k / DAY07_LETTER_BOXES], map);
+        out = nameTag(k % DAY07_LETTER_BOXES, letters[p.ranges.letterFirst + k / DAY07_LETTER_BOXES], map);
     }
 
     instances[i] = out;

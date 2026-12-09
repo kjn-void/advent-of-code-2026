@@ -348,21 +348,25 @@ final class Day02Scene: VisualizationScene {
         // The next flag arrives after this leg: a pop that would not fit in it is scaled down.
         let leg = current.map { Float(route.stops[$0 + 1] - route.stops[$0]) } ?? .infinity
         let params = Day02VizParams(
-            robot: robot,
-            target: Int32(current.map { route.stops[$0 + 1] } ?? -1),
-            arrived: Int32(arrived),
-            arrivedDistance: UInt32(
-                reached > 0 ? route.stops[reached] - route.stops[reached - 1] : 0
+            robot: Day02VizRobot(
+                position: robot,
+                target: Int32(current.map { route.stops[$0 + 1] } ?? -1),
+                arrived: Int32(arrived),
+                arrivedDistance: UInt32(
+                    reached > 0 ? route.stops[reached] - route.stops[reached - 1] : 0
+                ),
+                arrivedAge: arrived < 0 ? 99 : age(since: arrived, lasting: Self.popSeconds),
+                carPop: min(1, 3 * leg / max(0.75, Self.popSeconds * speed))
             ),
-            arrivedAge: arrived < 0 ? 99 : age(since: arrived, lasting: Self.popSeconds),
-            carPop: min(1, 3 * leg / max(0.75, Self.popSeconds * speed)),
-            score: UInt32(score),
-            milestoneAge: milestone == 0
-                ? 99 : age(since: milestone, lasting: Self.milestoneSeconds),
-            incrementAge: score == 0 ? 99 : age(since: score, lasting: Self.hopSeconds),
-            finale: min(max((time - Float(route.total)) / Float(drive.finaleSteps), 0), 1),
-            time: frame.time,
-            part: UInt32(frame.part)
+            hud: Day02VizHud(
+                score: UInt32(score),
+                milestoneAge: milestone == 0
+                    ? 99 : age(since: milestone, lasting: Self.milestoneSeconds),
+                incrementAge: score == 0 ? 99 : age(since: score, lasting: Self.hopSeconds),
+                finale: min(max((time - Float(route.total)) / Float(drive.finaleSteps), 0), 1),
+                time: frame.time,
+                part: UInt32(frame.part)
+            )
         )
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(pipeline, count: instances.count, .buffer(instances), .value(params))

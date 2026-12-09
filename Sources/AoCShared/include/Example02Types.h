@@ -40,6 +40,7 @@ typedef struct Example02Params {
     AoCGridSize size;
     uint32_t startState;  ///< The guard's initial state, `cell * 4 + direction`.
 } Example02Params;
+AOC_ASSERT_SIZE(Example02Params, 12);
 
 /// Summary of the guard's original walk, written by `example02_walk`.
 typedef struct Example02Walk {
@@ -48,6 +49,7 @@ typedef struct Example02Walk {
     uint32_t visited;         ///< Distinct cells visited: the part 1 answer.
     uint32_t candidateCount;  ///< `visited - 1`: every visited cell but the start.
 } Example02Walk;
+AOC_ASSERT_SIZE(Example02Walk, 16);
 
 /// One straight run of the guard: `length` cells from `from` heading `direction`.
 /// `start` is the distance walked before it (prefix sum), for animating the walk.
@@ -57,6 +59,7 @@ typedef struct Example02Segment {
     uint32_t length;
     uint32_t start;
 } Example02Segment;
+AOC_ASSERT_SIZE(Example02Segment, 16);
 
 /// Summary of the route written by `example02_route`.
 typedef struct Example02Route {
@@ -65,6 +68,7 @@ typedef struct Example02Route {
     uint32_t total;      ///< Cells walked until the route leaves or closes its loop.
     uint32_t padding;
 } Example02Route;
+AOC_ASSERT_SIZE(Example02Route, 16);
 
 /// Constants for `example02_route`: walk from `startState` with an extra obstruction at `extra`.
 typedef struct Example02RouteParams {
@@ -73,35 +77,66 @@ typedef struct Example02RouteParams {
     uint32_t extra;
     uint32_t stamp;  ///< Fresh per frame, so the `seen` table never needs clearing.
 } Example02RouteParams;
+AOC_ASSERT_SIZE(Example02RouteParams, 20);
+
+/// `Example02VizCandidate.flags` bits.
+#define EXAMPLE02_CANDIDATE_LOOPS (1u << 0)  ///< Obstruction traps the guard in a loop.
+
+/// Guard pose and obstacle-bump state for one frame.
+typedef struct Example02VizGuard {
+    simd_float3 position;  ///< World position of the guard (computed on the CPU).
+    uint32_t direction;
+    uint32_t bumpCell;  ///< Obstacle the guard is turning at right now, or EXAMPLE02_NONE.
+    float bumpAge;      ///< Ticks since that bump.
+    uint32_t pad;
+} Example02VizGuard;
+AOC_ASSERT_SIZE(Example02VizGuard, 32);
+
+/// Floating voxel score display state.
+typedef struct Example02VizScore {
+    simd_float3 anchor;  ///< World position the score is centered on.
+    float voxel;         ///< Edge length of one score voxel.
+    uint32_t value;
+    float sinceIncrement;  ///< Ticks since the score last went up.
+    float sinceRevisit;    ///< Ticks since the guard last stepped on an already visited tile.
+    float sinceMilestone;  ///< Ticks since the score crossed a multiple of 100 (part 2: a loop).
+    uint32_t pad[3];
+} Example02VizScore;
+AOC_ASSERT_SIZE(Example02VizScore, 48);
+
+/// Common map and timeline state for one frame.
+typedef struct Example02VizFrame {
+    AoCGridSize size;
+    uint32_t part;
+    float time;  ///< Guard position on its original walk, in ticks (fraction = between ticks).
+} Example02VizFrame;
+AOC_ASSERT_SIZE(Example02VizFrame, 16);
+
+/// Active revisit / loop-verdict ripple rings.
+typedef struct Example02VizRipples {
+    uint32_t cell[EXAMPLE02_RIPPLES];  ///< EXAMPLE02_NONE for an unused ripple.
+    float age[EXAMPLE02_RIPPLES];      ///< In ticks; a ripple lives for kRippleLife ticks.
+} Example02VizRipples;
+AOC_ASSERT_SIZE(Example02VizRipples, 64);
+
+/// Part 2 hypothetical obstruction currently being tested.
+typedef struct Example02VizCandidate {
+    uint32_t index;  ///< Index into the candidates (in the order the guard reaches them).
+    uint32_t cell;
+    uint32_t flags;  ///< EXAMPLE02_CANDIDATE_* bitmask.
+    float progress;  ///< Progress through this candidate's step.
+} Example02VizCandidate;
+AOC_ASSERT_SIZE(Example02VizCandidate, 16);
 
 /// Everything the instance kernel needs for one frame. Times are in ticks of the guard's
 /// original walk (one tick = one move or one turn), so every effect is scrubbable.
 typedef struct Example02VizParams {
-    AoCGridSize size;
-    uint32_t part;
-    float time;  ///< Guard position on its original walk, in ticks (fraction = between ticks).
-
-    simd_float3 guardPosition;  ///< World position of the guard (computed on the CPU).
-    simd_float3 scoreAnchor;    ///< World position the score is centered on.
-
-    float scoreVoxel;  ///< Edge length of one score voxel.
-    uint32_t guardDirection;
-    uint32_t bumpCell;  ///< Obstacle the guard is turning at right now, or EXAMPLE02_NONE.
-    float bumpAge;      ///< Ticks since that bump.
-
-    uint32_t score;
-    float sinceIncrement;  ///< Ticks since the score last went up.
-    float sinceRevisit;    ///< Ticks since the guard last stepped on an already visited tile.
-    float sinceMilestone;  ///< Ticks since the score crossed a multiple of 100 (part 2: a loop).
-
-    uint32_t rippleCell[EXAMPLE02_RIPPLES];  ///< EXAMPLE02_NONE for an unused ripple.
-    float rippleAge[EXAMPLE02_RIPPLES];      ///< In ticks; a ripple lives for kRippleLife ticks.
-
-    // Part 2: the candidate obstruction being tested.
-    uint32_t candidate;  ///< Index into the candidates (in the order the guard reaches them).
-    uint32_t candidateCell;
-    uint32_t candidateLoops;  ///< 1 if this obstruction traps the guard.
-    float progress;           ///< Progress through this candidate's step.
+    Example02VizGuard guard;
+    Example02VizScore score;
+    Example02VizFrame frame;
+    Example02VizRipples ripples;
+    Example02VizCandidate candidate;
 } Example02VizParams;
+AOC_ASSERT_SIZE(Example02VizParams, 176);
 
 #endif  // EXAMPLE02_TYPES_H
