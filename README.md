@@ -382,8 +382,10 @@ mean GPU execution time on personal inputs.
 
 ### Apple M3 Max (macOS 27.2.1)
 
-The Day 07 rows here were measured before its solver was rewritten (`c15f082`) and are out of date;
-Days 08 and 09 have not been measured on this machine yet. The M6 tables below are current for all three.
+The single-run table is current for every day. The stream table is not: its Day 07 row predates the
+solver rewrite (`c15f082`), and Days 08 and 09 are missing, because the machine was too busy for it when
+they were measured (the Day 06 control came out 1.4–2.5× slower than its row). The M6 tables below
+have all three.
 
 Single run (fresh instance per iteration: parse, allocate, solve, free):
 
@@ -398,7 +400,9 @@ Single run (fresh instance per iteration: parse, allocate, solve, free):
 | Day 04 | 82.2 µs | 293.9 µs | 14.9 µs | 624.4 µs | 320.2 µs | 834.9 µs | 591 |
 | Day 05 | 46.6 µs | 267.6 µs | 49.6 µs | 504.9 µs | 247.5 µs | 776.8 µs | 638 |
 | Day 06 | 207.0 µs | 687.8 µs | 265.9 µs | 697.6 µs | 265.7 µs | 1.13 ms | 440 |
-| Day 07 | 561.1 µs | 900.6 µs | 119.7 µs | 1.92 ms | 1.03 ms | 2.21 ms | 226 |
+| Day 07 | 91.4 µs | 280.2 µs | 24.8 µs | 365.3 µs | 137.9 µs | 581.6 µs | 721 |
+| Day 08 | 10.9 µs | 197.2 µs | 30.0 µs | 170.7 µs | 18.6 µs | 378.0 µs | 1226 |
+| Day 09 | 420.5 µs | 1.09 ms | 477.8 µs | 4.51 ms | 3.70 ms | 5.24 ms | 92 |
 
 Stream (one instance, buffers reused; only the part runs):
 
