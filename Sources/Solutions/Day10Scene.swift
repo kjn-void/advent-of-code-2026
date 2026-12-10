@@ -1,0 +1,555 @@
+import AoCKit
+import AoCRender
+import AoCShared
+import Metal
+import simd
+
+// Day 10's visualization — "Glacier Expedition & Radio Broadcast" (Day10Viz.metal).
+//
+// All regions float as crystalline ice islands in a glacial archipelago.
+// Part 1: a cyan BFS frost wave ripples out from each rover through its ice canyon, then rovers
+//   race their shortest paths to their assigned warm shelters while per-island counters tick up
+//   and combine into the final 3D product banner.
+// Part 2: a 3D radio broadcast tower beside the active island pulses expanding directional rings
+//   (↑ → ↓ ←) while every rover moves in lockstep — slamming into ice walls with squash bounces,
+//   wall flashes, and bursts of ice shards to synchronize until all rovers hit their shelters on
+//   the exact same broadcast tick.
+
+extension Day10: Visualizable {
+    public static func makeScene(input: Input, gpu: GPU) throws -> any VisualizationScene {
+        try Day10Scene(solution: Day10(input: input, gpu: gpu))
+    }
+}
+
+/// Chapter schedule and camera framing for one part of Day 10.
+struct Day10PartPlan: Sendable {
+    static let leadIn: Float = 1.2
+    static let finaleSteps: Float = 3.8
+
+    let regions: [Day10VizRegion]
+    let rovers: [Day10VizRover]
+    let roverCells: [UInt16]
+    let moves: [UInt8]
+    let shelters: [Day10VizShelter]
+    let firstVisit: [UInt16]
+    let finaleStart: Float
+    let endTime: Float
+    let answerText: String
+}
+
+@MainActor
+final class Day10Scene: VisualizationScene {
+    let instances: GPUBuffer<AoCInstance>
+    var instanceCount: Int { instances.count }
+    let bounds: SceneBounds
+    var preferredView: CameraView { CameraView(yaw: 0.0, pitch: 0.92, distanceScale: 0.88) }
+    var stepCount: Int { stepCount(part: 1) }
+    var preferredStepsPerSecond: Double { 1.0 }
+
+    private let pipeline: any MTLComputePipelineState
+    private let replay: Day10Replay
+    private let islandOrigins: [SIMD2<Float>]
+    private let plans: [Day10PartPlan]
+    private let mapBuffer: GPUBuffer<UInt8>
+    private let cellRegionBuffer: GPUBuffer<UInt16>
+    private let bfsBuffer: GPUBuffer<UInt16>
+    private let regionBuffers: [GPUBuffer<Day10VizRegion>]
+    private let roverBuffers: [GPUBuffer<Day10VizRover>]
+    private let roverCellBuffers: [GPUBuffer<UInt16>]
+    private let moveBuffers: [GPUBuffer<UInt8>]
+    private let shelterBuffers: [GPUBuffer<Day10VizShelter>]
+    private let visitBuffers: [GPUBuffer<UInt16>]
+    private let labelZ: Float
+    private let labelScale: Float
+    private let overviewRadius: Float
+
+    nonisolated init(solution: Day10) throws {
+        let gpu = solution.gpu
+        let replay = try Day10Replay(solution: solution)
+        self.replay = replay
+
+        let (origins, worldMin, worldMax) = Self.layoutIslands(replay.regions)
+        islandOrigins = origins
+        let spanX = worldMax.x - worldMin.x
+        let spanZ = worldMax.y - worldMin.y
+        let span = max(spanX, spanZ, 16)
+        labelScale = max(span * 0.014, 0.24)
+        labelZ = worldMax.y + 4.8 * labelScale + 6.0
+        overviewRadius = max(span * 0.62, 14)
+
+        let p1 = Self.buildPlan(replay: replay, origins: origins, part: 1)
+        let p2 = Self.buildPlan(replay: replay, origins: origins, part: 2)
+        plans = [p1, p2]
+
+        mapBuffer = gpu.buffer(replay.map, label: "day10 viz map")
+        cellRegionBuffer = gpu.buffer(Self.buildCellRegions(replay), label: "day10 cellRegion")
+        bfsBuffer = gpu.buffer(replay.bfsDist, label: "day10 bfsDist")
+        regionBuffers = plans.map { gpu.buffer($0.regions) }
+        roverBuffers = plans.map { gpu.buffer($0.rovers.isEmpty ? [Day10VizRover()] : $0.rovers) }
+        roverCellBuffers = plans.map { gpu.buffer($0.roverCells.isEmpty ? [0] : $0.roverCells) }
+        moveBuffers = plans.map { gpu.buffer($0.moves.isEmpty ? [0] : $0.moves) }
+        shelterBuffers = plans.map {
+            gpu.buffer($0.shelters.isEmpty ? [Day10VizShelter()] : $0.shelters)
+        }
+        visitBuffers = plans.map { gpu.buffer($0.firstVisit) }
+
+        let totalInstances = Self.totalInstanceCount(replay: replay)
+        instances = gpu.buffer(count: totalInstances, of: AoCInstance.self, label: "day10 inst")
+        pipeline = try gpu.kernel("day10_instances")
+        bounds = SceneBounds(
+            min: SIMD3(worldMin.x - 4, -1.5, worldMin.y - 4),
+            max: SIMD3(worldMax.x + 4, 8.0, labelZ + 5.0 * labelScale)
+        )
+    }
+
+    func stepCount(part: Int) -> Int {
+        let plan = plans[part == 2 ? 1 : 0]
+        return max(Int(plan.endTime.rounded(.up)), 1)
+    }
+
+    func update(_ frame: FrameContext) throws {
+        let partIdx = frame.part == 2 ? 1 : 0
+        let plan = plans[partIdx]
+        let time = Float(frame.step) + frame.progress
+        let active = Self.activeRegionIndex(in: plan, at: time)
+        let finale = simd_smoothstep(plan.finaleStart, plan.finaleStart + 1.1, time)
+        let params = Day10VizParams(
+            label: Day10VizLabel(
+                text: SceneUtil.pack(plan.answerText),
+                start: plan.finaleStart + 0.5,
+                z: labelZ,
+                scale: labelScale,
+                pad: 0
+            ),
+            counts: Day10VizCounts(
+                part: UInt32(partIdx + 1),
+                regionCount: UInt32(replay.regions.count),
+                totalCells: UInt32(replay.map.count),
+                shelterCount: UInt32(replay.shelters.count),
+                totalRobots: UInt32(plan.rovers.count),
+                activeRegion: active.map(UInt32.init) ?? DAY10_UNREACHED,
+                time: time,
+                finale: finale
+            )
+        )
+        try frame.gpu.encode(into: frame.commandBuffer) { encoder in
+            encoder.dispatch(
+                pipeline,
+                count: instances.count,
+                .buffer(mapBuffer),
+                .buffer(cellRegionBuffer),
+                .buffer(bfsBuffer),
+                .buffer(visitBuffers[partIdx]),
+                .buffer(regionBuffers[partIdx]),
+                .buffer(roverBuffers[partIdx]),
+                .buffer(roverCellBuffers[partIdx]),
+                .buffer(moveBuffers[partIdx]),
+                .buffer(shelterBuffers[partIdx]),
+                .buffer(instances),
+                .value(params)
+            )
+        }
+    }
+
+    // MARK: Camera
+
+    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
+        cameraPose(at: Float(step) + progress, part: part).focus
+    }
+
+    func cameraRadius(step: Int, progress: Float, part: Int) -> Float? {
+        cameraPose(at: Float(step) + progress, part: part).radius
+    }
+
+    private func cameraPose(at time: Float, part: Int) -> (focus: SIMD3<Float>, radius: Float) {
+        let plan = plans[part == 2 ? 1 : 0]
+        let overviewFocus = SIMD3<Float>(0, 0, 0)
+        if plan.regions.isEmpty {
+            return (overviewFocus, overviewRadius)
+        }
+        if plan.regions.count == 1 {
+            let r = plan.regions[0]
+            let labelPull = simd_smoothstep(plan.finaleStart, plan.finaleStart + 1.2, time)
+            let target = SIMD3<Float>(0, 0, labelZ * 0.14 * labelPull)
+            let radius = Self.regionRadius(r.island) * (1 + 0.12 * labelPull)
+            return (target, radius)
+        }
+        return multiRegionCamera(plan: plan, at: time)
+    }
+
+    private func multiRegionCamera(
+        plan: Day10PartPlan,
+        at time: Float
+    ) -> (focus: SIMD3<Float>, radius: Float) {
+        let overview = (focus: SIMD3<Float>(0, 0, 0), radius: overviewRadius)
+        let first = plan.regions[0]
+        if time < first.chapter.enterTime {
+            let t = simd_smoothstep(0.25, first.chapter.enterTime, time)
+            return Self.blendPose(overview, Self.islandPose(first.island), weight: t)
+        }
+        if time >= plan.finaleStart {
+            let t = simd_smoothstep(plan.finaleStart, plan.finaleStart + 1.25, time)
+            let lastPose = Self.islandPose(plan.regions[plan.regions.count - 1].island)
+            let endOverview = (
+                focus: SIMD3<Float>(0, 0, labelZ * 0.10),
+                radius: overviewRadius * 1.04
+            )
+            return Self.blendPose(lastPose, endOverview, weight: t)
+        }
+        for idx in plan.regions.indices {
+            let cur = plan.regions[idx]
+            let nextStart =
+                idx + 1 < plan.regions.count
+                ? plan.regions[idx + 1].chapter.enterTime : plan.finaleStart
+            guard time < nextStart else {
+                continue
+            }
+            let curPose = Self.islandPose(cur.island)
+            if idx + 1 < plan.regions.count {
+                let blendStart = max(cur.chapter.runEnd + 0.35, nextStart - 0.85)
+                if time > blendStart {
+                    let t = simd_smoothstep(blendStart, nextStart, time)
+                    let nextPose = Self.islandPose(plan.regions[idx + 1].island)
+                    return Self.blendPose(curPose, nextPose, weight: t)
+                }
+            }
+            return curPose
+        }
+        return overview
+    }
+
+    // MARK: Captions
+
+    func caption(step: Int, part: Int) -> String {
+        let partIdx = part == 2 ? 1 : 0
+        let plan = plans[partIdx]
+        let time = Float(step) + 0.5
+        if part == 2, replay.part2Answer == nil {
+            return "Broadcast mode requires walled-off compartments for each robot"
+        }
+        if time < Day10PartPlan.leadIn {
+            let totalRobots = replay.regions.reduce(0) { $0 + $1.robotCount }
+            return "\(replay.regions.count) icy region\(replay.regions.count == 1 ? "" : "s")"
+                + " · \(totalRobots) explorer rovers"
+        }
+        if time >= plan.finaleStart {
+            let factors = plan.regions.map { "\($0.chapter.answer)" }.joined(separator: " × ")
+            return part == 1
+                ? "Individual control: \(factors) = \(plan.answerText)"
+                : "Broadcast control: \(factors) = \(plan.answerText)"
+        }
+        guard let idx = Self.activeRegionIndex(in: plan, at: time) else {
+            return ""
+        }
+        let region = replay.regions[idx]
+        let chapter = plan.regions[idx].chapter
+        let label = "Region \(idx + 1)/\(replay.regions.count)"
+        if part == 1 {
+            if time < chapter.runStart {
+                return
+                    "\(label): BFS frost wave scanning \(region.robotCount) rovers' shortest paths"
+            }
+            if time < chapter.runEnd {
+                return "\(label): \(region.robotCount) rovers racing to warm shelters"
+                    + " · target \(chapter.answer) instructions"
+            }
+            return "\(label) complete: \(chapter.answer) instructions"
+        }
+        if time < chapter.runStart {
+            return "\(label): powering radio mast for \(region.robotCount) synchronized rovers"
+        }
+        if time < chapter.runEnd {
+            let frac = min(
+                max((time - chapter.runStart) / max(chapter.runEnd - chapter.runStart, 0.01), 0),
+                1
+            )
+            let shown = Int(
+                (Self.warpedStep(frac: frac, count: Int(chapter.moveCount))).rounded(.down)
+            )
+            return
+                "\(label): broadcast \(min(shown + 1, Int(chapter.moveCount)))/\(chapter.moveCount)"
+                + " · \(region.robotCount) rovers moving in lockstep"
+        }
+        return "\(label) locked in simultaneously: \(chapter.answer) broadcasts"
+    }
+}
+
+// MARK: - Layout & Timeline Helpers
+
+extension Day10Scene {
+    nonisolated static func totalInstanceCount(replay: Day10Replay) -> Int {
+        let cells = replay.map.count
+        let islands = replay.regions.count * Int(DAY10_ISLAND_BOXES)
+        let pillars = replay.shelters.count
+        let rovers = replay.regions.reduce(0) { $0 + $1.robotCount } * Int(DAY10_ROVER_BOXES)
+        let counters = replay.regions.count * Int(DAY10_REGION_DIGITS) * 35
+        let label = 1 + Int(DAY10_LABEL_CHARS) * 35
+        return cells + islands + pillars + rovers + Int(DAY10_TOWER_BOXES) + Int(DAY10_SPARKS)
+            + counters + label
+    }
+
+    nonisolated static func buildCellRegions(_ replay: Day10Replay) -> [UInt16] {
+        var out = [UInt16](repeating: 0, count: replay.map.count)
+        for (idx, r) in replay.regions.enumerated() {
+            let count = r.width * r.height
+            for c in 0..<count {
+                out[r.cellOffset + c] = UInt16(idx)
+            }
+        }
+        return out
+    }
+
+    /// Packs all regions into balanced centered rows (shelf layout) in world (x, z).
+    nonisolated static func layoutIslands(
+        _ regions: [Day10Replay.RegionData]
+    ) -> (origins: [SIMD2<Float>], min: SIMD2<Float>, max: SIMD2<Float>) {
+        guard !regions.isEmpty else {
+            return ([], .zero, .zero)
+        }
+        let gapX: Float = 10.0
+        let gapZ: Float = 11.0
+        let widest = regions.map(\.width).max() ?? 1
+        let maxRowW = Float(max(widest, 118))
+
+        var rows: [[Int]] = []
+        var current: [Int] = []
+        var curW: Float = 0
+        for (idx, r) in regions.enumerated() {
+            let w = Float(r.width)
+            if !current.isEmpty && curW + gapX + w > maxRowW {
+                rows.append(current)
+                current = [idx]
+                curW = w
+            } else {
+                curW += (current.isEmpty ? 0 : gapX) + w
+                current.append(idx)
+            }
+        }
+        if !current.isEmpty { rows.append(current) }
+
+        let rowHeights = rows.map { row in Float(row.map { regions[$0].height }.max() ?? 1) }
+        let totalH = rowHeights.reduce(0, +) + gapZ * Float(max(rows.count - 1, 0))
+        var origins = [SIMD2<Float>](repeating: .zero, count: regions.count)
+        var minPt = SIMD2<Float>(repeating: .greatestFiniteMagnitude)
+        var maxPt = SIMD2<Float>(repeating: -.greatestFiniteMagnitude)
+
+        var z = -totalH * 0.5
+        for (rowIdx, row) in rows.enumerated() {
+            let rowW =
+                row.reduce(Float(0)) { $0 + Float(regions[$1].width) }
+                + gapX * Float(max(row.count - 1, 0))
+            var x = -rowW * 0.5
+            let rowH = rowHeights[rowIdx]
+            for idx in row {
+                let rw = Float(regions[idx].width)
+                let rh = Float(regions[idx].height)
+                let origin = SIMD2<Float>(x, z + (rowH - rh) * 0.5)
+                origins[idx] = origin
+                minPt = simd_min(minPt, origin)
+                maxPt = simd_max(maxPt, origin + SIMD2(rw, rh))
+                x += rw + gapX
+            }
+            z += rowH + gapZ
+        }
+        return (origins, minPt, maxPt)
+    }
+
+    private struct PlanBuilder {
+        let part: Int
+        let rawShelters: [UInt32]
+        var regions: [Day10VizRegion] = []
+        var rovers: [Day10VizRover] = []
+        var roverCells: [UInt16] = []
+        var moves: [UInt8] = []
+        var shelters: [Day10VizShelter] = []
+        var cursor: Float = Day10PartPlan.leadIn
+    }
+
+    nonisolated static func buildPlan(
+        replay: Day10Replay,
+        origins: [SIMD2<Float>],
+        part: Int
+    ) -> Day10PartPlan {
+        var builder = PlanBuilder(part: part, rawShelters: replay.shelters)
+        for (idx, r) in replay.regions.enumerated() {
+            appendRegion(idx: idx, region: r, origin: origins[idx], into: &builder)
+        }
+        let answerText =
+            part == 1
+            ? Self.grouped(replay.part1Answer) : (replay.part2Answer.map(Self.grouped) ?? "")
+        return Day10PartPlan(
+            regions: builder.regions,
+            rovers: builder.rovers,
+            roverCells: builder.roverCells,
+            moves: builder.moves,
+            shelters: builder.shelters,
+            firstVisit: part == 1 ? replay.part1FirstVisit : replay.part2FirstVisit,
+            finaleStart: builder.cursor,
+            endTime: builder.cursor + Day10PartPlan.finaleSteps,
+            answerText: answerText
+        )
+    }
+
+    nonisolated private static func appendRegion(
+        idx: Int,
+        region r: Day10Replay.RegionData,
+        origin: SIMD2<Float>,
+        into builder: inout PlanBuilder
+    ) {
+        let isP1 = builder.part == 1
+        let paths = isP1 ? r.part1Paths : r.part2Paths
+        let answer = isP1 ? r.part1Answer : (r.part2Answer ?? 0)
+        let maxPath = paths.map { max($0.count - 1, 0) }.max() ?? 0
+        let moveOffset = builder.moves.count
+        if !isP1 { builder.moves.append(contentsOf: r.part2Moves) }
+
+        let runStart = builder.cursor + (isP1 ? 1.25 : 0.85)
+        let runDur: Float =
+            isP1
+            ? min(max(Float(maxPath) * 0.14, 2.2), 6.2)
+            : min(max(Float(r.part2Moves.count) * 0.24, 2.6), 8.0)
+        let runEnd = runStart + runDur
+
+        let island = Day10VizIsland(
+            origin: origin,
+            width: UInt32(r.width),
+            height: UInt32(r.height),
+            cellOffset: UInt32(r.cellOffset),
+            robotOffset: UInt32(builder.rovers.count),
+            robotCount: UInt32(paths.count),
+            maxBfs: UInt32(r.maxBfs)
+        )
+        let chapter = Day10VizChapter(
+            enterTime: builder.cursor,
+            runStart: runStart,
+            runEnd: runEnd,
+            moveOffset: UInt32(moveOffset),
+            moveCount: UInt32(isP1 ? answer : r.part2Moves.count),
+            maxPath: UInt32(max(maxPath, 1)),
+            answer: UInt32(answer),
+            pad: 0
+        )
+        builder.regions.append(Day10VizRegion(island: island, chapter: chapter))
+        appendRoversAndShelters(
+            idx: idx,
+            region: r,
+            origin: origin,
+            window: (runStart, runEnd, maxPath),
+            into: &builder
+        )
+        builder.cursor = runEnd + (isP1 ? 0.95 : 1.25)
+    }
+
+    nonisolated private static func appendRoversAndShelters(
+        idx: Int,
+        region r: Day10Replay.RegionData,
+        origin: SIMD2<Float>,
+        window: (start: Float, end: Float, maxPath: Int),
+        into builder: inout PlanBuilder
+    ) {
+        let isP1 = builder.part == 1
+        let paths = isP1 ? r.part1Paths : r.part2Paths
+        let runDur = window.end - window.start
+        var arrivalByCell: [Int: Float] = [:]
+        for (k, path) in paths.enumerated() {
+            let pOff = builder.roverCells.count
+            let steps = max(path.count - 1, 0)
+            builder.roverCells.append(contentsOf: path)
+            let endCell = Int(path.last ?? 0)
+            builder.rovers.append(
+                Day10VizRover(
+                    region: UInt32(idx),
+                    colorIndex: UInt32(k),
+                    pathOffset: UInt32(pOff),
+                    pathLength: UInt32(steps),
+                    startCell: UInt32(path.first ?? 0),
+                    shelterCell: UInt32(endCell),
+                    pad: (0, 0)
+                )
+            )
+            let arrive =
+                isP1 && window.maxPath > 0
+                ? window.start + runDur * Float(steps) / Float(window.maxPath) : window.end
+            arrivalByCell[endCell] = min(arrivalByCell[endCell] ?? .infinity, arrive)
+        }
+        for s in 0..<r.shelterCount {
+            let cell = Int(builder.rawShelters[r.shelterOffset + s])
+            let pos = origin + SIMD2(Float(cell % r.width) + 0.5, Float(cell / r.width) + 0.5)
+            builder.shelters.append(
+                Day10VizShelter(
+                    worldPos: pos,
+                    arriveTime: arrivalByCell[cell] ?? .infinity,
+                    region: UInt32(idx)
+                )
+            )
+        }
+    }
+
+    /// Mirrors the shader's step warp so captions and visuals stay in sync on Part 2's intro ramp.
+    nonisolated static func warpedStep(frac: Float, count: Int) -> Float {
+        guard count > 0 else {
+            return 0
+        }
+        let u = min(max(frac, 0), 1)
+        let slow = min(Float(count), 4.0)
+        if count <= 6 {
+            return u * Float(count)
+        }
+        let split: Float = 0.22
+        if u < split {
+            return (u / split) * slow
+        }
+        return slow + ((u - split) / (1.0 - split)) * (Float(count) - slow)
+    }
+
+    nonisolated static func activeRegionIndex(in plan: Day10PartPlan, at time: Float) -> Int? {
+        guard time >= Day10PartPlan.leadIn, time < plan.finaleStart else {
+            return nil
+        }
+        for idx in plan.regions.indices {
+            let nextStart =
+                idx + 1 < plan.regions.count
+                ? plan.regions[idx + 1].chapter.enterTime : plan.finaleStart
+            if time >= plan.regions[idx].chapter.enterTime && time < nextStart {
+                return idx
+            }
+        }
+        return nil
+    }
+
+    nonisolated static func islandPose(
+        _ island: Day10VizIsland
+    ) -> (focus: SIMD3<Float>, radius: Float) {
+        let cx = island.origin.x + Float(island.width) * 0.5
+        let cz = island.origin.y + Float(island.height) * 0.5
+        return (SIMD3(cx, 0, cz), regionRadius(island))
+    }
+
+    nonisolated static func regionRadius(_ island: Day10VizIsland) -> Float {
+        let w = Float(island.width) + 4.0
+        let h = Float(island.height) + 6.0
+        return max(max(w * 0.62, h * 0.92), 11.0)
+    }
+
+    nonisolated static func blendPose(
+        _ a: (focus: SIMD3<Float>, radius: Float),
+        _ b: (focus: SIMD3<Float>, radius: Float),
+        weight: Float
+    ) -> (focus: SIMD3<Float>, radius: Float) {
+        let focus = simd_mix(a.focus, b.focus, SIMD3(repeating: weight))
+        let radius = a.radius * pow(b.radius / max(a.radius, 1), weight)
+        return (focus, radius)
+    }
+
+    nonisolated static func grouped(_ numeric: String) -> String {
+        guard UInt64(numeric) != nil else {
+            return numeric
+        }
+        let digits = Array(numeric)
+        return digits.enumerated()
+            .map { index, digit in
+                index > 0 && (digits.count - index).isMultiple(of: 3) ? ",\(digit)" : "\(digit)"
+            }
+            .joined()
+    }
+}
