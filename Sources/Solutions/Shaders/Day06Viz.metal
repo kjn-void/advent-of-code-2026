@@ -63,7 +63,7 @@ uint textLength(uint4 text) {
     return length;
 }
 
-/// Pixel `k` (char k / 35, pixel k % 35) of `text`, lying flat and centred on `center`, its top
+/// Pixel `k` (char k / 35, pixel k % 35) of `text`, lying flat and centered on `center`, its top
 /// row furthest from the camera (-z).
 AoCInstance flatText(uint4 text, uint k, float3 center, float pixel, float3 color) {
     const uint length = textLength(text);
@@ -82,7 +82,7 @@ AoCInstance flatText(uint4 text, uint k, float3 center, float pixel, float3 colo
     return box(float3(x, center.y, z), float3(pixel * 0.9f, 0.08f, pixel * 0.9f), color);
 }
 
-/// The ring's colour once placed: blue at the frame to yellow in the middle.
+/// The ring's color once placed: blue at the frame to yellow in the middle.
 float3 ringColor(uint ring, constant Day06VizParams& p) {
     return aoc::heatColor(float(ring) / float(p.board.maxRing));
 }
@@ -166,7 +166,7 @@ AoCInstance piece(Day06Piece piece, uint light, constant Day06VizParams& p) {
         return box(at, kPieceSize * 1.12f, mix(kPile, placedColor, glide));
     }
 
-    // Placed: a flash on landing, then the ring's colour; the wave lights it up at the end.
+    // Placed: a flash on landing, then the ring's color; the wave lights it up at the end.
     const float flash = 1.0f - aoc::linear(p.timeline.time, landsAt(piece), landsAt(piece) + 0.35f);
     float3 color = mix(placedColor * 0.8f, float3(1.0f), 0.6f * flash);
 

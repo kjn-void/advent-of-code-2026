@@ -44,7 +44,7 @@ constant float3 kVisor = float3(0.95f, 0.16f, 0.10f);
 constant float3 kCyan = float3(0.20f, 0.80f, 1.00f);
 constant float3 kMagenta = float3(1.00f, 0.22f, 0.78f);
 constant float3 kCrate = float3(0.88f, 0.52f, 0.18f);
-constant float3 kGrey = float3(0.46f, 0.50f, 0.60f);
+constant float3 kGray = float3(0.46f, 0.50f, 0.60f);
 constant float3 kDimTrail = float3(0.07f, 0.10f, 0.17f);
 
 int2 cellPoint(uint cell, AoCGridSize size) {
@@ -346,7 +346,7 @@ Box scoreVoxel(uint digitSlot, uint pixel, constant Example02VizParams& p) {
     x += 1.2f * sin(p.score.sinceRevisit * 11.0f) * shake;
 
     float3 color = p.frame.part == 2 ? mix(kGold, kMagenta, 0.55f) : kGold;
-    color = mix(mix(color, kGrey, 0.85f * shake), float3(1.0f), 0.6f * saturate(pop));
+    color = mix(mix(color, kGray, 0.85f * shake), float3(1.0f), 0.6f * saturate(pop));
     const float3 right = float3(1.0f, 0.0f, 0.0f);
     const float3 up = float3(0.0f, cos(kPitch), -sin(kPitch));
     return box(p.score.anchor + (right * x + up * y) * v * zoom, float3(v * zoom * 0.92f), color);

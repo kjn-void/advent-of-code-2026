@@ -91,7 +91,7 @@ struct Day06Tests {
         #expect(
             try solution.locate(7, anchors: [(1, 11, 20), (2, 10, 22), (3, 12, 20)]) == "12,22"
         )
-        // Anchors no orientation satisfies (1 and 3 are neighbours, not two apart).
+        // Anchors no orientation satisfies (1 and 3 are neighbors, not two apart).
         #expect(throws: SolutionError.self) {
             _ = try solution.locate(7, anchors: [(1, 0, 0), (2, 10, 22), (3, 2, 0)])
         }

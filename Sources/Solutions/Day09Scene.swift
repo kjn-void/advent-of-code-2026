@@ -4,7 +4,7 @@ import AoCShared
 import Metal
 
 // Day 9's visualization (Day09Viz.metal).
-// Part 1: damaged traces hover as 3D cyan uncertainty holograms that collapse as neighbours rule
+// Part 1: damaged traces hover as 3D cyan uncertainty holograms that collapse as neighbors rule
 // shapes out, sending glowing heat-map solder waves across a 3D PCB before dimming to highlight
 // the still-undecided cracks and revealing the 3D answer plate.
 // Part 2: connected path components wear distinct rainbow hues; the camera visits hero early-loop
@@ -388,7 +388,7 @@ final class Day09Scene: VisualizationScene {
         return SIMD3(x, 0, z)
     }
 
-    /// Centre of the patch where the most traces settle during early Part 1 sweeps (1...4).
+    /// Center of the patch where the most traces settle during early Part 1 sweeps (1...4).
     nonisolated private static func hottestPart1Patch(replay: Day09Replay) -> SIMD3<Float> {
         let (width, height) = (replay.width, replay.height)
         let reach = min(6, max(min(width, height) / 4, 1))
@@ -616,7 +616,7 @@ final class Day09Scene: VisualizationScene {
             let comps = loop.componentCounts.first ?? 0
             let undecided = traces - Day09Replay.settled(loop.rounds[0])
             return
-                "\(Self.grouped(comps)) separate coloured paths, \(Self.grouped(undecided)) traces undecided"
+                "\(Self.grouped(comps)) separate colored paths, \(Self.grouped(undecided)) traces undecided"
         }
         if let hero = timeline.activeHero(at: time) {
             if time < hero.snipTime {
@@ -624,7 +624,7 @@ final class Day09Scene: VisualizationScene {
                     + "would close a mini-loop early — snipping the forbidden join!"
             }
             return
-                "round \(hero.round): join snipped — forced traces lock in and fuse neighbouring paths"
+                "round \(hero.round): join snipped — forced traces lock in and fuse neighboring paths"
         }
         if time < timeline.pulseStart {
             let frame = min(Int(timeline.part2Frame(at: time).rounded(.up)), loop.rounds.count - 1)
@@ -632,7 +632,7 @@ final class Day09Scene: VisualizationScene {
             let cuts = loop.cuts[frame]
             let cutText = cuts > 0 ? "\(Self.grouped(cuts)) early joins snipped · " : ""
             return
-                "round \(frame): \(cutText)\(Self.grouped(comps)) coloured path\(comps == 1 ? "" : "s") remaining"
+                "round \(frame): \(cutText)\(Self.grouped(comps)) colored path\(comps == 1 ? "" : "s") remaining"
         }
         let share = min(max((time - timeline.pulseStart) / timeline.pulseSteps, 0), 1)
         let passed = Int(share * Float(traces))

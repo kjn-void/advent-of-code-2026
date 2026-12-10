@@ -20,16 +20,16 @@ AOC_ASSERT_SIZE(Day08Params, 16);
 
 /// Tile flags.
 #define DAY08_PLATE    1u   ///< Has a plate under its letter (captions do not).
-#define DAY08_KNOWN    2u   ///< Shows its letter and colour from the start, not from `revealAt`.
+#define DAY08_KNOWN    2u   ///< Shows its letter and color from the start, not from `revealAt`.
 #define DAY08_POPS     4u   ///< Grows in place instead of flying in.
 #define DAY08_ABSORBED 8u   ///< Disappears when it lands.
 #define DAY08_FINAL    16u  ///< One of the big password letters: never dimmed.
-/// `color` of tiles that are not a copy of a seed letter (captions, neighbours).
+/// `color` of tiles that are not a copy of a seed letter (captions, neighbors).
 #define DAY08_NO_COLOR 0xFFFFFFFFu
 
 /// Resting pose and flight trajectory of a tile (times in timeline steps).
 typedef struct Day08TileFlight {
-    simd_float4 home;  ///< Resting centre; w is the tile's width.
+    simd_float4 home;  ///< Resting center; w is the tile's width.
     simd_float4 from;  ///< Where its flight starts; w is the width there.
     float start;       ///< When it appears.
     float duration;    ///< Length of its flight (or pop).

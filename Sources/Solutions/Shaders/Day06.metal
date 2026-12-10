@@ -15,7 +15,7 @@ using namespace metal;
 ///
 /// Inputs (from `Day06.part1`):
 ///   offsets   [buffer(0)]  CSR row starts, `params.lights + 1` of them (`Day06.init`).
-///   neighbors [buffer(1)]  CSR neighbours: light `v` is wired to `neighbors[offsets[v]..<offsets[v + 1]]`.
+///   neighbors [buffer(1)]  CSR neighbors: light `v` is wired to `neighbors[offsets[v]..<offsets[v + 1]]`.
 ///   ids       [buffer(2)]  Each light's ID from the manual, by dense index.
 ///   distance  [buffer(3)]  Scratch, `DAY06_CORNERS` rows of `params.lights`: wires from each corner.
 ///   result    [buffer(4)]  Zeroed `Day06Result`.
@@ -23,7 +23,7 @@ using namespace metal;
 ///
 /// GPU computation (exactly one threadgroup; barriers separate the stages and rounds):
 ///   1. Every distance starts unreached; each light with two wires is a corner and claims a row.
-///   2. Round r: every light r wires from any corner marks its unreached neighbours r + 1. Grids
+///   2. Round r: every light r wires from any corner marks its unreached neighbors r + 1. Grids
 ///      up to `kMaxLocalLights` run the entire flood in threadgroup memory, then copy out once.
 ///   3. Light (row, col) of an n x n grid is row + col, row + (n-1-col), ... wires from the corners;
 ///      only the middle light has all four equal. The same pass notes where part 2's anchor and

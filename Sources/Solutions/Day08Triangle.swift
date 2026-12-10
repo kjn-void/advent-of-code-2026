@@ -109,7 +109,7 @@ struct Day08Answer {
         wordStart + Float(letters) * Self.stagger + Self.growth + Self.rest
     }
 
-    /// The password, growing out of its tiles into a line of big ones centred on `center`.
+    /// The password, growing out of its tiles into a line of big ones centered on `center`.
     func word(
         _ chains: Day08Chains,
         from origins: [SIMD4<Float>],
@@ -135,7 +135,7 @@ struct Day08Answer {
     }
 }
 
-/// Part 1: the string as a triangle. Step N appends N letters, which makes it row N, centred under
+/// Part 1: the string as a triangle. Step N appends N letters, which makes it row N, centered under
 /// the seed.
 struct Day08Triangle {
     static let cell: Float = 1.2

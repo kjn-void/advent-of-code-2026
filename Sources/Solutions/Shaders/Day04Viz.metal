@@ -490,7 +490,7 @@ static AoCInstance raceRow(uint r, bool cap, const device uint* rowFails, consta
 }
 
 /// Lane of a period that fits: green once it has checked every color; when the atomic minimum's
-/// line passes it, grey (discarded), or gold if it is the answer.
+/// line passes it, gray (discarded), or gold if it is the answer.
 static AoCInstance survivorLane(uint s, const device uint* survivors, constant Day04VizParams& p) {
     if (s >= min(p.race.survivorCount, uint(DAY04_SURVIVORS))) {
         return hidden();

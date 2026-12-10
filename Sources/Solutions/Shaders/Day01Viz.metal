@@ -26,7 +26,7 @@ constant float3 kGold = float3(1.0f, 0.78f, 0.22f);
 constant float3 kSilver = float3(0.80f, 0.83f, 0.90f);
 constant float3 kBronze = float3(0.80f, 0.48f, 0.22f);
 constant float3 kField = float3(0.16f, 0.36f, 0.66f);
-constant float3 kDarkGrey = float3(0.24f, 0.25f, 0.28f);  // part 2's last three
+constant float3 kDarkGray = float3(0.24f, 0.25f, 0.28f);  // part 2's last three
 
 /// Bar color by medal position (0 = gold, 1 = silver, 2 = bronze, 3+ = the field), blended
 /// between neighbors so an overtake changes color as it happens.
@@ -41,7 +41,7 @@ float3 medalColor(float position) {
 /// in part 2 the last three, its answer, are dark gray.
 float3 standingsColor(float place, uint part, uint racers) {
     if (part == 2 && place > float(racers) - 3.5f) {
-        return kDarkGrey;
+        return kDarkGray;
     }
     return medalColor(place);
 }
@@ -512,7 +512,7 @@ AoCInstance finaleTokenInst(uint i, uint pixel, FinaleLayout lay, constant Day01
     float3 pos = mix(from, to, fly);
     pos.z += 10.0f * sin(M_PI_F * fly);
     pos.y += 6.0f * sin(M_PI_F * fly);
-    const float3 color = p.part == 1 ? mix(kWhite, medalColor(p.medals[k]), 0.75f) : mix(kWhite, kDarkGrey, 0.45f);
+    const float3 color = p.part == 1 ? mix(kWhite, medalColor(p.medals[k]), 0.75f) : mix(kWhite, kDarkGray, 0.45f);
     return applyBurst(i, pos, mix(1.0f, kEquationScale, fly), color, lay.burst);
 }
 

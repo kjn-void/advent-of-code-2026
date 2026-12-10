@@ -239,7 +239,7 @@ AoCInstance pillarBox(uint sIdx, const device Day10VizShelter* shelters, constan
                float4(color, 0.42f * rise));
 }
 
-/// A pin above a rover of the active region: a thin stem (3) and a marker in the rover's colour (4).
+/// A pin above a robot of the active region: a thin stem (3) and a marker in the robot's color (4).
 /// In a big maze the rover is a cell wide on screen; the pin is what the eye follows. Its sizes are
 /// fractions of the camera radius used for the region, so every region's pins look the same size on
 /// screen (perspective still makes near ones a little bigger than far ones).

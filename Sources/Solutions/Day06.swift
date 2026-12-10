@@ -50,7 +50,7 @@ public final class Day06: Solution, Sendable {
             • **The same flood** (`day06_flood`) gives each light its distance from every corner, \
             and notes where lights 1, 2, 3 and 2026 are.
             • **Coordinates from two corners** (`day06_orient`, one thread): with corner A at \
-            (0, 0) and its neighbour corner B at (0, n−1), a light a wires from A and b from B \
+            (0, 0) and its neighbor corner B at (0, n−1), a light a wires from A and b from B \
             sits at row (a + b − (n−1)) / 2, column (a − b + (n−1)) / 2.
             • **Eight orientations** (swap the axes or not, mirror each axis or not): anchors 1 \
             and 2 fix the spacing and the offset, anchor 3 checks them. The one that fits \
@@ -63,7 +63,7 @@ public final class Day06: Solution, Sendable {
     let gpu: GPU
     /// Each light's original ID, by dense index.
     let ids: GPUBuffer<UInt32>
-    /// CSR adjacency: light `v`'s neighbours are `neighbors[offsets[v]..<offsets[v + 1]]`.
+    /// CSR adjacency: light `v`'s neighbors are `neighbors[offsets[v]..<offsets[v + 1]]`.
     let offsets: GPUBuffer<UInt32>
     let neighbors: GPUBuffer<UInt32>
     /// Wires from each corner (`DAY06_CORNERS` rows of `ids.count`).

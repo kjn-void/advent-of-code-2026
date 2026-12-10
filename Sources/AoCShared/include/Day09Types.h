@@ -40,7 +40,7 @@ typedef struct Day09LoopResult {
 AOC_ASSERT_SIZE(Day09LoopResult, 12);
 
 // Visualization (Day09Scene.swift, Day09Viz.metal). Instances, in order:
-//   cell boxes (5 per cell: trace centre + 4 arms, or 3D PCB component for obstructions),
+//   cell boxes (5 per cell: trace center + 4 arms, or 3D PCB component for obstructions),
 //   board slab + 4 silkscreen border rims, hero-cut 3D danger arc, cut spark bursts,
 //   and the 3D floating answer plate + 5×7 pixel characters.
 #define DAY09_CELL_BOXES  5u

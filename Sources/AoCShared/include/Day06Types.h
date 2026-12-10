@@ -59,9 +59,9 @@ AOC_ASSERT_SIZE(Day06Result, 88);
 
 // ---- Visualization (Day06Viz.metal) ----
 //
-// The board lies in the x-z plane, centred on the origin: grid (row, col) sits at x = row - c,
-// z = col - c with c = side / 2. Part 2 keeps the board centred and draws the coordinate plane
-// around it, shifted by where the board's centre lands.
+// The board lies in the x-z plane, centered on the origin: grid (row, col) sits at x = row - c,
+// z = col - c with c = side / 2. Part 2 keeps the board centered and draws the coordinate plane
+// around it, shifted by where the board's center lands.
 //
 // Instances, in order:
 //   pieces      one per light
@@ -84,7 +84,7 @@ AOC_ASSERT_SIZE(Day06Result, 88);
 /// One light: where it lies in the pile and on the board, and when it moves from one to the other.
 typedef struct Day06Piece {
     simd_float3 pile;   ///< Where it waits in the pile.
-    simd_float2 board;  ///< (x, z) on the board, centred.
+    simd_float2 board;  ///< (x, z) on the board, centered.
     float start;        ///< Part 1 timeline step its flight starts.
     float flight;       ///< Steps the flight takes.
     uint32_t ring;      ///< 0 for the frame, increasing inward.
@@ -93,7 +93,7 @@ typedef struct Day06Piece {
 } Day06Piece;
 AOC_ASSERT_SIZE(Day06Piece, 48);
 
-/// A coordinate line of part 2's plane, at `at` along its axis (in board-centred units).
+/// A coordinate line of part 2's plane, at `at` along its axis (in board-centered units).
 typedef struct Day06Line {
     simd_uint4 text;  ///< Its coordinate, up to DAY06_TICK_CHARS characters, one per component.
     float at;
@@ -112,9 +112,9 @@ typedef struct Day06VizLabels {
 } Day06VizLabels;
 AOC_ASSERT_SIZE(Day06VizLabels, 32);
 
-/// Part 2 board orientation transform and anchor peg targets (board-centred).
+/// Part 2 board orientation transform and anchor peg targets (board-centered).
 typedef struct Day06VizTransform {
-    simd_float2 pegs[DAY06_ANCHORS];  ///< Where the anchors go (board-centred).
+    simd_float2 pegs[DAY06_ANCHORS];  ///< Where the anchors go (board-centered).
     uint32_t flags;                   ///< DAY06_TRANSFORM_* bitmask.
     float turn;
     float spacing;

@@ -57,6 +57,14 @@ summing results. If it computes part of the answer, it belongs in a kernel.
   `simd_float2`, `uint64_t`) cleanly with explicit padding so there are no hidden holes, and add
   `AOC_ASSERT_SIZE(Type, Bytes);` for every shared struct.
 
+## Language & naming
+
+- **American English** everywhere — identifiers, types, comments, captions, and docs (`neighbor`,
+  `color`, `center`/`centered`, `gray`, `labeling`, `traveled`).
+- **Problem terminology:** name types, functions, and variables after the puzzle's own concepts.
+- **Keep functions small:** cyclomatic complexity must stay ≤ 10 in Swift, Metal, and C headers
+  (`scripts/complexity-lint.py`).
+
 ## Workflow
 
 1. `scripts/new-day.sh N` (or `make new-day D=N`) scaffolds the files from `templates/`.

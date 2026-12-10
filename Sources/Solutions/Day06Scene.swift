@@ -140,7 +140,7 @@ final class Day06Scene: VisualizationScene {
         return nil
     }
 
-    /// Every light's (row, column), from two neighbouring corners' distances, as `day06_orient`
+    /// Every light's (row, column), from two neighboring corners' distances, as `day06_orient`
     /// reads them; and the wires along a side.
     nonisolated static func cells(
         solution: Day06,
@@ -212,7 +212,7 @@ final class Day06Scene: VisualizationScene {
     }
 
     /// Part 2: how the board flips and turns, its timeline, and the coordinate lines around where
-    /// it lands (board-centred).
+    /// it lands (board-centered).
     nonisolated static func plane(
         params: inout Day06VizParams,
         result: Day06Result,

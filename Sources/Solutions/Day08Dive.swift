@@ -12,11 +12,11 @@ struct Day08Dive {
     static let labelWidth: Float = 1.2
     /// How far apart the strips are.
     static let drop = SIMD3<Float>(0, -6.5, 5)
-    /// Neighbours shown on either side of the letters that matter.
+    /// Neighbors shown on either side of the letters that matter.
     static let margin = 2
     static let clusterGap: Float = 2.2
 
-    /// The letters drawn on one level: runs of neighbouring positions.
+    /// The letters drawn on one level: runs of neighboring positions.
     struct Strip {
         var runs: [ClosedRange<Int>]
         /// First position in each run that a password letter comes from (its caption).
@@ -43,7 +43,7 @@ struct Day08Dive {
             width = Float(tiles) * cell + Float(runs.count - 1) * clusterGap
         }
 
-        /// Where along the strip the letter at `position` is, centred on 0.
+        /// Where along the strip the letter at `position` is, centered on 0.
         func x(_ position: Int) -> Float {
             var left = -width / 2
             for run in runs {
@@ -102,7 +102,7 @@ struct Day08Dive {
         return (next, answer.hopStart(next - 1))
     }
 
-    /// The neighbours (or the seed) and the captions, which are there when the password lands.
+    /// The neighbors (or the seed) and the captions, which are there when the password lands.
     private mutating func addStrip(_ level: Int) {
         let isSeed = level == answer.hops
         let start = level == 0 ? 0.2 : answer.hopStart(level - 1) + 0.3

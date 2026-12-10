@@ -112,7 +112,7 @@ struct Day09Grid {
     let height: Int
 
     /// The cell across side `side` (0 up, 1 right, 2 down, 3 left) of `index`, if on the board.
-    func neighbour(_ index: Int, _ side: Int) -> Int? {
+    func neighbor(_ index: Int, _ side: Int) -> Int? {
         let column = index % width
         switch side {
         case 0:
@@ -136,7 +136,7 @@ struct Day09Grid {
         return next == cells ? nil : next
     }
 
-    /// The shapes `index` may still be: those that every neighbour can agree with.
+    /// The shapes `index` may still be: those that every neighbor can agree with.
     func narrowed(_ cells: [UInt8], _ index: Int) -> UInt8 {
         var kept = cells[index]
         guard kept & Day09Replay.shapes != 0 else {
@@ -145,8 +145,8 @@ struct Day09Grid {
         for side in 0..<4 {
             let facing = Day09Replay.connects[side]
             let toward = Day09Replay.connects[(side + 2) % 4]
-            // A missing neighbour or an obstruction can only stay apart, as in `agreeWith`.
-            let across = neighbour(index, side).map { cells[$0] } ?? UInt8(DAY09_OBSTRUCTION)
+            // A missing neighbor or an obstruction can only stay apart, as in `agreeWith`.
+            let across = neighbor(index, side).map { cells[$0] } ?? UInt8(DAY09_OBSTRUCTION)
             let other = across & Day09Replay.shapes
             if other & toward == 0 { kept &= ~facing }
             if across & UInt8(DAY09_OBSTRUCTION) == 0 && other & ~toward == 0 { kept &= facing }
@@ -268,11 +268,11 @@ extension Day09Grid {
         return next == cells ? nil : (next, events)
     }
 
-    /// Calls `body` once per pair of neighbouring traces, with the side (right or down) between them.
+    /// Calls `body` once per pair of neighboring traces, with the side (right or down) between them.
     func forEachJoin(_ cells: [UInt8], _ body: (Int, Int, Int) -> Void) {
         for index in cells.indices where cells[index] & Day09Replay.shapes != 0 {
             for side in [1, 2] {
-                if let other = neighbour(index, side), cells[other] & Day09Replay.shapes != 0 {
+                if let other = neighbor(index, side), cells[other] & Day09Replay.shapes != 0 {
                     body(index, side, other)
                 }
             }
@@ -300,7 +300,7 @@ extension Day09Grid {
             order[current] = UInt32(place)
             loopCells.append(current)
             let exits = (0..<4).filter { cells[current] & Day09Replay.connects[$0] != 0 }
-                .compactMap { neighbour(current, $0) }
+                .compactMap { neighbor(current, $0) }
             guard let next = exits.first(where: { $0 != previous }) else {
                 return nil
             }
@@ -321,7 +321,7 @@ extension Day09Grid {
     }
 }
 
-/// Union-find with path halving and canonical minimum-index roots, so component colours stay stable
+/// Union-find with path halving and canonical minimum-index roots, so component colors stay stable
 /// across rounds until two components merge.
 struct Day09Paths {
     private var parent: [Int]

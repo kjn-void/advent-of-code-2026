@@ -5,7 +5,7 @@ import Metal
 /// Day 9 — Peaceful Parlor (https://adventofcode.com/2026/day/9)
 ///
 /// A grid of obstructions, intact traces and damaged traces. Every trace connects in exactly two
-/// directions and every connection is returned by the neighbour across it, so some damaged traces
+/// directions and every connection is returned by the neighbor across it, so some damaged traces
 /// can only have one shape. The answer is the print time of every trace whose shape is known.
 ///
 /// `day09_deduce` crosses off shapes until nothing changes, in one threadgroup, then adds up the
@@ -40,14 +40,14 @@ public final class Day09: Solution, Sendable {
             • **An open join between two cells with the same label** would close a loop before \
             every trace is on it, so both cells lose the shapes that use it, unless it is the last \
             join of the loop through everything.
-            • **One threadgroup** repeats narrowing, labelling and cutting until a round cuts \
+            • **One threadgroup** repeats narrowing, labeling and cutting until a round cuts \
             nothing, then checks for exactly one loop and adds up the print time.
             """
             : """
-            **Arc consistency: cross off every shape a neighbour can't agree with.**
+            **Arc consistency: cross off every shape a neighbor can't agree with.**
 
             • **Each damaged trace** starts as any of | - F 7 L J. A shape that connects across a \
-            side needs a neighbour there that can connect back; a shape that doesn't needs one that \
+            side needs a neighbor there that can connect back; a shape that doesn't needs one that \
             can stay apart. Edges and obstructions can only stay apart.
             • **One threadgroup** (`day09_deduce`) narrows the board in place, each thread a \
             strided slice of cells, and stops after a sweep in which nothing changed.

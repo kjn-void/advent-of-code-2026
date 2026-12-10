@@ -1,10 +1,10 @@
 // Day 8 — Word Pass (visualization kernel)
 //
 // Part 1, the triangle (timeline in steps, 1 step = 1 s at the default speed; see Day08Triangle):
-//   lead-in        the seed pops up, one colour per letter
+//   lead-in        the seed pops up, one color per letter
 //   step 1, 2, ... step N's letters light up, lift off, swing round and land reversed as row N
 //   trace          everything else goes dark; the password's letters trace their copies to the seed
-//   answer         the seed's colours run back along the traces, and the password comes out big
+//   answer         the seed's colors run back along the traces, and the password comes out big
 // Part 2, the dive (Day08Dive):
 //   lead-in        a strip of blank tiles, 100000000000000 letters in
 //   hops           the block drops to the letters it was copied from, mirrored every time
@@ -19,7 +19,7 @@ namespace {
 constant float3 kInk = float3(0.97f, 0.97f, 1.0f);
 constant float3 kCaption = float3(0.45f, 0.62f, 0.85f);
 constant float3 kBlank = float3(0.75f, 0.82f, 0.95f);
-constant float3 kNeighbour = float3(0.045f, 0.055f, 0.085f);
+constant float3 kNeighbor = float3(0.045f, 0.055f, 0.085f);
 constant float3 kTrace = float3(1.0f, 0.95f, 0.80f);
 
 AoCInstance box(float3 position, float3 scale, float3 color) {
@@ -38,7 +38,7 @@ AoCInstance hidden() {
     return inst;
 }
 
-/// An evenly spread, saturated colour per seed letter.
+/// An evenly spread, saturated color per seed letter.
 float3 seedColor(uint index, uint count) {
     const float hue = float(index) / float(max(count, 1u));
     const float3 offsets = float3(1.0f, 2.0f / 3.0f, 1.0f / 3.0f);
@@ -82,7 +82,7 @@ float copying(uint position, const device float2* steps, constant Day08VizParams
 float3 tilePlateColor(const device Day08Tile& tile, bool isKnown, float traced, float highlight, float dimmed,
                       uint seedLength) {
     if (tile.meta.color == DAY08_NO_COLOR) {
-        return kNeighbour;
+        return kNeighbor;
     }
     const float3 known = 0.62f * seedColor(tile.meta.color, seedLength);
     const float3 blank = kBlank * (0.28f + 0.72f * traced);
@@ -119,15 +119,15 @@ AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2
 
     const bool hasPlate = (tile.meta.flags & DAY08_PLATE) != 0;
     const bool isPop = (tile.meta.flags & DAY08_POPS) != 0;
-    const float travelled = saturate(age / tile.flight.duration);
+    const float traveled = saturate(age / tile.flight.duration);
     float3 center = tile.flight.home.xyz;
     float width = tile.flight.home.w;
 
     if (isPop) {
-        width *= max(aoc::easeOutBack(travelled), 0.0f);
+        width *= max(aoc::easeOutBack(traveled), 0.0f);
     } else {
-        center = pathPoint(tile.flight.from.xyz, tile.flight.home.xyz, tile.flight.lift, tile.flight.sway, travelled);
-        width = mix(tile.flight.from.w, tile.flight.home.w, smoothstep(0.0f, 1.0f, travelled));
+        center = pathPoint(tile.flight.from.xyz, tile.flight.home.xyz, tile.flight.lift, tile.flight.sway, traveled);
+        width = mix(tile.flight.from.w, tile.flight.home.w, smoothstep(0.0f, 1.0f, traveled));
     }
 
     const bool isKnown = (tile.meta.flags & DAY08_KNOWN) != 0 || p.time >= tile.meta.revealAt;
@@ -148,7 +148,7 @@ AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2
 }
 
 /// One bead of an arc. The trace draws the arc from the copy to the original; the answer then runs
-/// back along it and leaves the seed letter's colour behind.
+/// back along it and leaves the seed letter's color behind.
 AoCInstance arcBead(const device Day08Arc& arc, uint bead, constant Day08VizParams& p) {
     constexpr float kFrontLength = 0.10f;  // share of the arc the bright front covers
     const float along = (float(bead) + 0.5f) / float(DAY08_ARC_BEADS);

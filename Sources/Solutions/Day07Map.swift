@@ -35,7 +35,7 @@ struct Day07Timeline {
 }
 
 struct Day07Map {
-    /// World size the bulk of the map is fitted into, centred on the origin.
+    /// World size the bulk of the map is fitted into, centered on the origin.
     static let size = SIMD2<Double>(100, 66)
     static let keyframes = 80
 

@@ -28,7 +28,7 @@ inline uint stepFrom(const device ushort* stepTo, Day10Region region, uint cell,
     return uint(stepTo[(region.cellOffset + cell) * 4u + move]);
 }
 
-/// Cells from which `move` lands a robot on `cell`: the opposite neighbour (if open), and `cell`
+/// Cells from which `move` lands a robot on `cell`: the opposite neighbor (if open), and `cell`
 /// itself if `move` is blocked there. Returns 0...2.
 inline uint stepsInto(const device ushort* stepTo, Day10Region region, uint cell, uint move, thread uint* from) {
     const uint base = (region.cellOffset + cell) * 4u;

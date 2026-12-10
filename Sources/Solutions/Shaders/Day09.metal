@@ -1,8 +1,8 @@
 // Day 9 — Peaceful Parlor (compute kernels)
 //
 // Every trace connects in exactly two directions, and a connection has to be returned by the
-// neighbour on the other side. Each damaged trace starts as any of the six shapes; shapes that no
-// neighbour can agree with are crossed off until nothing changes (arc consistency):
+// neighbor on the other side. Each damaged trace starts as any of the six shapes; shapes that no
+// neighbor can agree with are crossed off until nothing changes (arc consistency):
 //   * `day09_deduce`  one threadgroup narrows the board in threadgroup SRAM (with a device-memory
 //                     fallback for oversized boards) using zero-division red-black checkerboard
 //                     sweeps, then adds up the print time
@@ -30,11 +30,11 @@ constant uchar sideShapes[4] = {connectsUp, connectsRight, connectsDown, connect
 
 constant ulong basePrintTime[6] = {2, 3, 5, 7, 11, 13};
 
-/// Shapes of `cell` that the neighbour across one side can agree with.
-inline uchar agreeWith(uchar cell, uchar neighbour, bool exists, uchar towardCell, uchar facing) {
-    const uchar shapes = exists ? (neighbour & uchar(DAY09_SHAPES)) : uchar(0);
+/// Shapes of `cell` that the neighbor across one side can agree with.
+inline uchar agreeWith(uchar cell, uchar neighbor, bool exists, uchar towardCell, uchar facing) {
+    const uchar shapes = exists ? (neighbor & uchar(DAY09_SHAPES)) : uchar(0);
     const bool canConnect = (shapes & towardCell) != 0;
-    const bool canStayApart = !exists || (neighbour & uchar(DAY09_OBSTRUCTION)) != 0 || (shapes & ~towardCell) != 0;
+    const bool canStayApart = !exists || (neighbor & uchar(DAY09_OBSTRUCTION)) != 0 || (shapes & ~towardCell) != 0;
 
     uchar kept = cell;
 
@@ -47,7 +47,7 @@ inline uchar agreeWith(uchar cell, uchar neighbour, bool exists, uchar towardCel
     return kept;
 }
 
-/// The shapes cell (x, y) can still be, given its neighbours' current shapes.
+/// The shapes cell (x, y) can still be, given its neighbors' current shapes.
 template <typename CellPtr>
 inline uchar narrowed(CellPtr cells, uint x, uint y, uint width, uint height) {
     const uint i = y * width + x;
@@ -105,7 +105,7 @@ inline bool narrowBoardParity(CellPtr cells, uint width, uint height, uint parit
 }
 
 /// Sweep 0 checks every trace (catching intact-vs-intact contradictions); later sweeps skip cells
-/// already down to <= 1 shape (any neighbour that becomes incompatible shrinks itself to 0).
+/// already down to <= 1 shape (any neighbor that becomes incompatible shrinks itself to 0).
 template <typename CellPtr>
 inline void narrowBoard(CellPtr cells, uint width, uint height, uint tid, uint threads, mem_flags fence,
                         threadgroup atomic_uint* changed) {
@@ -229,11 +229,11 @@ inline bool isJoined(uchar cell, uint side) {
 }
 
 /// Whether the two cells may or may not connect across the side between them.
-inline bool isOpen(uchar cell, uchar neighbour, uint side) {
+inline bool isOpen(uchar cell, uchar neighbor, uint side) {
     const bool cellMay = (cell & sideShapes[side]) != 0 && !isJoined(cell, side);
-    const bool neighbourMay = (neighbour & sideShapes[(side + 2) % 4]) != 0;
+    const bool neighborMay = (neighbor & sideShapes[(side + 2) % 4]) != 0;
 
-    return cellMay && neighbourMay;
+    return cellMay && neighborMay;
 }
 
 /// Follows parent pointers to the component root (with path halving on `cell`).
@@ -252,12 +252,12 @@ inline bool hookCellSides(uint i, uchar cell, uint firstSide, uint endSide, bool
                           uint width, uint height) {
     bool hooked = false;
     for (uint side = firstSide; side < endSide; ++side) {
-        const uint neighbour = across(i, side, width, height);
-        if (neighbour == i || !isJoined(cell, side)) {
+        const uint neighbor = across(i, side, width, height);
+        if (neighbor == i || !isJoined(cell, side)) {
             continue;
         }
         const uint mine = rootOf(label, i);
-        const uint theirs = rootOf(label, neighbour);
+        const uint theirs = rootOf(label, neighbor);
         if (mine != theirs) {
             const uint low = min(mine, theirs);
             atomic_fetch_min_explicit(&label[max(mine, theirs)], low, memory_order_relaxed);
@@ -280,7 +280,7 @@ inline void flattenLabels(device atomic_uint* label, uint count, uint tid, uint 
     }
 }
 
-/// Full-board parallel path labelling with per-iteration flattening so `rootOf` stays O(1).
+/// Full-board parallel path labeling with per-iteration flattening so `rootOf` stays O(1).
 template <typename CellPtr>
 inline void labelBoardPaths(CellPtr cells, device atomic_uint* label, uint width, uint height, uint tid, uint threads,
                             threadgroup atomic_uint* changed) {
@@ -316,7 +316,7 @@ inline void labelBoardPaths(CellPtr cells, device atomic_uint* label, uint width
     }
 }
 
-/// Incremental path labelling restricted to joins incident to `active[0..<activeCount]`.
+/// Incremental path labeling restricted to joins incident to `active[0..<activeCount]`.
 inline void labelActivePaths(const threadgroup uchar* tgCells, const threadgroup ushort* active, uint activeCount,
                              device atomic_uint* label, uint width, uint height, uint tid, uint threads,
                              threadgroup atomic_uint* changed) {
@@ -450,11 +450,11 @@ inline uchar cutSamePathSides(uint i, uchar cell, CellPtr cells, device atomic_u
     const uint mine = rootOf(label, i);
     uchar kept = cell;
     for (uint side = 0u; side < 4u; ++side) {
-        const uint neighbour = across(i, side, width, height);
-        if (neighbour == i || !isOpen(cell, cells[neighbour], side)) {
+        const uint neighbor = across(i, side, width, height);
+        if (neighbor == i || !isOpen(cell, cells[neighbor], side)) {
             continue;
         }
-        if (rootOf(label, neighbour) == mine) {
+        if (rootOf(label, neighbor) == mine) {
             kept &= ~sideShapes[side];
         }
     }
