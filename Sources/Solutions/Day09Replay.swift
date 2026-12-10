@@ -194,7 +194,7 @@ extension Day09Grid {
             cuts.append(events.count)
         }
         let cells = rounds[rounds.count - 1]
-        guard let (order, loopCells) = walk(cells) else {
+        guard let (order, loopCells) = singleLoopOrder(in: cells) else {
             return nil
         }
         let replay = Day09Replay.Loop(
@@ -244,8 +244,8 @@ extension Day09Grid {
     ) -> ([UInt8], [Day09Replay.CutEvent])? {
         var next = cells.indices.map { narrowed(cells, $0) }
         var events: [Day09Replay.CutEvent] = []
-        let traces = cells.count { $0 & Day09Replay.shapes != 0 }
-        if state.joins + 1 < traces {
+        let traceCount = cells.count { $0 & Day09Replay.shapes != 0 }
+        if state.joins + 1 < traceCount {
             forEachJoin(cells) { index, side, other in
                 let isOpen =
                     !isJoined(cells, index, side, other) && !isApart(cells, index, side, other)
@@ -279,35 +279,44 @@ extension Day09Grid {
         }
     }
 
-    /// Every trace's place along the loop, starting from the first trace; nil unless every trace
-    /// has one shape left and they all form one loop.
-    func walk(_ cells: [UInt8]) -> (order: [UInt32], cells: [Int])? {
-        let traces = cells.count { $0 & Day09Replay.shapes != 0 }
+    /// Every trace's place along the single closed loop, starting from the first trace; nil unless
+    /// every trace has one shape left and they all form one loop.
+    func singleLoopOrder(in cells: [UInt8]) -> (order: [UInt32], cells: [Int])? {
+        let traceCount = cells.count { $0 & Day09Replay.shapes != 0 }
         guard let start = cells.firstIndex(where: { $0 & Day09Replay.shapes != 0 }),
-            Day09Replay.settled(cells) == traces
+            Day09Replay.settled(cells) == traceCount
         else {
             return nil
         }
         var order = [UInt32](repeating: .max, count: cells.count)
         var loopCells: [Int] = []
-        loopCells.reserveCapacity(traces)
+        loopCells.reserveCapacity(traceCount)
         var previous = -1
         var current = start
-        for place in 0..<traces {
+        for place in 0..<traceCount {
             guard order[current] == .max else {
                 return nil
             }
             order[current] = UInt32(place)
             loopCells.append(current)
-            let exits = (0..<4).filter { cells[current] & Day09Replay.connects[$0] != 0 }
-                .compactMap { neighbor(current, $0) }
-            guard let next = exits.first(where: { $0 != previous }) else {
+            guard
+                let next = connectedNeighbors(of: current, in: cells)
+                    .first(where: {
+                        $0 != previous
+                    })
+            else {
                 return nil
             }
             previous = current
             current = next
         }
         return current == start ? (order, loopCells) : nil
+    }
+
+    /// Adjacent board indices that `cell`'s remaining shape connects to.
+    private func connectedNeighbors(of cell: Int, in cells: [UInt8]) -> [Int] {
+        (0..<4).filter { cells[cell] & Day09Replay.connects[$0] != 0 }
+            .compactMap { neighbor(cell, $0) }
     }
 
     private func withPrefix(_ loop: Day09Replay.Loop, _ cells: [UInt8]) -> Day09Replay.Loop {
