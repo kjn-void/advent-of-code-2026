@@ -428,7 +428,7 @@ extension Day10Scene {
             moveCount: UInt32(isP1 ? answer : r.part2Moves.count),
             maxPath: UInt32(max(maxPath, 1)),
             answer: UInt32(answer),
-            pad: 0
+            viewRadius: Self.islandPose(island, part: builder.part).radius
         )
         builder.regions.append(Day10VizRegion(island: island, chapter: chapter))
         appendRoversAndShelters(

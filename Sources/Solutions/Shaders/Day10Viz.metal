@@ -254,30 +254,18 @@ AoCInstance pillarBox(uint sIdx, const device Day10VizShelter* shelters, constan
                float4(color, 0.42f * rise));
 }
 
-/// How big a rover's beacon is: nothing in small regions, where the rover itself is plain to see,
-/// growing with the region until a one-cell rover in a 97-wide maze still stands out.
-float beaconScale(Day10VizIsland island) {
-    constexpr float kFirstSpan = 24.0f;
-    constexpr float kFullSpan = 48.0f;
-    constexpr float kUnitSpan = 36.0f;
-    constexpr float kLargest = 2.8f;
-
-    const float span = max(float(island.width), float(island.height));
-    const float presence = saturate((span - kFirstSpan) / (kFullSpan - kFirstSpan));
-
-    return presence * clamp(span / kUnitSpan, 1.0f, kLargest);
-}
-
 /// A pin above a rover of the active region: a thin stem (3) and a marker in the rover's colour (4).
-/// In a big maze the rover is a cell wide on screen; the pin is what the eye follows.
+/// In a big maze the rover is a cell wide on screen; the pin is what the eye follows. Its sizes are
+/// fractions of the camera radius used for the region, so every region's pins look the same size on
+/// screen (perspective still makes near ones a little bigger than far ones).
 AoCInstance beaconBox(uint piece, float2 xz, float hop, float hScale, float3 color, Day10VizRegion reg,
                       uint regionIndex, constant Day10VizParams& p) {
-    constexpr float kStemHeight = 3.2f;
-    constexpr float kStemWidth = 0.20f;
-    constexpr float kMarkerSize = 1.15f;
+    constexpr float kStemHeight = 0.20f;
+    constexpr float kStemWidth = 0.013f;
+    constexpr float kMarkerSize = 0.075f;
     constexpr float kFadeIn = 0.45f;
 
-    const float scale = beaconScale(reg.island);
+    const float scale = reg.chapter.viewRadius;
 
     if (scale <= 0.0f || p.counts.activeRegion != regionIndex) {
         return hidden();

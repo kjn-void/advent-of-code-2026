@@ -117,7 +117,7 @@ typedef struct Day10VizChapter {
     uint32_t moveCount;   ///< Total broadcast moves (Part 2) or total instructions (Part 1).
     uint32_t maxPath;     ///< Longest rover path length in this region.
     uint32_t answer;      ///< Region's optimal step count for this part.
-    uint32_t pad;
+    float viewRadius;     ///< Camera radius while this island is in focus (sizes screen-constant marks).
 } Day10VizChapter;
 AOC_ASSERT_SIZE(Day10VizChapter, 32);
 
