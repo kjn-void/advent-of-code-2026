@@ -382,10 +382,7 @@ mean GPU execution time on personal inputs.
 
 ### Apple M3 Max (macOS 27.2.1)
 
-The single-run table is current for every day. The stream table is not: its Day 07 row predates the
-solver rewrite (`c15f082`), and Days 08 and 09 are missing, because the machine was too busy for it when
-they were measured (the Day 06 control came out 1.4–2.5× slower than its row). The M6 tables below
-have all three.
+Both tables are current for every day.
 
 Single run (fresh instance per iteration: parse, allocate, solve, free):
 
@@ -401,8 +398,9 @@ Single run (fresh instance per iteration: parse, allocate, solve, free):
 | Day 05 | 46.6 µs | 267.6 µs | 49.6 µs | 504.9 µs | 247.5 µs | 776.8 µs | 638 |
 | Day 06 | 207.0 µs | 687.8 µs | 265.9 µs | 697.6 µs | 265.7 µs | 1.13 ms | 440 |
 | Day 07 | 91.4 µs | 280.2 µs | 24.8 µs | 365.3 µs | 137.9 µs | 581.6 µs | 721 |
-| Day 08 | 10.9 µs | 197.2 µs | 30.0 µs | 170.7 µs | 18.6 µs | 378.0 µs | 1226 |
-| Day 09 | 420.5 µs | 1.09 ms | 477.8 µs | 4.51 ms | 3.70 ms | 5.24 ms | 92 |
+| Day 08 | 8.2 µs | 155.7 µs | 10.5 µs | 165.0 µs | 12.6 µs | 306.3 µs | 1570 |
+| Day 09 | 46.5 µs | 499.8 µs | 261.8 µs | 2.43 ms | 2.15 ms | 2.89 ms | 174 |
+| Day 10 | 233.0 µs | 1.57 ms | 1.11 ms | 19.74 ms | 16.79 ms | 20.99 ms | 24 |
 
 Stream (one instance, buffers reused; only the part runs):
 
@@ -417,7 +415,10 @@ Stream (one instance, buffers reused; only the part runs):
 | Day 04 | 173.9 µs | 11.3 µs | 493.7 µs | 316.9 µs | 734.4 µs | 675 |
 | Day 05 | 241.3 µs | 45.4 µs | 453.2 µs | 246.4 µs | 705.9 µs | 701 |
 | Day 06 | 435.5 µs | 229.8 µs | 442.9 µs | 238.3 µs | 878.7 µs | 564 |
-| Day 07 | 308.2 µs | 101.4 µs | 1.29 ms | 1.03 ms | 1.60 ms | 312 |
+| Day 07 | 160.7 µs | 19.6 µs | 237.0 µs | 98.5 µs | 450.4 µs | 1055 |
+| Day 08 | 139.6 µs | 9.8 µs | 148.0 µs | 12.4 µs | 287.0 µs | 1670 |
+| Day 09 | 425.2 µs | 247.8 µs | 2.33 ms | 2.15 ms | 2.78 ms | 181 |
+| Day 10 | 1.26 ms | 1.08 ms | 16.99 ms | 16.68 ms | 18.79 ms | 27 |
 
 ### Apple M6 (macOS 27.2.1)
 
