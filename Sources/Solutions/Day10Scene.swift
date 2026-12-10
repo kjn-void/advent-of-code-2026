@@ -168,28 +168,29 @@ final class Day10Scene: VisualizationScene {
             return (overviewFocus, overviewRadius)
         }
         if plan.regions.count == 1 {
-            let r = plan.regions[0]
+            let pose = Self.islandPose(plan.regions[0].island, part: part)
             let labelPull = simd_smoothstep(plan.finaleStart, plan.finaleStart + 1.2, time)
-            let target = SIMD3<Float>(0, 0, labelZ * 0.14 * labelPull)
-            let radius = Self.regionRadius(r.island) * (1 + 0.12 * labelPull)
+            let target = pose.focus + SIMD3<Float>(0, 0, labelZ * 0.14 * labelPull)
+            let radius = pose.radius * (1 + 0.12 * labelPull)
             return (target, radius)
         }
-        return multiRegionCamera(plan: plan, at: time)
+        return multiRegionCamera(plan: plan, part: part, at: time)
     }
 
     private func multiRegionCamera(
         plan: Day10PartPlan,
+        part: Int,
         at time: Float
     ) -> (focus: SIMD3<Float>, radius: Float) {
         let overview = (focus: SIMD3<Float>(0, 0, 0), radius: overviewRadius)
         let first = plan.regions[0]
         if time < first.chapter.enterTime {
             let t = simd_smoothstep(0.25, first.chapter.enterTime, time)
-            return Self.blendPose(overview, Self.islandPose(first.island), weight: t)
+            return Self.blendPose(overview, Self.islandPose(first.island, part: part), weight: t)
         }
         if time >= plan.finaleStart {
             let t = simd_smoothstep(plan.finaleStart, plan.finaleStart + 1.25, time)
-            let lastPose = Self.islandPose(plan.regions[plan.regions.count - 1].island)
+            let lastPose = Self.islandPose(plan.regions[plan.regions.count - 1].island, part: part)
             let endOverview = (
                 focus: SIMD3<Float>(0, 0, labelZ * 0.10),
                 radius: overviewRadius * 1.04
@@ -204,12 +205,12 @@ final class Day10Scene: VisualizationScene {
             guard time < nextStart else {
                 continue
             }
-            let curPose = Self.islandPose(cur.island)
+            let curPose = Self.islandPose(cur.island, part: part)
             if idx + 1 < plan.regions.count {
                 let blendStart = max(cur.chapter.runEnd + 0.35, nextStart - 0.85)
                 if time > blendStart {
                     let t = simd_smoothstep(blendStart, nextStart, time)
-                    let nextPose = Self.islandPose(plan.regions[idx + 1].island)
+                    let nextPose = Self.islandPose(plan.regions[idx + 1].island, part: part)
                     return Self.blendPose(curPose, nextPose, weight: t)
                 }
             }
@@ -517,18 +518,34 @@ extension Day10Scene {
         return nil
     }
 
+    /// Frames one island so it fills most of the view: the old fit left every board at about 45%
+    /// of the frame width, which made the 7x73 strip a sliver. Part 2 also frames the radio mast
+    /// that stands to the island's left (`towerBox` in Day10Viz.metal).
     nonisolated static func islandPose(
-        _ island: Day10VizIsland
+        _ island: Day10VizIsland,
+        part: Int
     ) -> (focus: SIMD3<Float>, radius: Float) {
-        let cx = island.origin.x + Float(island.width) * 0.5
+        let widthFit: Float = 0.34
+        let depthFit: Float = 0.50
+        let margin: Float = 7  // room for the beacons, which lean outward in perspective
+        let counterRoom: Float = 6
+        let right = island.origin.x + Float(island.width)
+        let left = island.origin.x - (part == 2 ? towerReach(island) : 0)
         let cz = island.origin.y + Float(island.height) * 0.5
-        return (SIMD3(cx, 0, cz), regionRadius(island))
+        let radius = max(
+            (right - left + margin) * widthFit,
+            (Float(island.height) + counterRoom) * depthFit,
+            11
+        )
+        return (SIMD3((left + right) * 0.5, 0, cz), radius)
     }
 
-    nonisolated static func regionRadius(_ island: Day10VizIsland) -> Float {
-        let w = Float(island.width) + 4.0
-        let h = Float(island.height) + 6.0
-        return max(max(w * 0.62, h * 0.92), 11.0)
+    /// How far left of an island its part 2 radio mast and arrow reach, matching `towerBox`: the
+    /// mast stands 2.6 tower units out and the 7-pixel arrow spans about 2.2 units either side.
+    nonisolated static func towerReach(_ island: Day10VizIsland) -> Float {
+        let span = Float(max(island.width, island.height))
+        let towerUnit = min(max(span / 38, 1), 2.25)
+        return (2.6 + 2.4) * towerUnit
     }
 
     nonisolated static func blendPose(

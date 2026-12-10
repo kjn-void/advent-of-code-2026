@@ -81,17 +81,17 @@ AOC_ASSERT_SIZE(Day10Result, 16);
 //   cells          1 per cell of every region (ice wall crystal, corridor floor, or warm shelter)
 //   islands        DAY10_ISLAND_BOXES per region (glacier slab + glowing frost rim)
 //   pillars        1 per shelter (rising golden aurora / hearth beam once occupied)
-//   rovers         DAY10_ROVER_BOXES per robot (chassis, cabin, directional visor/antenna)
+//   rovers         DAY10_ROVER_BOXES per robot (chassis, cabin, visor, beacon stem, beacon marker)
 //   tower          DAY10_TOWER_BOXES (Part 2 radio mast + 3D directional arrow + pulse ring)
 //   sparks         DAY10_SPARKS (Part 2 wall-stall ice shards)
 //   regionCounters regionCount * DAY10_REGION_DIGITS * 35 pixels (live step count per island)
 //   label          1 plate + DAY10_LABEL_CHARS * 35 pixels (finale 3D product banner)
 #define DAY10_ISLAND_BOXES  2u
-#define DAY10_ROVER_BOXES   3u
+#define DAY10_ROVER_BOXES   5u
 #define DAY10_TOWER_MAST    4u
 #define DAY10_PULSE_CUBES   16u
-#define DAY10_ARROW_PIXELS  35u
-#define DAY10_TOWER_BOXES   55u  // DAY10_TOWER_MAST + DAY10_PULSE_CUBES + DAY10_ARROW_PIXELS
+#define DAY10_ARROW_PIXELS  49u
+#define DAY10_TOWER_BOXES   69u  // DAY10_TOWER_MAST + DAY10_PULSE_CUBES + DAY10_ARROW_PIXELS
 #define DAY10_SPARKS        48u
 #define DAY10_REGION_DIGITS 4u
 #define DAY10_LABEL_CHARS   16u

@@ -49,12 +49,14 @@ constant float3 kRoverColors[12] = {
     float3(0.58f, 0.95f, 0.28f),  // chartreuse
 };
 
-// 5x7 arrow bitmaps (rows 0..6, bit 4 = col 0 .. bit 0 = col 4) matching aoc::kDirs4: R, D, L, U.
-constant uchar kArrowGlyph[4][7] = {
-    {0x04, 0x06, 0x1F, 0x1F, 0x1F, 0x06, 0x04},  // right (->)
-    {0x04, 0x04, 0x04, 0x1F, 0x0E, 0x04, 0x00},  // down  (v)
-    {0x04, 0x0C, 0x1F, 0x1F, 0x1F, 0x0C, 0x04},  // left  (<-)
-    {0x00, 0x04, 0x0E, 0x1F, 0x04, 0x04, 0x04},  // up    (^)
+// 7x7 arrow bitmaps (rows 0..6 run away from the camera to towards it; bit 6 = col 0 .. bit 0 =
+// col 6) matching aoc::kDirs4: R, D, L, U. A one-pixel shaft and a wide head read at any distance.
+constexpr constant uint kArrowSide = 7;
+constant uchar kArrowGlyph[4][kArrowSide] = {
+    {0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08},  // right
+    {0x08, 0x08, 0x08, 0x49, 0x2A, 0x1C, 0x08},  // down (towards the camera)
+    {0x08, 0x10, 0x20, 0x7F, 0x20, 0x10, 0x08},  // left
+    {0x08, 0x1C, 0x2A, 0x49, 0x08, 0x08, 0x08},  // up (away from the camera)
 };
 
 AoCInstance hidden() {
@@ -252,7 +254,56 @@ AoCInstance pillarBox(uint sIdx, const device Day10VizShelter* shelters, constan
                float4(color, 0.42f * rise));
 }
 
-/// 3-box explorer rover: treads (0), brightly colored cabin (1), directional visor/antenna (2).
+/// How big a rover's beacon is: nothing in small regions, where the rover itself is plain to see,
+/// growing with the region until a one-cell rover in a 97-wide maze still stands out.
+float beaconScale(Day10VizIsland island) {
+    constexpr float kFirstSpan = 24.0f;
+    constexpr float kFullSpan = 48.0f;
+    constexpr float kUnitSpan = 36.0f;
+    constexpr float kLargest = 2.8f;
+
+    const float span = max(float(island.width), float(island.height));
+    const float presence = saturate((span - kFirstSpan) / (kFullSpan - kFirstSpan));
+
+    return presence * clamp(span / kUnitSpan, 1.0f, kLargest);
+}
+
+/// A pin above a rover of the active region: a thin stem (3) and a marker in the rover's colour (4).
+/// In a big maze the rover is a cell wide on screen; the pin is what the eye follows.
+AoCInstance beaconBox(uint piece, float2 xz, float hop, float hScale, float3 color, Day10VizRegion reg,
+                      uint regionIndex, constant Day10VizParams& p) {
+    constexpr float kStemHeight = 3.2f;
+    constexpr float kStemWidth = 0.20f;
+    constexpr float kMarkerSize = 1.15f;
+    constexpr float kFadeIn = 0.45f;
+
+    const float scale = beaconScale(reg.island);
+
+    if (scale <= 0.0f || p.counts.activeRegion != regionIndex) {
+        return hidden();
+    }
+
+    const float grow = aoc::easeOutCubic(saturate((p.counts.time - reg.chapter.enterTime) / kFadeIn));
+
+    if (grow <= 0.0f) {
+        return hidden();
+    }
+
+    const float base = 0.9f * hScale + hop;
+    const float stem = kStemHeight * scale * grow;
+
+    if (piece == 3u) {
+        return box(float3(xz.x, base + stem * 0.5f, xz.y), float3(kStemWidth * scale, stem, kStemWidth * scale),
+                   float4(mix(color, kSparkWhite, 0.35f), 0.80f));
+    }
+
+    const float marker = kMarkerSize * scale * grow;
+
+    return box(float3(xz.x, base + stem + marker * 0.5f, xz.y), float3(marker), float4(color, 1.0f));
+}
+
+/// 5-box explorer rover: treads (0), brightly colored cabin (1), directional visor/antenna (2), and in
+/// big regions a beacon stem (3) and marker (4).
 AoCInstance roverBox(uint rIdx, uint piece, const device Day10VizRegion* regions, const device Day10VizRover* rovers,
                      const device ushort* roverCells, const device uchar* moves, constant Day10VizParams& p) {
     const Day10VizRover rv = rovers[rIdx];
@@ -314,6 +365,10 @@ AoCInstance roverBox(uint rIdx, uint piece, const device Day10VizRegion* regions
     if (piece == 1u) {
         return box(float3(xz.x, 0.62f * hScale + hop, xz.y),
                    float3(0.62f * rScale, 0.52f * hScale, 0.62f * rScale) * stretch, float4(bodyColor * dim, 1.0f));
+    }
+
+    if (piece >= 3u) {
+        return beaconBox(piece, xz, hop, hScale, bodyColor, reg, rv.region, p);
     }
     // Directional visor / radio headlight.
     const float3 visorPos =
@@ -392,20 +447,23 @@ AoCInstance towerBox(uint k, const device Day10VizRegion* regions, const device 
     }
 
     const uint pix = k - DAY10_TOWER_MAST - DAY10_PULSE_CUBES;
-    const uint col = pix % 5u;
-    const uint row = pix / 5u;
-    const bool lit = ((kArrowGlyph[dir & 3u][row] >> (4u - col)) & 1u) != 0u;
+    const uint col = pix % kArrowSide;
+    const uint row = pix / kArrowSide;
+    const bool lit = ((kArrowGlyph[dir & 3u][row] >> (kArrowSide - 1u - col)) & 1u) != 0u;
 
     if (!lit) {
         return hidden();
     }
 
-    const float pop = 1.0f + 0.25f * sin(M_PI_F * saturate(frac * 2.0f));
-    const float ps = 0.46f * ts * pop;
-    const float3 center = float3(baseXZ.x, 6.4f * ts, baseXZ.y - 2.6f * ts);
-    const float3 offset = float3((float(col) - 2.0f) * ps, 0.0f, (float(row) - 3.0f) * ps * 1.15f);
+    constexpr float kPixelSize = 0.62f;
+    constexpr float kHeight = 6.6f;
+    const float middle = float(kArrowSide - 1u) * 0.5f;
+    const float pop = 1.0f + 0.18f * sin(M_PI_F * saturate(frac * 2.0f));
+    const float ps = kPixelSize * ts * pop;
+    const float3 center = float3(baseXZ.x, kHeight * ts, baseXZ.y);
+    const float3 offset = float3((float(col) - middle) * ps, 0.0f, (float(row) - middle) * ps);
 
-    return box(center + offset, float3(ps * 0.92f, 0.32f * ts, ps * 0.96f),
+    return box(center + offset, float3(ps * 0.94f, 0.36f * ts, ps * 0.94f),
                float4(mix(kGold, kSparkWhite, 0.45f * (1.0f - frac)), 1.0f));
 }
 
