@@ -104,10 +104,33 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
 ///
 /// Output -> Final answer (`Day04.part2`):
 ///   CPU reads `best[0]` directly as the Part 2 answer.
+namespace {
+
+bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
+    constexpr uchar kUnreadable = 0;  // `?`
+    if (i >= count) {
+        return false;
+    }
+    const uchar color = colors[i];
+    if (color == kUnreadable) {
+        return false;
+    }
+    for (uint earlier = i - period;; earlier -= period) {
+        const uchar prior = colors[earlier];
+        if (prior != kUnreadable) {
+            return prior != color;
+        }
+        if (earlier < period) {
+            return false;
+        }
+    }
+}
+
+}  // namespace
+
 [[kernel]] void day04_giant(const device uchar* colors [[buffer(0)]], device atomic_uint* best [[buffer(1)]],
                             constant Day04Params& params [[buffer(2)]], uint gid [[thread_position_in_grid]],
                             uint lane [[thread_index_in_simdgroup]], uint simdWidth [[threads_per_simdgroup]]) {
-    constexpr uchar kUnreadable = 0;  // `?`
     const uint period = gid / simdWidth + 1;
     const uint initialBest = simd_broadcast_first(atomic_load_explicit(best, memory_order_relaxed));
 
@@ -116,28 +139,7 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
     }
 
     for (uint base = period; base < params.count; base += simdWidth) {
-        const uint i = base + lane;
-        bool clashed = false;
-
-        if (i < params.count) {
-            const uchar color = colors[i];
-
-            if (color != kUnreadable) {
-                for (uint earlier = i - period;; earlier -= period) {
-                    const uchar prior = colors[earlier];
-
-                    if (prior != kUnreadable) {
-                        clashed = prior != color;
-                        break;
-                    }
-                    if (earlier < period) {
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (simd_any(clashed)) {
+        if (simd_any(clashesAt(colors, base + lane, period, params.count))) {
             return;
         }
 

@@ -127,6 +127,73 @@ bool sameKey(uint a, uint b, const device Example03Key* keys, const device uchar
 ///
 /// Output -> Final answer (`Example03.part1` / `Example03.part2`):
 ///   CPU reads `answer.height` directly (after checking `answer.status`).
+namespace {
+
+uint pushMask(uint mask, char push, uint window) {
+    if (push < 0) {
+        return (mask & kLeftColumn) == 0 && ((mask >> 1) & window) == 0 ? (mask >> 1) : mask;
+    }
+    return (mask & kRightColumn) == 0 && ((mask << 1) & window) == 0 ? (mask << 1) : mask;
+}
+
+void dropAndSettle(uint shape, const device char* jets, device uchar* chamber, constant Example03Params& p,
+                   thread uint& count, thread uint& jet, thread int& lowestRow) {
+    constexpr uint kSpawnGap = 3;
+    uint mask = kShapeMask[shape];
+    uint y = count + kSpawnGap;
+
+    while (true) {
+        const char push = jets[jet];
+        jet = jet + 1 == p.jetCount ? 0u : jet + 1;
+        mask = pushMask(mask, push, windowMask(chamber, count, y));
+        if (y == 0 || (mask & windowMask(chamber, count, y - 1)) != 0) {
+            break;
+        }
+        --y;
+    }
+
+    for (; count < y + kShapeHeight[shape]; ++count) {
+        chamber[count] = 0;
+    }
+    for (uint row = 0; row < kShapeHeight[shape]; ++row) {
+        chamber[y + row] |= uchar((mask >> (8 * row)) & kFullRow);
+    }
+    lowestRow = int(y) - 1;
+}
+
+bool matchCycle(uint rocks, uint rows, const device uint* heights, const device int* lowest,
+                const device Example03Key* keys, const device uchar* contours, device uint* table,
+                device Example03Answer& answer, constant Example03Params& p) {
+    uint slot = uint(keys[rocks].hash) & p.tableMask;
+
+    while (table[slot] != 0) {
+        const uint previous = table[slot];
+        if (sameKey(previous, rocks, keys, contours)) {
+            const int keyBottom = int(heights[previous]) - int(rows);
+            int deepest = lowest[previous];
+            for (uint r = previous + 1; r < rocks; ++r) {
+                deepest = min(deepest, lowest[r]);
+            }
+            if (deepest >= keyBottom) {
+                const uint length = rocks - previous;
+                const ulong cycleHeight = heights[rocks] - heights[previous];
+                const ulong remaining = p.target - previous;
+                answer.rocks = rocks;
+                answer.cycleStart = previous;
+                answer.cycleLength = length;
+                answer.height = heights[previous + uint(remaining % length)] + remaining / length * cycleHeight;
+                return true;
+            }
+            break;
+        }
+        slot = (slot + 1) & p.tableMask;
+    }
+    table[slot] = rocks;
+    return false;
+}
+
+}  // namespace
+
 [[kernel]] void example03_height(const device char* jets [[buffer(0)]], device uchar* chamber [[buffer(1)]],
                                  device uint* heights [[buffer(2)]], device int* lowest [[buffer(3)]],
                                  device Example03Key* keys [[buffer(4)]], device uchar* contours [[buffer(5)]],
@@ -145,78 +212,19 @@ bool sameKey(uint a, uint b, const device Example03Key* keys, const device uchar
     uint rocks = 0;
 
     while (ulong(rocks) < p.target) {
-        // Drop the next rock: a jet push, then a fall, until it can't fall.
-        constexpr uint kSpawnGap = 3;  // rows of air between the tower and a new rock
-        const uint shape = rocks % EXAMPLE03_SHAPES;
-        uint mask = kShapeMask[shape];
-        uint y = count + kSpawnGap;  // the rock's bottom row
-
-        while (true) {
-            const char push = jets[jet];
-            const uint window = windowMask(chamber, count, y);
-
-            jet = jet + 1 == p.jetCount ? 0u : jet + 1;
-            if (push < 0) {
-                if ((mask & kLeftColumn) == 0 && ((mask >> 1) & window) == 0) {
-                    mask >>= 1;
-                }
-            } else if ((mask & kRightColumn) == 0 && ((mask << 1) & window) == 0) {
-                mask <<= 1;
-            }
-
-            if (y == 0 || (mask & windowMask(chamber, count, y - 1)) != 0) {
-                break;
-            }
-            --y;
-        }
-
-        // Settle it into the chamber.
-        for (; count < y + kShapeHeight[shape]; ++count) {
-            chamber[count] = 0;
-        }
-        for (uint row = 0; row < kShapeHeight[shape]; ++row) {
-            chamber[y + row] |= uchar((mask >> (8 * row)) & kFullRow);
-        }
-        lowest[rocks] = int(y) - 1;
+        int lowestRow = 0;
+        dropAndSettle(rocks % EXAMPLE03_SHAPES, jets, chamber, p, count, jet, lowestRow);
+        lowest[rocks] = lowestRow;
         ++rocks;
         heights[rocks] = count;
 
-        // Key this state and look for an earlier rock with the same key.
         device uchar* contour = contours + ulong(rocks) * EXAMPLE03_CONTOUR_ROWS;
         const uint rows = copyContour(chamber, count, contour);
-
         keys[rocks] = Example03Key{keyHash(rocks % EXAMPLE03_SHAPES, jet, contour, rows), jet, rows};
 
-        uint slot = uint(keys[rocks].hash) & p.tableMask;
-
-        while (table[slot] != 0) {
-            const uint previous = table[slot];
-
-            if (sameKey(previous, rocks, keys, contours)) {
-                const int keyBottom = int(heights[previous]) - int(rows);
-                int deepest = lowest[previous];
-
-                for (uint r = previous + 1; r < rocks; ++r) {
-                    deepest = min(deepest, lowest[r]);
-                }
-
-                if (deepest >= keyBottom) {
-                    const uint length = rocks - previous;
-                    const ulong cycleHeight = heights[rocks] - heights[previous];
-                    const ulong remaining = p.target - previous;
-
-                    answer.rocks = rocks;
-                    answer.cycleStart = previous;
-                    answer.cycleLength = length;
-                    answer.height = heights[previous + uint(remaining % length)] + remaining / length * cycleHeight;
-                    return;
-                }
-                break;  // same key, but not provably periodic yet: remember the newer rock
-            }
-            slot = (slot + 1) & p.tableMask;
+        if (matchCycle(rocks, rows, heights, lowest, keys, contours, table, answer, p)) {
+            return;
         }
-        table[slot] = rocks;
-
         if (rocks >= p.maxRocks) {
             answer.status = 1;
             answer.rocks = rocks;

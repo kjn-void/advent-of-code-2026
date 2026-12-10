@@ -199,6 +199,62 @@ static AoCInstance labelPixel(uint index, uint pixel, constant Day03VizParams& p
                mix(float3(0.62f, 0.74f, 0.80f), float3(1.0f, 0.92f, 0.55f), flash));
 }
 
+static AoCInstance mainViewBox(uint i, uint t, const device int2* trees, const device int4* squares,
+                               const device uint* offsets, const device uint* corners, constant Day03VizParams& p) {
+    if (i == 0) {
+        return ground(p, float3(0.15f, 0.12f, 0.08f));
+    }
+    if (i >= 1u + 2u * t) {
+        return bead(i - 1u - 2u * t, false, squares, p);
+    }
+    const uint tree = (i - 1u) / 2u;
+    const int2 at = trees[tree];
+    if ((i - 1u) % 2u == 0u) {
+        return box(float3(float(at.x), 0.3f, float(at.y)), float3(0.22f, 0.6f, 0.22f), float3(0.33f, 0.22f, 0.12f));
+    }
+    const float pop = cornerPop(tree, offsets, corners, p);
+    const uint found = foundOn(tree, p.hud.score, offsets, corners);
+    const float3 color = mix(canopyColor(found, p.sweep.finale, p.hud.time, tree), float3(1.0f), 0.6f * pop);
+    const float height = 0.9f * (1.0f + 0.6f * pop);
+    return box(float3(float(at.x), 0.6f + height * 0.5f, float(at.y)),
+               float3(0.8f, height, 0.8f) * float3(1.0f + 0.25f * pop, 1.0f, 1.0f + 0.25f * pop), color);
+}
+
+static AoCInstance minimapFrameBox(uint side, constant Day03VizParams& p) {
+    const float2 limit = float2(float(p.map.width), float(p.map.height)) - 0.5f;
+    const float2 lo = clamp(p.view.center - p.view.halfSize, float2(-0.5f), limit);
+    const float2 hi = clamp(p.view.center + p.view.halfSize, float2(-0.5f), limit);
+    const float2 c = (lo + hi) * 0.5f;
+    const float2 h = (hi - lo) * 0.5f;
+    const float thick = 0.7f;
+    const float3 color = float3(0.95f, 0.97f, 1.0f);
+    if (side < 2u) {
+        return box(float3(c.x, 1.0f, c.y + (side == 0u ? -h.y : h.y)), float3(2.0f * h.x + thick, 0.3f, thick), color,
+                   0.8f);
+    }
+    return box(float3(c.x + (side == 2u ? -h.x : h.x), 1.0f, c.y), float3(thick, 0.3f, 2.0f * h.y + thick), color,
+               0.8f);
+}
+
+static AoCInstance minimapBox(uint j, uint t, uint beads, const device int2* trees, const device int4* squares,
+                              const device uint* offsets, const device uint* corners, constant Day03VizParams& p) {
+    if (j == 0) {
+        return ground(p, float3(0.10f, 0.09f, 0.07f));
+    }
+    if (j < 1u + t) {
+        const uint tree = j - 1u;
+        const int2 at = trees[tree];
+        const uint found = foundOn(tree, p.hud.score, offsets, corners);
+        const float3 color =
+            found == 0 ? float3(0.10f, 0.34f, 0.14f) : canopyColor(found, p.sweep.finale, p.hud.time, tree);
+        return box(float3(float(at.x), 0.15f, float(at.y)), float3(0.95f, 0.3f, 0.95f), color);
+    }
+    if (j < 1u + t + beads) {
+        return bead(j - 1u - t, true, squares, p);
+    }
+    return p.sweep.finale <= 0.0f ? minimapFrameBox(j - 1u - t - beads, p) : hidden();
+}
+
 [[kernel]] void day03_instances(const device int2* trees [[buffer(0)]], const device int4* squares [[buffer(1)]],
                                 const device uint* offsets [[buffer(2)]], const device uint* corners [[buffer(3)]],
                                 device AoCInstance* out [[buffer(4)]], constant Day03VizParams& p [[buffer(5)]],
@@ -210,66 +266,15 @@ static AoCInstance labelPixel(uint index, uint pixel, constant Day03VizParams& p
     if (i >= mainCount + miniCount + DAY03_BOARD_COUNT) {
         return;
     }
-    AoCInstance inst = hidden();
     if (i < mainCount) {
-        // ---- main view ----
-        if (i == 0) {
-            inst = ground(p, float3(0.15f, 0.12f, 0.08f));
-        } else if (i < 1u + 2u * t) {
-            const uint tree = (i - 1u) / 2u;
-            const int2 at = trees[tree];
-            const float pop = cornerPop(tree, offsets, corners, p);
-            if ((i - 1u) % 2u == 0u) {
-                inst = box(float3(float(at.x), 0.3f, float(at.y)), float3(0.22f, 0.6f, 0.22f),
-                           float3(0.33f, 0.22f, 0.12f));
-            } else {
-                const uint found = foundOn(tree, p.hud.score, offsets, corners);
-                const float3 color =
-                    mix(canopyColor(found, p.sweep.finale, p.hud.time, tree), float3(1.0f), 0.6f * pop);
-                const float height = 0.9f * (1.0f + 0.6f * pop);
-                inst = box(float3(float(at.x), 0.6f + height * 0.5f, float(at.y)),
-                           float3(0.8f, height, 0.8f) * float3(1.0f + 0.25f * pop, 1.0f, 1.0f + 0.25f * pop), color);
-            }
-        } else {
-            inst = bead(i - 1u - 2u * t, false, squares, p);
-        }
+        out[i] = mainViewBox(i, t, trees, squares, offsets, corners, p);
     } else if (i < mainCount + miniCount) {
-        // ---- minimap ----
-        const uint j = i - mainCount;
-        if (j == 0) {
-            inst = ground(p, float3(0.10f, 0.09f, 0.07f));
-        } else if (j < 1u + t) {
-            const uint tree = j - 1u;
-            const int2 at = trees[tree];
-            const uint found = foundOn(tree, p.hud.score, offsets, corners);
-            const float3 color =
-                found == 0 ? float3(0.10f, 0.34f, 0.14f) : canopyColor(found, p.sweep.finale, p.hud.time, tree);
-            inst = box(float3(float(at.x), 0.15f, float(at.y)), float3(0.95f, 0.3f, 0.95f), color);
-        } else if (j < 1u + t + beads) {
-            inst = bead(j - 1u - t, true, squares, p);
-        } else if (p.sweep.finale <= 0.0f) {
-            // The main view's frame: top, bottom, left, right.
-            const uint side = j - 1u - t - beads;
-            // Kept on the map: the frame's sides clamp to its edges.
-            const float2 limit = float2(float(p.map.width), float(p.map.height)) - 0.5f;
-            const float2 lo = clamp(p.view.center - p.view.halfSize, float2(-0.5f), limit);
-            const float2 hi = clamp(p.view.center + p.view.halfSize, float2(-0.5f), limit);
-            const float2 c = (lo + hi) * 0.5f;
-            const float2 h = (hi - lo) * 0.5f;
-            const float thick = 0.7f;
-            const float3 color = float3(0.95f, 0.97f, 1.0f);
-            inst = side < 2u ? box(float3(c.x, 1.0f, c.y + (side == 0u ? -h.y : h.y)),
-                                   float3(2.0f * h.x + thick, 0.3f, thick), color, 0.8f)
-                             : box(float3(c.x + (side == 2u ? -h.x : h.x), 1.0f, c.y),
-                                   float3(thick, 0.3f, 2.0f * h.y + thick), color, 0.8f);
-        }
+        out[i] = minimapBox(i - mainCount, t, beads, trees, squares, offsets, corners, p);
     } else {
-        // ---- score board ----
         const uint j = i - mainCount - miniCount;
         const uint scorePixels = DAY03_SCORE_DIGITS * DAY03_GLYPH_PIXELS;
-        inst = j < scorePixels
-                   ? scorePixel(j / DAY03_GLYPH_PIXELS, j % DAY03_GLYPH_PIXELS, p)
-                   : labelPixel((j - scorePixels) / DAY03_GLYPH_PIXELS, (j - scorePixels) % DAY03_GLYPH_PIXELS, p);
+        out[i] = j < scorePixels
+                     ? scorePixel(j / DAY03_GLYPH_PIXELS, j % DAY03_GLYPH_PIXELS, p)
+                     : labelPixel((j - scorePixels) / DAY03_GLYPH_PIXELS, (j - scorePixels) % DAY03_GLYPH_PIXELS, p);
     }
-    out[i] = inst;
 }

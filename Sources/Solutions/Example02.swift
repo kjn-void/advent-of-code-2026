@@ -456,40 +456,60 @@ final class Example02Scene: VisualizationScene {
         params.score.sinceRevisit = never
         params.score.sinceMilestone = never
         var ripples: [(cell: UInt32, age: Float)] = []
-
         if part == 2 {
-            let candidate = min(step, max(loopSearch.candidates.count - 1, 0))
-            params.candidate.index = UInt32(candidate)
-            params.candidate.progress = progress
-            guard candidate < loopSearch.candidates.count else {
-                return params
-            }
-            params.candidate.cell = loopSearch.candidates[candidate]
-            let loops = loopSearch.loops[candidate] != 0
-            params.candidate.flags = loops ? EXAMPLE02_CANDIDATE_LOOPS : 0
-            let verdict = loops && progress >= 0.8
-            params.score.value = UInt32(timeline.loopsBefore[candidate] + (verdict ? 1 : 0))
-            if verdict {
-                let age = (progress - 0.8) * 40  // the 0.8...1 verdict phase spans one ripple life
-                params.score.sinceIncrement = age
-                params.score.sinceMilestone = age
-                ripples.append((params.candidate.cell, age))
-            }
+            fillPart2Params(
+                &params,
+                step: step,
+                progress: progress,
+                ripples: &ripples
+            )
         } else {
-            let event = timeline.events(at: time)
-            params.score.value = event.score
-            params.score.sinceIncrement = event.sinceIncrement
-            params.score.sinceRevisit = event.sinceRevisit
-            params.score.sinceMilestone = event.sinceMilestone
-            if let bump = event.bump {
-                params.guard.bumpCell = bump.cell
-                params.guard.bumpAge = bump.age
-            }
-            ripples = event.ripples
+            fillPart1Params(&params, time: time, ripples: &ripples)
         }
-
         Self.packRipples(ripples, never: never, into: &params.ripples)
         return params
+    }
+
+    private func fillPart2Params(
+        _ params: inout Example02VizParams,
+        step: Int,
+        progress: Float,
+        ripples: inout [(cell: UInt32, age: Float)]
+    ) {
+        let candidate = min(step, max(loopSearch.candidates.count - 1, 0))
+        params.candidate.index = UInt32(candidate)
+        params.candidate.progress = progress
+        guard candidate < loopSearch.candidates.count else {
+            return
+        }
+        params.candidate.cell = loopSearch.candidates[candidate]
+        let loops = loopSearch.loops[candidate] != 0
+        params.candidate.flags = loops ? EXAMPLE02_CANDIDATE_LOOPS : 0
+        let verdict = loops && progress >= 0.8
+        params.score.value = UInt32(timeline.loopsBefore[candidate] + (verdict ? 1 : 0))
+        if verdict {
+            let age = (progress - 0.8) * 40  // the 0.8...1 verdict phase spans one ripple life
+            params.score.sinceIncrement = age
+            params.score.sinceMilestone = age
+            ripples.append((params.candidate.cell, age))
+        }
+    }
+
+    private func fillPart1Params(
+        _ params: inout Example02VizParams,
+        time: Double,
+        ripples: inout [(cell: UInt32, age: Float)]
+    ) {
+        let event = timeline.events(at: time)
+        params.score.value = event.score
+        params.score.sinceIncrement = event.sinceIncrement
+        params.score.sinceRevisit = event.sinceRevisit
+        params.score.sinceMilestone = event.sinceMilestone
+        if let bump = event.bump {
+            params.guard.bumpCell = bump.cell
+            params.guard.bumpAge = bump.age
+        }
+        ripples = event.ripples
     }
 
     private static func packRipples(
@@ -626,39 +646,6 @@ struct Example02Timeline {
         let cells = walk.firstVisit.count
         firstHorizontal = [UInt32](repeating: EXAMPLE02_NONE, count: cells)
         firstVertical = firstHorizontal
-        var score: UInt32 = 0
-        for (tick, state) in walk.ticks.enumerated() {
-            let cell = Int(state >> 2)
-            if state & 1 == 0 {
-                if firstHorizontal[cell] == EXAMPLE02_NONE { firstHorizontal[cell] = UInt32(tick) }
-            } else if firstVertical[cell] == EXAMPLE02_NONE {
-                firstVertical[cell] = UInt32(tick)
-            }
-
-            let previous = tick > 0 ? walk.ticks[tick - 1] : state
-            let moved = tick > 0 && previous >> 2 != state >> 2
-            if walk.firstVisit[cell] == UInt32(tick) {
-                score += 1
-                if score.isMultiple(of: 100) { milestones.append(tick) }
-            }
-            scoreAt.append(score)
-            lastIncrease.append(
-                walk.firstVisit[cell] == UInt32(tick) ? tick : lastIncrease.last ?? 0
-            )
-            if moved, walk.firstVisit[cell] < UInt32(tick) {
-                revisits.append(tick)
-                revisitCells.append(UInt32(cell))
-                streakAt.append((streakAt.last ?? 0) + 1)
-            } else {
-                streakAt.append(moved ? 0 : (streakAt.last ?? 0))
-            }
-            if tick > 0, !moved {
-                let step = Direction.four[Int(previous & 3)]
-                let from = Int(previous >> 2)
-                turns.append(tick)
-                turnObstacles.append(UInt32(from + step.y * width + step.x))
-            }
-        }
         candidateStartTicks = loops.candidates.map { Int(walk.firstVisit[Int($0)]) - 1 }
         var found = 0
         loopsBefore = (0..<loops.candidates.count)
@@ -666,6 +653,62 @@ struct Example02Timeline {
                 defer { found += Int(loops.loops[index]) }
                 return found
             }
+        var score: UInt32 = 0
+        for (tick, state) in walk.ticks.enumerated() {
+            recordTick(
+                tick: tick,
+                state: state,
+                walk: walk,
+                width: width,
+                score: &score
+            )
+        }
+    }
+
+    private mutating func recordTick(
+        tick: Int,
+        state: UInt32,
+        walk: Example02.Walk,
+        width: Int,
+        score: inout UInt32
+    ) {
+        let cell = Int(state >> 2)
+        let previous = tick > 0 ? walk.ticks[tick - 1] : state
+        recordOrientation(cell: cell, tick: UInt32(tick), horizontal: state & 1 == 0)
+        let moved = tick > 0 && previous >> 2 != state >> 2
+        if walk.firstVisit[cell] == UInt32(tick) {
+            score += 1
+            if score.isMultiple(of: 100) { milestones.append(tick) }
+        }
+        scoreAt.append(score)
+        lastIncrease.append(
+            walk.firstVisit[cell] == UInt32(tick) ? tick : lastIncrease.last ?? 0
+        )
+        recordRevisit(tick: tick, cell: cell, moved: moved, firstVisit: walk.firstVisit[cell])
+        if tick > 0, !moved {
+            let step = Direction.four[Int(previous & 3)]
+            let from = Int(previous >> 2)
+            turns.append(tick)
+            turnObstacles.append(UInt32(from + step.y * width + step.x))
+        }
+    }
+
+    private mutating func recordOrientation(cell: Int, tick: UInt32, horizontal: Bool) {
+        if horizontal {
+            if firstHorizontal[cell] == EXAMPLE02_NONE { firstHorizontal[cell] = tick }
+        } else if firstVertical[cell] == EXAMPLE02_NONE {
+            firstVertical[cell] = tick
+        }
+    }
+
+    private mutating func recordRevisit(tick: Int, cell: Int, moved: Bool, firstVisit: UInt32) {
+        if moved, firstVisit < UInt32(tick) {
+            revisits.append(tick)
+            revisitCells.append(UInt32(cell))
+            streakAt.append((streakAt.last ?? 0) + 1)
+        } else {
+            streakAt.append(moved ? 0 : (streakAt.last ?? 0))
+        }
     }
 
     /// What is going on at `time` ticks into part 1.

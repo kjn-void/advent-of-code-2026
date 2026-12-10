@@ -308,6 +308,27 @@ AoCInstance tick(Day06Line line, uint k, constant Day06VizParams& p) {
 ///   lines     [buffer(2)]  Part 2's coordinate lines.
 ///   instances [buffer(3)]  Output.
 ///   params    [buffer(4)]  `Day06VizParams`: the time, the part and the part 2 pose.
+namespace {
+
+AoCInstance part2OverlayBox(uint i, uint pegs, uint planeLines, uint ticks, const device Day06Line* lines,
+                            constant Day06VizParams& p) {
+    if (i < planeLines) {
+        return peg(i - pegs, p);
+    }
+    if (p.board.part != 2) {
+        return hidden();
+    }
+    if (i < ticks) {
+        const uint line = i - planeLines;
+        return line < p.board.lines ? planeLine(lines[line], p) : hidden();
+    }
+    const uint k = i - ticks;
+    const uint line = k / (DAY06_TICK_CHARS * 35u);
+    return line < p.board.lines ? tick(lines[line], k % (DAY06_TICK_CHARS * 35u), p) : hidden();
+}
+
+}  // namespace
+
 [[kernel]] void day06_instances(const device Day06Piece* pieces [[buffer(0)]], const device uint2* wires [[buffer(1)]],
                                 const device Day06Line* lines [[buffer(2)]],
                                 device AoCInstance* instances [[buffer(3)]], constant Day06VizParams& p [[buffer(4)]],
@@ -319,12 +340,12 @@ AoCInstance tick(Day06Line line, uint k, constant Day06VizParams& p) {
     const uint planeLines = pegs + DAY06_ANCHORS;
     const uint ticks = planeLines + DAY06_MAX_LINES;
     const uint end = ticks + DAY06_MAX_LINES * DAY06_TICK_CHARS * 35u;
-    AoCInstance out = hidden();
 
     if (i >= end) {
         return;
     }
 
+    AoCInstance out;
     if (i < knobs) {
         out = piece(pieces[i], i, p);
     } else if (i < boardParts) {
@@ -333,17 +354,8 @@ AoCInstance tick(Day06Line line, uint k, constant Day06VizParams& p) {
         out = board(i - boardParts, pieces, p);
     } else if (i < pegs) {
         out = label(i - labelPixels, pieces, p);
-    } else if (i < planeLines) {
-        out = peg(i - pegs, p);
-    } else if (i < ticks) {
-        const uint line = i - planeLines;
-
-        out = p.board.part == 2 && line < p.board.lines ? planeLine(lines[line], p) : hidden();
     } else {
-        const uint k = i - ticks;
-        const uint line = k / (DAY06_TICK_CHARS * 35u);
-
-        out = p.board.part == 2 && line < p.board.lines ? tick(lines[line], k % (DAY06_TICK_CHARS * 35u), p) : hidden();
+        out = part2OverlayBox(i, pegs, planeLines, ticks, lines, p);
     }
 
     instances[i] = out;

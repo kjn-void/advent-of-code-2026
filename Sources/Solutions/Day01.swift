@@ -112,6 +112,11 @@ public final class Day01: Solution, Sendable {
         }
     }
 
+    private static func isWhitespace(_ byte: UInt8) -> Bool {
+        byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\t") || byte == UInt8(ascii: "\n")
+            || byte == UInt8(ascii: "\r")
+    }
+
     private static func parseIDs(
         from text: String,
         gpu: GPU
@@ -128,17 +133,12 @@ public final class Day01: Solution, Sendable {
             var inNumber = false
             for byte in text.utf8 {
                 if Parse.isDigit(byte) {
-                    if !inNumber {
-                        inNumber = true
-                        value = 0
-                    }
-                    value = value &* 10 &+ Int(byte &- UInt8(ascii: "0"))
+                    value = (inNumber ? value &* 10 : 0) &+ Int(byte &- UInt8(ascii: "0"))
+                    inNumber = true
                     guard value <= Self.maxID else {
                         throw SolutionError.malformedInput("ID \(value) exceeds \(Self.maxID)")
                     }
-                } else if byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\t")
-                    || byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r")
-                {
+                } else if Self.isWhitespace(byte) {
                     if inNumber {
                         largest = max(largest, value)
                         dst[count] = UInt32(value)

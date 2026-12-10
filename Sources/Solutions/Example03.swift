@@ -650,43 +650,44 @@ final class Example03Scene: VisualizationScene {
     }
 
     private func timelineState(step: Int, progress: Float, part: Int) -> TimelineState {
+        if part == 2, step == part2JumpStep {
+            return hyperJumpState(progress: progress)
+        }
+        return rockDropState(
+            step: step,
+            progress: progress,
+            afterJump: part == 2 && step > part2JumpStep
+        )
+    }
+
+    private func hyperJumpState(progress: Float) -> TimelineState {
+        let baseHeight = UInt64(recording.rocks[part2JumpStep - 1].towerHeight)
+        let added = part2SkippedCycles * recording.cycle.cycleHeight
+        let clamped = min(max(progress, 0), 1)
+        let t = 1.0 - Double(clamped)
+        let eased = 1.0 - t * t * t
+        let current = baseHeight + UInt64(Double(added) * eased)
+        return TimelineState(
+            settledCount: part2JumpStep,
+            activeRock: EXAMPLE03_NONE,
+            isHyperJump: true,
+            cameraY: max(10, Float(baseHeight) - 3),
+            displayHeight: progress >= 0.999 ? baseHeight + added : current,
+            previousHeight: baseHeight,
+            impactAge: progress,
+            popAmount: sin(.pi * clamped)
+        )
+    }
+
+    private func rockDropState(step: Int, progress: Float, afterJump: Bool) -> TimelineState {
         let landAt: Float = 0.86
         let rocks = recording.rocks
-
-        if part == 2, step == part2JumpStep {
-            let baseHeight = UInt64(rocks[part2JumpStep - 1].towerHeight)
-            let added = part2SkippedCycles * recording.cycle.cycleHeight
-            let t = 1.0 - Double(min(max(progress, 0), 1))
-            let eased = 1.0 - t * t * t
-            let current = baseHeight + UInt64(Double(added) * eased)
-            let pop = sin(.pi * min(max(progress, 0), 1))
-            return TimelineState(
-                settledCount: part2JumpStep,
-                activeRock: EXAMPLE03_NONE,
-                isHyperJump: true,
-                cameraY: max(10, Float(baseHeight) - 3),
-                displayHeight: progress >= 0.999 ? baseHeight + added : current,
-                previousHeight: baseHeight,
-                impactAge: progress,
-                popAmount: pop
-            )
-        }
-
-        let afterJump = part == 2 && step > part2JumpStep
         let rockIdx = min(afterJump ? step - 1 : step, rocks.count - 1)
         let landed = progress >= landAt
         let prevSimHeight = rockIdx > 0 ? UInt64(rocks[rockIdx - 1].towerHeight) : 0
         let curSimHeight = UInt64(rocks[rockIdx].towerHeight)
         let offset: UInt64 = afterJump ? part2SkippedCycles * recording.cycle.cycleHeight : 0
-        let displayHeight = (landed ? curSimHeight : prevSimHeight) + offset
-        let previousHeight = prevSimHeight + offset
-
         let impactAge = landed ? (progress - landAt) / (1 - landAt) : 1
-        let milestone = landed && curSimHeight / 100 > prevSimHeight / 100
-        let popAmount: Float =
-            milestone
-            ? sin(.pi * impactAge)
-            : (landed && curSimHeight > prevSimHeight ? 0.18 * sin(.pi * impactAge) : 0)
         let smoothHeight =
             Float(prevSimHeight) + Float(curSimHeight - prevSimHeight) * (landed ? impactAge : 0)
 
@@ -695,10 +696,30 @@ final class Example03Scene: VisualizationScene {
             activeRock: UInt32(rockIdx),
             isHyperJump: false,
             cameraY: max(10, smoothHeight - 3),
-            displayHeight: displayHeight,
-            previousHeight: previousHeight,
+            displayHeight: (landed ? curSimHeight : prevSimHeight) + offset,
+            previousHeight: prevSimHeight + offset,
             impactAge: impactAge,
-            popAmount: popAmount
+            popAmount: Self.landingPop(
+                landed: landed,
+                previous: prevSimHeight,
+                current: curSimHeight,
+                impactAge: impactAge
+            )
         )
+    }
+
+    private static func landingPop(
+        landed: Bool,
+        previous: UInt64,
+        current: UInt64,
+        impactAge: Float
+    ) -> Float {
+        guard landed else {
+            return 0
+        }
+        if current / 100 > previous / 100 {
+            return sin(.pi * impactAge)
+        }
+        return current > previous ? 0.18 * sin(.pi * impactAge) : 0
     }
 }

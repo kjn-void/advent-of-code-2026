@@ -103,18 +103,12 @@ private func applyOption(
         exit(0)
 
     case "-p", "--part":
-        guard let part = Int(try value(for: argument)), [1, 2].contains(part) else {
-            throw CLIError.usage("--part must be 1 or 2")
-        }
-        options.parts = [part]
+        options.parts = [try parsePart(value(for: argument))]
 
     case "-i", "--input": options.inputFile = try value(for: argument)
 
     case "--budget":
-        guard let ms = Int(try value(for: argument)), ms > 0 else {
-            throw CLIError.usage("--budget must be a positive number of milliseconds")
-        }
-        options.budgetMS = ms
+        options.budgetMS = try parseBudget(value(for: argument))
 
     case "--markdown": options.markdown = try value(for: argument)
 
@@ -124,6 +118,20 @@ private func applyOption(
     default:
         options.puzzles.append(argument)
     }
+}
+
+private func parsePart(_ raw: String) throws -> Int {
+    guard let part = Int(raw), [1, 2].contains(part) else {
+        throw CLIError.usage("--part must be 1 or 2")
+    }
+    return part
+}
+
+private func parseBudget(_ raw: String) throws -> Int {
+    guard let ms = Int(raw), ms > 0 else {
+        throw CLIError.usage("--budget must be a positive number of milliseconds")
+    }
+    return ms
 }
 
 func resolve(_ names: [String]) throws -> [any Solution.Type] {
@@ -270,12 +278,7 @@ func run() async throws -> Int32 {
     let options = try parse(Array(CommandLine.arguments.dropFirst()))
 
     if options.list {
-        for solution in Registry.all {
-            print(
-                "\(solution.id.cliName.padding(toLength: 4, withPad: " ", startingAt: 0)) "
-                    + "\(solution.id)  \(solution.title)  (\(solution.id.source))"
-            )
-        }
+        printRegisteredPuzzles()
         return 0
     }
     if options.ui {
@@ -286,14 +289,7 @@ func run() async throws -> Int32 {
         return 1
     }
 
-    let solutions = try resolve(options.puzzles)
-    if options.example, options.inputFile != nil {
-        throw CLIError.usage("--example and --input cannot be used together")
-    }
-    if options.inputFile != nil, solutions.count != 1 {
-        throw CLIError.usage("--input works with exactly one puzzle")
-    }
-
+    let solutions = try resolveAndValidate(options)
     let store = InputStore()
     let gpu = try GPU()
     var failed = false
@@ -316,6 +312,26 @@ func run() async throws -> Int32 {
 
     try printBenchmarkSummary(benchResults, options: options)
     return failed ? 1 : 0
+}
+
+private func printRegisteredPuzzles() {
+    for solution in Registry.all {
+        print(
+            "\(solution.id.cliName.padding(toLength: 4, withPad: " ", startingAt: 0)) "
+                + "\(solution.id)  \(solution.title)  (\(solution.id.source))"
+        )
+    }
+}
+
+private func resolveAndValidate(_ options: Options) throws -> [any Solution.Type] {
+    let solutions = try resolve(options.puzzles)
+    if options.example, options.inputFile != nil {
+        throw CLIError.usage("--example and --input cannot be used together")
+    }
+    if options.inputFile != nil, solutions.count != 1 {
+        throw CLIError.usage("--input works with exactly one puzzle")
+    }
+    return solutions
 }
 
 do {

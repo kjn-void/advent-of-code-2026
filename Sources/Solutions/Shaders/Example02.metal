@@ -101,27 +101,37 @@ bool loops(uint start, uint extra, const device uint* jumps, AoCGridSize size) {
 /// Output -> `example02_search` (and `Example02Scene`'s route kernel):
 ///   `jumps[dir * cells + cell]` is the last free cell of the run from `cell` heading `dir`
 ///   (`aoc::kDirs4`), with `EXAMPLE02_EXIT_BIT` set if the run leaves the map.
+namespace {
+
+bool decodeJumpLine(uint i, uint width, uint height, thread uint& direction, thread uint& line) {
+    if (i < 2 * height) {
+        direction = i < height ? 0u : 2u;  // right, left
+        line = i % height;
+        return true;
+    }
+    if (i < 2 * (width + height)) {
+        direction = i - 2 * height < width ? 1u : 3u;  // down, up
+        line = (i - 2 * height) % width;
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 [[kernel]] void example02_jumps(const device uchar* blocked [[buffer(0)]], device uint* jumps [[buffer(1)]],
                                 device uint* firstVisit [[buffer(2)]], constant Example02Params& p [[buffer(3)]],
                                 uint i [[thread_position_in_grid]]) {
     const uint width = p.size.width;
     const uint height = p.size.height;
-
-    uint direction;
-    uint line;
-
-    if (i < 2 * height) {
-        direction = i < height ? 0u : 2u;  // right, left
-        line = i % height;
-    } else if (i < 2 * (width + height)) {
-        direction = i - 2 * height < width ? 1u : 3u;  // down, up
-        line = (i - 2 * height) % width;
-    } else {
+    uint direction = 0;
+    uint line = 0;
+    if (!decodeJumpLine(i, width, height, direction, line)) {
         return;
     }
 
     const bool horizontal = (direction & 1) == 0;
-    const bool forward = direction < 2;  // right and down step towards larger indices
+    const bool forward = direction < 2;
     const uint length = horizontal ? width : height;
     const uint cells = width * height;
 

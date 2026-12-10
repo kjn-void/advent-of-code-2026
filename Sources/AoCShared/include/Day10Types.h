@@ -13,8 +13,8 @@
 /// Most robots one region may have in part 2 (a search state holds one cell per robot).
 #define DAY10_MAX_ROBOTS 32u
 
-/// `map` bytes.
-#define DAY10_WALL    0u
+/// `map` bytes (AoC Day 10: crystals `#`, paths `.`, shelters `S`).
+#define DAY10_CRYSTAL 0u
 #define DAY10_PATH    1u
 #define DAY10_SHELTER 2u
 
@@ -78,16 +78,16 @@ AOC_ASSERT_SIZE(Day10Result, 16);
 // ---- Visualization (Day10Scene.swift, Day10Viz.metal) ----
 //
 // Instances, in order:
-//   cells          1 per cell of every region (ice wall crystal, corridor floor, or warm shelter)
+//   cells          1 per cell of every region (time crystal, icy path, or shielded shelter)
 //   islands        DAY10_ISLAND_BOXES per region (glacier slab + glowing frost rim)
 //   pillars        1 per shelter (rising golden aurora / hearth beam once occupied)
-//   rovers         DAY10_ROVER_BOXES per robot (chassis, cabin, visor, beacon stem, beacon marker)
+//   robots         DAY10_ROBOT_BOXES per robot (chassis, cabin, visor, beacon stem, beacon marker)
 //   tower          DAY10_TOWER_BOXES (Part 2 radio mast + 3D directional arrow + pulse ring)
-//   sparks         DAY10_SPARKS (Part 2 wall-stall ice shards)
+//   sparks         DAY10_SPARKS (Part 2 crystal-stall ice shards)
 //   regionCounters regionCount * DAY10_REGION_DIGITS * 35 pixels (live step count per island)
 //   label          1 plate + DAY10_LABEL_CHARS * 35 pixels (finale 3D product banner)
 #define DAY10_ISLAND_BOXES  2u
-#define DAY10_ROVER_BOXES   5u
+#define DAY10_ROBOT_BOXES   5u
 #define DAY10_TOWER_MAST    4u
 #define DAY10_PULSE_CUBES   16u
 #define DAY10_ARROW_PIXELS  49u
@@ -128,17 +128,17 @@ typedef struct Day10VizRegion {
 } Day10VizRegion;
 AOC_ASSERT_SIZE(Day10VizRegion, 64);
 
-/// One explorer rover's recorded path slice for a part.
-typedef struct Day10VizRover {
+/// One harvesting robot's recorded path slice for a part.
+typedef struct Day10VizRobot {
     uint32_t region;
     uint32_t colorIndex;
-    uint32_t pathOffset;  ///< First cell in `roverCells` (`pathLength + 1` entries).
-    uint32_t pathLength;  ///< Steps recorded in `roverCells`.
+    uint32_t pathOffset;  ///< First cell in `robotCells` (`pathLength + 1` entries).
+    uint32_t pathLength;  ///< Steps recorded in `robotCells`.
     uint32_t startCell;
     uint32_t shelterCell;
     uint32_t pad[2];
-} Day10VizRover;
-AOC_ASSERT_SIZE(Day10VizRover, 32);
+} Day10VizRobot;
+AOC_ASSERT_SIZE(Day10VizRobot, 32);
 
 /// One shelter's world coordinates and arrival time (in timeline steps).
 typedef struct Day10VizShelter {

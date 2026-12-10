@@ -114,6 +114,164 @@ bool placePixel(uint place, uint d, uint pixel, thread float3& offset) {
     return true;
 }
 
+AoCInstance hiddenInst() {
+    AoCInstance inst;
+    inst.position = float3(0.0f);
+    inst.scale = float3(0.0f);
+    inst.color = float4(0.0f);
+    return inst;
+}
+
+AoCInstance glyphInst(float3 pos, float size, float3 color, float alpha) {
+    AoCInstance inst;
+    inst.position = pos;
+    inst.scale = float3(0.92f, 0.92f, 1.4f) * size;
+    inst.color = float4(color, alpha);
+    return inst;
+}
+
+AoCInstance rankLabelInst(uint li, constant Day01VizParams& p) {
+    const uint k = li / DAY01_RANK_LABEL_ELEMENTS;
+    const uint d = (li % DAY01_RANK_LABEL_ELEMENTS) / DAY01_GLYPH_PIXELS;
+    float3 offset;
+    if (p.part != 1 || k >= p.places || !placePixel(p.firstPlace + k, d, li % DAY01_GLYPH_PIXELS, offset)) {
+        return hiddenInst();
+    }
+    AoCInstance inst;
+    inst.position = float3(0.0f, -float(k) * kRowHeight, 0.0f) + offset;
+    inst.scale = float3(0.92f, 0.92f, 1.0f);
+    inst.color = float4(float3(0.42f), 1.0f);
+    return inst;
+}
+
+struct RowFrame {
+    float3 base;
+    float grow;
+    float alpha;
+    float x;
+    bool popping;
+    float unit;
+    float barStart;
+    float barLength;
+    float countX;
+};
+
+RowFrame makeRowFrame(Day01Row row, constant Day01VizParams& p) {
+    const float rel = row.rank - p.viewTop;
+    const bool winner = row.winner != 0;
+    float alpha = saturate(1.0f + 2.0f * rel) * saturate(2.0f * (float(p.boardSize) - 0.5f - rel));
+    alpha *= winner ? 1.0f : mix(1.0f, 0.22f, p.highlight);
+
+    const float z = clamp(-row.velocity * 3.0f, -4.0f, 9.0f);
+    const float x = row.pop;
+    const bool popping = x >= 0.0f && x < 1.0f;
+    const float unit = kBarMax / float(max(p.maxCount, 1u));
+    const float barCount =
+        popping ? float(row.count - 1) + aoc::easeOutBack(aoc::linear(x, 0.1f, 0.6f)) : float(row.count);
+    const float barStart = float(p.idDigits) * kAdvance + 2.0f;
+    const float barLength = 1.0f + barCount * unit;
+    return RowFrame{
+        float3(0.0f, -rel * kRowHeight, z), 1.0f + 0.03f * max(z, 0.0f), alpha, x, popping, unit, barStart, barLength,
+        barStart + barLength + 3.0f};
+}
+
+AoCInstance rowIDInst(uint e, Day01Row row, RowFrame rf, constant Day01VizParams& p) {
+    const uint d = e / DAY01_GLYPH_PIXELS;
+    const uint pixel = e % DAY01_GLYPH_PIXELS;
+    const uint digits = digitCount(row.id);
+    const uint lead = p.idDigits - min(digits, p.idDigits);
+    if ((row.winner != 0 && p.liftOff != 0) || d >= p.idDigits || d < lead ||
+        !glyph(digitAt(row.id, d - lead, digits), pixel)) {
+        return hiddenInst();
+    }
+    const float3 pos = rf.base + float3(float(d) * kAdvance, 0.0f, 0.0f) + glyphOffset(pixel);
+    return glyphInst(pos, rf.grow, kWhite, rf.alpha);
+}
+
+AoCInstance rowCountInst(uint e, Day01Row row, RowFrame rf) {
+    const uint d = (e - kIDEnd) / DAY01_GLYPH_PIXELS;
+    const uint pixel = e % DAY01_GLYPH_PIXELS;
+    const uint digits = digitCount(row.count);
+    if (d >= digits || (rf.popping && rf.x < 0.15f) || !glyph(digitAt(row.count, d, digits), pixel)) {
+        return hiddenInst();
+    }
+    float drop = 0.0f;
+    float squash = 0.0f;
+    float flash = 0.0f;
+    if (rf.popping) {
+        drop = 1.0f - bounceOut(aoc::linear(rf.x, 0.15f, 0.6f));
+        squash = aoc::springBack(aoc::linear(rf.x, 0.45f, 1.0f));
+        flash = 1.0f - aoc::linear(rf.x, 0.45f, 0.9f);
+    }
+    const float3 pos = rf.base + float3(rf.countX + float(d) * kAdvance, 16.0f * drop, 0.0f) + glyphOffset(pixel);
+    return glyphInst(pos, rf.grow * (1.0f + 0.45f * squash), mix(kWhite, kGold, flash), rf.alpha);
+}
+
+AoCInstance rowOldCountInst(uint i, uint e, Day01Row row, RowFrame rf) {
+    const uint d = (e - kCountEnd) / DAY01_GLYPH_PIXELS;
+    const uint pixel = e % DAY01_GLYPH_PIXELS;
+    const uint old = row.count - 1;
+    const uint digits = digitCount(old);
+    if (!rf.popping || old == 0 || rf.x >= 0.4f || d >= digits || !glyph(digitAt(old, d, digits), pixel)) {
+        return hiddenInst();
+    }
+    const float b = aoc::linear(rf.x, 0.0f, 0.4f);
+    const float oldX = rf.barStart + 1.0f + float(old) * rf.unit + 3.0f;
+    float3 pos = rf.base + float3(oldX + float(d) * kAdvance, 0.0f, 0.0f) + glyphOffset(pixel);
+    pos += burstDirection(i * 7919u + row.id) * aoc::easeOutCubic(b) * 9.0f;
+    pos.y -= 10.0f * b * b;
+    return glyphInst(pos, rf.grow * (1.0f - b), mix(kGold, aoc::idColor(i), b), rf.alpha);
+}
+
+AoCInstance rowBarInst(Day01Row row, RowFrame rf, constant Day01VizParams& p) {
+    float3 color = standingsColor(row.rank, p.part, p.racers) * 0.85f;
+    if (rf.popping) {
+        color = mix(color, float3(1.0f), 0.55f * (1.0f - aoc::linear(rf.x, 0.0f, 0.35f)));
+    }
+    AoCInstance inst;
+    inst.position = rf.base + float3(rf.barStart + rf.barLength * 0.5f, 3.0f, -1.2f);
+    inst.scale = float3(rf.barLength, 8.6f, 1.0f) * float3(1.0f, rf.grow, 1.0f);
+    inst.color = float4(color, rf.alpha);
+    return inst;
+}
+
+AoCInstance rowSparkInst(uint e, Day01Row row, RowFrame rf) {
+    const uint k = e - kBar - 1;
+    if (!rf.popping || rf.x < 0.55f) {
+        return hiddenInst();
+    }
+    const float t = aoc::linear(rf.x, 0.55f, 1.0f);
+    const uint digits = digitCount(row.count);
+    const float3 origin = rf.base + float3(rf.countX + float(digits) * kAdvance * 0.5f, 3.5f, 1.0f);
+    const float angle =
+        (float(k) + 0.5f * float(aoc::hash(k + row.id) & 0xffu) / 255.0f) / float(DAY01_SPARKS) * 2.0f * M_PI_F;
+    float3 pos = origin + float3(cos(angle), sin(angle), 0.3f) * aoc::easeOutCubic(t) * 10.0f;
+    pos.y -= 5.0f * t * t;
+    return glyphInst(pos, 1.1f * (1.0f - t), aoc::idColor(k * 31u + row.id * 7u), rf.alpha);
+}
+
+AoCInstance rowElementInst(uint i, uint e, Day01Row row, RowFrame rf, constant Day01VizParams& p) {
+    if (e < kIDEnd) {
+        return rowIDInst(e, row, rf, p);
+    }
+    if (e < kCountEnd) {
+        return rowCountInst(e, row, rf);
+    }
+    if (e < kOldCountEnd) {
+        return rowOldCountInst(i, e, row, rf);
+    }
+    if (e == kBar) {
+        return rowBarInst(row, rf, p);
+    }
+    if (e >= kSparksEnd) {
+        const uint li = e - kSparksEnd;
+        float3 offset = float3(0.0f);
+        const bool ok = p.part == 2 && placePixel(row.place, li / DAY01_GLYPH_PIXELS, li % DAY01_GLYPH_PIXELS, offset);
+        return ok ? glyphInst(rf.base + offset, rf.grow, float3(0.42f), rf.alpha) : hiddenInst();
+    }
+    return rowSparkInst(e, row, rf);
+}
+
 }  // namespace
 
 [[kernel]] void day01_instances(constant Day01Row* rows [[buffer(0)]], device AoCInstance* out [[buffer(1)]],
@@ -122,161 +280,18 @@ bool placePixel(uint place, uint d, uint pixel, thread float3& offset) {
     if (i >= rowElements + p.boardSize * DAY01_RANK_LABEL_ELEMENTS) {
         return;
     }
-    AoCInstance hidden;
-    hidden.position = float3(0.0f);
-    hidden.scale = float3(0.0f);
-    hidden.color = float4(0.0f);
-
-    // ---- part 1: fixed place labels 1..boardSize, the rows swap places beside them ----
     if (i >= rowElements) {
-        const uint li = i - rowElements;
-        const uint k = li / DAY01_RANK_LABEL_ELEMENTS;
-        const uint d = (li % DAY01_RANK_LABEL_ELEMENTS) / DAY01_GLYPH_PIXELS;  // 0 = ones
-        float3 offset;
-        if (p.part != 1 || k >= p.places || !placePixel(p.firstPlace + k, d, li % DAY01_GLYPH_PIXELS, offset)) {
-            out[i] = hidden;
-            return;
-        }
-        AoCInstance inst;
-        inst.position = float3(0.0f, -float(k) * kRowHeight, 0.0f) + offset;
-        inst.scale = float3(0.92f, 0.92f, 1.0f);
-        inst.color = float4(float3(0.42f), 1.0f);
-        out[i] = inst;
+        out[i] = rankLabelInst(i - rowElements, p);
         return;
     }
 
     const uint r = i / DAY01_ROW_ELEMENTS;
-    const uint e = i % DAY01_ROW_ELEMENTS;
     if (r >= p.rowCount) {
-        out[i] = hidden;
+        out[i] = hiddenInst();
         return;
     }
     const Day01Row row = rows[r];
-    const float h = p.highlight;
-    const bool winner = row.winner != 0;
-    // Fade out within half a row past either edge of the board; losers step back once the result
-    // is in.
-    // Rows are placed relative to the view's top place (0 in part 1; part 2 pans down the field).
-    const float rel = row.rank - p.viewTop;
-    float alpha = saturate(1.0f + 2.0f * rel) * saturate(2.0f * (float(p.boardSize) - 0.5f - rel));
-    alpha *= winner ? 1.0f : mix(1.0f, 0.22f, h);
-
-    // Climbing rows swing toward the viewer (and pass in front), sinking rows step back.
-    const float z = clamp(-row.velocity * 3.0f, -4.0f, 9.0f);
-    const float3 base = float3(0.0f, -rel * kRowHeight, z);  // part 2 scrolls the standings past the view
-    const float grow = 1.0f + 0.03f * max(z, 0.0f);
-
-    // The latest count increment: old number bursts, bar grows, new number drops in and bounces.
-    const float x = row.pop;
-    const bool popping = x >= 0.0f && x < 1.0f;
-    const float unit = kBarMax / float(max(p.maxCount, 1u));
-    const float barCount =
-        popping ? float(row.count - 1) + aoc::easeOutBack(aoc::linear(x, 0.1f, 0.6f)) : float(row.count);
-    const float barStart = float(p.idDigits) * kAdvance + 2.0f;
-    const float barLength = 1.0f + barCount * unit;
-    const float countX = barStart + barLength + 3.0f;
-
-    AoCInstance inst;
-    float3 pos;
-    float size = grow;
-    float3 color;
-
-    if (e < kIDEnd) {
-        // ---- the ID, right-aligned so the digits line up ----
-        const uint d = e / DAY01_GLYPH_PIXELS;
-        const uint pixel = e % DAY01_GLYPH_PIXELS;
-        const uint digits = digitCount(row.id);
-        const uint lead = p.idDigits - min(digits, p.idDigits);
-        // Once the finale lifts the answer IDs off their rows, it draws them.
-        if ((winner && p.liftOff != 0) || d >= p.idDigits || d < lead ||
-            !glyph(digitAt(row.id, d - lead, digits), pixel)) {
-            out[i] = hidden;
-            return;
-        }
-        pos = base + float3(float(d) * kAdvance, 0.0f, 0.0f) + glyphOffset(pixel);
-        color = kWhite;
-    } else if (e < kCountEnd) {
-        // ---- the count: drops in from above and bounces, then squashes and flashes ----
-        const uint d = (e - kIDEnd) / DAY01_GLYPH_PIXELS;
-        const uint pixel = e % DAY01_GLYPH_PIXELS;
-        const uint digits = digitCount(row.count);
-        if (d >= digits || (popping && x < 0.15f) || !glyph(digitAt(row.count, d, digits), pixel)) {
-            out[i] = hidden;
-            return;
-        }
-        float drop = 0.0f;
-        float squash = 0.0f;
-        float flash = 0.0f;
-        if (popping) {
-            drop = 1.0f - bounceOut(aoc::linear(x, 0.15f, 0.6f));
-            squash = aoc::springBack(aoc::linear(x, 0.45f, 1.0f));
-            flash = 1.0f - aoc::linear(x, 0.45f, 0.9f);
-        }
-        pos = base + float3(countX + float(d) * kAdvance, 16.0f * drop, 0.0f) + glyphOffset(pixel);
-        size *= 1.0f + 0.45f * squash;
-        color = mix(kWhite, kGold, flash);
-    } else if (e < kOldCountEnd) {
-        // ---- the previous count bursts into candy-colored bits ----
-        const uint d = (e - kCountEnd) / DAY01_GLYPH_PIXELS;
-        const uint pixel = e % DAY01_GLYPH_PIXELS;
-        const uint old = row.count - 1;
-        const uint digits = digitCount(old);
-        if (!popping || old == 0 || x >= 0.4f || d >= digits || !glyph(digitAt(old, d, digits), pixel)) {
-            out[i] = hidden;
-            return;
-        }
-        const float b = aoc::linear(x, 0.0f, 0.4f);
-        const float oldX = barStart + 1.0f + float(old) * unit + 3.0f;
-        pos = base + float3(oldX + float(d) * kAdvance, 0.0f, 0.0f) + glyphOffset(pixel);
-        pos += burstDirection(i * 7919u + row.id) * aoc::easeOutCubic(b) * 9.0f;
-        pos.y -= 10.0f * b * b;
-        size *= 1.0f - b;
-        color = mix(kGold, aoc::idColor(i), b);
-    } else if (e == kBar) {
-        // ---- the bar: medal colors for the answer places (the front three in part 1, the last
-        // three counted from the back in part 2), the field color elsewhere; flashes on a tick ----
-        pos = base + float3(barStart + barLength * 0.5f, 3.0f, -1.2f);
-        color = standingsColor(row.rank, p.part, p.racers) * 0.85f;
-        if (popping) {
-            color = mix(color, float3(1.0f), 0.55f * (1.0f - aoc::linear(x, 0.0f, 0.35f)));
-        }
-        inst.position = pos;
-        inst.scale = float3(barLength, 8.6f, 1.0f) * float3(1.0f, grow, 1.0f);
-        inst.color = float4(color, alpha);
-        out[i] = inst;
-        return;
-    } else if (e >= kSparksEnd) {
-        // ---- part 2: the place travels with the row (the whole tail scrolls as newcomers join) ----
-        const uint li = e - kSparksEnd;
-        float3 offset;
-        if (p.part != 2 || !placePixel(row.place, li / DAY01_GLYPH_PIXELS, li % DAY01_GLYPH_PIXELS, offset)) {
-            out[i] = hidden;
-            return;
-        }
-        pos = base + offset;
-        color = float3(0.42f);
-    } else {
-        // ---- confetti when the new count lands ----
-        const uint k = e - kBar - 1;
-        if (!popping || x < 0.55f) {
-            out[i] = hidden;
-            return;
-        }
-        const float t = aoc::linear(x, 0.55f, 1.0f);
-        const uint digits = digitCount(row.count);
-        const float3 origin = base + float3(countX + float(digits) * kAdvance * 0.5f, 3.5f, 1.0f);
-        const float angle =
-            (float(k) + 0.5f * float(aoc::hash(k + row.id) & 0xffu) / 255.0f) / float(DAY01_SPARKS) * 2.0f * M_PI_F;
-        pos = origin + float3(cos(angle), sin(angle), 0.3f) * aoc::easeOutCubic(t) * 10.0f;
-        pos.y -= 5.0f * t * t;
-        size = 1.1f * (1.0f - t);
-        color = aoc::idColor(k * 31u + row.id * 7u);
-    }
-
-    inst.position = pos;
-    inst.scale = float3(0.92f, 0.92f, 1.4f) * size;
-    inst.color = float4(color, alpha);
-    out[i] = inst;
+    out[i] = rowElementInst(i, i % DAY01_ROW_ELEMENTS, row, makeRowFrame(row, p), p);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -294,6 +309,64 @@ float placeAfter(int line, uint slot, uint firstDraw, const device uint* places,
     return slot < field[at] ? float(places[placeStart[at] + slot]) : 0.0f;
 }
 
+AoCInstance minimapBracket(uint slot, float rowHeight, constant Day01MinimapParams& p) {
+    const float rows = float(min(p.state.boardSize, p.state.racers));
+    const float top = p.bounds.origin.y - p.state.windowTop * rowHeight;
+    const float height = rows * rowHeight;
+    const float fade = p.state.racers == 0 ? 0.0f : 1.0f - 0.6f * p.motion.highlight;
+    AoCInstance inst;
+    if (slot == p.state.maxField) {
+        inst.position = float3(p.bounds.origin.x + p.bounds.size.x * 0.5f, top - height * 0.5f, -0.6f);
+        inst.scale = float3(p.bounds.size.x + 3.0f, height + 0.6f, 0.2f);
+        inst.color = float4(1.0f, 1.0f, 1.0f, 0.12f * fade);
+    } else {
+        const float marker = max(height, 3.0f);
+        const float center = clamp(top - height * 0.5f, p.bounds.origin.y - p.bounds.size.y + marker * 0.5f,
+                                   p.bounds.origin.y - marker * 0.5f);
+        inst.position = float3(p.bounds.origin.x - 2.2f, center, 0.0f);
+        inst.scale = float3(1.2f, marker, 1.0f);
+        inst.color = float4(kWhite, 0.85f * fade);
+    }
+    return inst;
+}
+
+uint drawsUpToLine(uint begin, uint end, uint line, const device uint* draws) {
+    uint lo = begin;
+    uint hi = end;
+    while (lo < hi) {
+        const uint mid = (lo + hi) / 2;
+        if (draws[mid] <= line) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+float easedMinimapPlace(uint slot, uint firstDraw, const device uint* places, const device uint* placeStart,
+                        const device uint* field, constant Day01MinimapParams& p) {
+    const int window = int(ceil(p.motion.overtakeSteps));
+    const int first = int(p.state.line) - window;
+    float place = placeAfter(first - 1, slot, firstDraw, places, placeStart, field);
+    float previous = place;
+    for (int j = max(first, 0); j <= int(p.state.line); ++j) {
+        const float next = placeAfter(j, slot, firstDraw, places, placeStart, field);
+        place += (next - previous) * smoothstep(0.0f, 1.0f, (p.state.time - float(j)) / p.motion.overtakeSteps);
+        previous = next;
+    }
+    return place;
+}
+
+float3 minimapBarColor(float place, constant Day01MinimapParams& p) {
+    const bool onBoard =
+        place > p.state.windowTop - 0.5f && place < p.state.windowTop + float(p.state.boardSize) - 0.5f;
+    const bool answer = p.state.part == 1 ? place < 3.0f : place > float(p.state.racers) - 3.5f;
+    float3 color =
+        answer || place < 3.0f ? standingsColor(place, p.state.part, p.state.racers) : kField * (onBoard ? 1.0f : 0.6f);
+    return color * mix(1.0f, answer ? 1.0f : 0.35f, p.motion.highlight);
+}
+
 }  // namespace
 
 [[kernel]] void day01_minimap(const device uint* places [[buffer(0)]], const device uint* placeStart [[buffer(1)]],
@@ -304,85 +377,34 @@ float placeAfter(int line, uint slot, uint firstDraw, const device uint* places,
         return;
     }
     const float rowHeight = p.bounds.size.y / float(max(p.state.maxField, 1u));
-    AoCInstance inst;
-
     if (slot >= p.state.maxField) {
-        // ---- the places shown on the board: a band behind the bars and a marker down the left
-        // edge (at least 3 units tall, so it stays visible when the field is hundreds deep) ----
-        const float rows = float(min(p.state.boardSize, p.state.racers));
-        const float top = p.bounds.origin.y - p.state.windowTop * rowHeight;
-        const float height = rows * rowHeight;
-        const float fade = p.state.racers == 0 ? 0.0f : 1.0f - 0.6f * p.motion.highlight;
-        if (slot == p.state.maxField) {
-            inst.position = float3(p.bounds.origin.x + p.bounds.size.x * 0.5f, top - height * 0.5f, -0.6f);
-            inst.scale = float3(p.bounds.size.x + 3.0f, height + 0.6f, 0.2f);
-            inst.color = float4(1.0f, 1.0f, 1.0f, 0.12f * fade);
-        } else {
-            const float marker = max(height, 3.0f);
-            // Keep the marker inside the map when the window is at its top or bottom edge.
-            const float center = clamp(top - height * 0.5f, p.bounds.origin.y - p.bounds.size.y + marker * 0.5f,
-                                       p.bounds.origin.y - marker * 0.5f);
-            inst.position = float3(p.bounds.origin.x - 2.2f, center, 0.0f);
-            inst.scale = float3(1.2f, marker, 1.0f);
-            inst.color = float4(kWhite, 0.85f * fade);
-        }
-        out[slot] = inst;
+        out[slot] = minimapBracket(slot, rowHeight, p);
         return;
     }
     if (slot >= p.state.racers) {
-        inst.position = float3(0.0f);
-        inst.scale = float3(0.0f);
-        inst.color = float4(0.0f);
-        out[slot] = inst;
+        out[slot] = hiddenInst();
         return;
     }
 
-    // Draws so far: binary search for the first draw after `line`.
     const uint begin = drawStart[slot];
-    uint lo = begin;
-    uint hi = drawStart[slot + 1];
-    while (lo < hi) {
-        const uint mid = (lo + hi) / 2;
-        if (draws[mid] <= p.state.line) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+    const uint lo = drawsUpToLine(begin, drawStart[slot + 1], p.state.line, draws);
     const uint count = lo - begin;
-    const uint firstDraw = draws[begin];
-    const float x = (p.state.time - float(draws[lo - 1])) / p.motion.popSteps;  // latest draw's flash
+    const float x = (p.state.time - float(draws[lo - 1])) / p.motion.popSteps;
     const bool flashing = x >= 0.0f && x < 1.0f;
-
-    // Eased place: each change at line j eases in over overtakeSteps from time j (as on the board).
-    const int window = int(ceil(p.motion.overtakeSteps));
-    const int first = int(p.state.line) - window;
-    float place = placeAfter(first - 1, slot, firstDraw, places, placeStart, field);
-    float previous = place;
-    for (int j = max(first, 0); j <= int(p.state.line); ++j) {
-        const float next = placeAfter(j, slot, firstDraw, places, placeStart, field);
-        place += (next - previous) * smoothstep(0.0f, 1.0f, (p.state.time - float(j)) / p.motion.overtakeSteps);
-        previous = next;
-    }
+    const float place = easedMinimapPlace(slot, draws[begin], places, placeStart, field, p);
 
     const float unit = p.bounds.size.x / float(max(p.state.maxCount, 1u));
     const float grow = flashing ? aoc::easeOutBack(aoc::linear(x, 0.0f, 0.5f)) : 1.0f;
     const float length = max((float(count - 1) + grow) * unit, 0.4f);
-    const bool onBoard =
-        place > p.state.windowTop - 0.5f && place < p.state.windowTop + float(p.state.boardSize) - 0.5f;
-    const bool answer = p.state.part == 1 ? place < 3.0f : place > float(p.state.racers) - 3.5f;
-    float3 color =
-        answer || place < 3.0f ? standingsColor(place, p.state.part, p.state.racers) : kField * (onBoard ? 1.0f : 0.6f);
-    color *= mix(1.0f, answer ? 1.0f : 0.35f, p.motion.highlight);
+    float3 color = minimapBarColor(place, p);
     float z = 0.0f;
     if (flashing) {
         const float f = (1.0f - x) * (1.0f - x);
         color = mix(color, float3(1.0f), f);
         z = 2.0f * f;
     }
+    AoCInstance inst;
     inst.position = float3(p.bounds.origin.x + length * 0.5f, p.bounds.origin.y - (place + 0.5f) * rowHeight, z);
-    // A flash thickens the bar by a fixed amount: visible in a field of hundreds, not bloated in a
-    // field of six.
     const float thickness = max(rowHeight * 0.85f, 0.06f) + (flashing ? 1.2f * (1.0f - x) : 0.0f);
     inst.scale = float3(length, thickness, 0.6f);
     inst.color = float4(color, 1.0f);
@@ -425,6 +447,132 @@ uint digitAt64(ulong value, uint index, uint digits) {
     return uint(value % 10);
 }
 
+struct FinaleLayout {
+    uint digits[3];
+    uint start[5];
+    float advance;
+    float left;
+    float squeeze;
+    float squashX;
+    float stretch;
+    float burst;
+};
+
+FinaleLayout makeFinaleLayout(constant Day01FinaleParams& p) {
+    FinaleLayout lay;
+    lay.digits[0] = digitCount(p.ids[0]);
+    lay.digits[1] = digitCount(p.ids[1]);
+    lay.digits[2] = digitCount(p.ids[2]);
+    lay.start[0] = 0;
+    lay.start[1] = lay.digits[0] + 1;
+    lay.start[2] = lay.digits[0] + 3;
+    lay.start[3] = lay.digits[0] + lay.digits[1] + 4;
+    lay.start[4] = lay.digits[0] + lay.digits[1] + 6;
+    lay.advance = kAdvance * kEquationScale;
+    const float chars = float(lay.digits[0] + lay.digits[1] + lay.digits[2] + 6);
+    lay.left = p.centerX - (chars * lay.advance - kEquationScale) * 0.5f;
+    const float f = p.progress;
+    lay.squeeze = 1.0f - pow(aoc::linear(f, kSmash, kImpact), 3.0f);
+    const float squash = aoc::linear(f, kImpact - 0.035f, kImpact);
+    lay.squashX = 1.0f - 0.5f * squash;
+    lay.stretch = 1.0f + 0.4f * squash;
+    lay.burst = aoc::linear(f, kImpact, 0.9f);
+    return lay;
+}
+
+float3 smashTarget(uint slot, uint firstSlot, float span, uint pixel, FinaleLayout lay, constant Day01FinaleParams& p) {
+    float3 to = float3(lay.left + float(slot) * lay.advance, p.topY, 0.0f) + glyphOffset(pixel) * kEquationScale;
+    const float center = lay.left + (float(firstSlot) + span * 0.5f) * lay.advance - kEquationScale * 0.5f;
+    to.x = p.centerX + (center - p.centerX) * lay.squeeze + (to.x - center) * lay.squashX;
+    to.y = p.topY + (to.y - p.topY) * lay.stretch;
+    return to;
+}
+
+AoCInstance applyBurst(uint i, float3 pos, float size, float3 color, float burst) {
+    if (burst > 0.0f) {
+        pos += burstDirection(i * 2654435761u) * aoc::easeOutCubic(burst) * 34.0f;
+        pos.y -= 18.0f * burst * burst;
+        size *= 1.0f - burst;
+        color = mix(color, aoc::idColor(i), burst);
+    }
+    return glyphInst(pos, size, color, 1.0f);
+}
+
+AoCInstance finaleTokenInst(uint i, uint pixel, FinaleLayout lay, constant Day01FinaleParams& p) {
+    const uint k = i / (DAY01_ID_DIGITS * DAY01_GLYPH_PIXELS);
+    const uint d = (i / DAY01_GLYPH_PIXELS) % DAY01_ID_DIGITS;
+    if (d >= lay.digits[k] || p.progress >= 0.9f || !glyph(digitAt(p.ids[k], d, lay.digits[k]), pixel)) {
+        return hiddenInst();
+    }
+    const float3 from =
+        float3(float(p.idDigits - lay.digits[k] + d) * kAdvance, -p.rows[k] * p.rowHeight, 0.0f) + glyphOffset(pixel);
+    const float3 to = smashTarget(lay.start[2 * k] + d, lay.start[2 * k], float(lay.digits[k]), pixel, lay, p);
+    const float lift = kLiftOff + 0.05f * float(k);
+    const float fly = aoc::phase(p.progress, lift, kArrived - 0.1f + 0.05f * float(k));
+    float3 pos = mix(from, to, fly);
+    pos.z += 10.0f * sin(M_PI_F * fly);
+    pos.y += 6.0f * sin(M_PI_F * fly);
+    const float3 color = p.part == 1 ? mix(kWhite, medalColor(p.medals[k]), 0.75f) : mix(kWhite, kDarkGrey, 0.45f);
+    return applyBurst(i, pos, mix(1.0f, kEquationScale, fly), color, lay.burst);
+}
+
+AoCInstance finaleTimesInst(uint i, uint xIdx, uint pixel, FinaleLayout lay, constant Day01FinaleParams& p) {
+    const float appear = aoc::easeOutBack(aoc::linear(p.progress, kTimesIn, kTimesIn + 0.1f)) *
+                         (1.0f - aoc::linear(p.progress, kSmash, kSmash + 0.08f));
+    if (!aoc::glyphPixel(uchar('x'), pixel % 5, pixel / 5) || appear <= 0.0f) {
+        return hiddenInst();
+    }
+    const uint slot = lay.start[2 * xIdx + 1];
+    const float3 pos = smashTarget(slot, slot, 1.0f, pixel, lay, p);
+    return applyBurst(i, pos, kEquationScale * appear, kWhite, lay.burst);
+}
+
+AoCInstance finaleProductInst(uint d, uint pixel, constant Day01FinaleParams& p) {
+    const ulong product = (ulong(p.productHi) << 32) | ulong(p.productLo);
+    const uint total = digitCount64(product);
+    if (p.progress < kImpact || d >= total || !glyph(digitAt64(product, d, total), pixel)) {
+        return hiddenInst();
+    }
+    const float f = p.progress;
+    const float grow = aoc::easeOutBack(aoc::linear(f, kImpact, kProductIn));
+    const float wobble = aoc::springBack(aoc::linear(f, kProductIn, 1.0f));
+    const float scale = kProductScale * grow * (1.0f + 0.18f * wobble);
+    const float hopAt = kProductIn + 0.012f * float(d);
+    const float hop = sin(M_PI_F * aoc::linear(f, hopAt, hopAt + 0.06f));
+    const float width = float(total) * kAdvance * scale;
+    float3 pos = float3(p.centerX - width * 0.5f + float(d) * kAdvance * scale, p.topY - 3.0f + 3.0f * hop, 0.0f) +
+                 glyphOffset(pixel) * scale;
+    pos.z += 6.0f * (1.0f - aoc::linear(f, kImpact, 0.9f));
+    return glyphInst(pos, scale, mix(float3(1.0f), kGold, aoc::linear(f, kImpact, kProductIn)), 1.0f);
+}
+
+AoCInstance finaleFlashInst(constant Day01FinaleParams& p) {
+    const float t = aoc::linear(p.progress, kImpact - 0.02f, 0.86f);
+    if (t <= 0.0f || t >= 1.0f) {
+        return hiddenInst();
+    }
+    const float grow = aoc::easeOutCubic(t);
+    AoCInstance inst;
+    inst.position = float3(p.centerX, p.topY + 4.0f, 2.0f);
+    inst.scale = float3(10.0f + 90.0f * grow, 6.0f + 30.0f * grow, 0.5f);
+    inst.color = float4(1.0f, 0.95f, 0.8f, 0.55f * (1.0f - t));
+    return inst;
+}
+
+AoCInstance finaleSparkInst(uint k, constant Day01FinaleParams& p) {
+    const float t = aoc::linear(p.progress, kImpact, 1.0f);
+    if (t <= 0.0f || t >= 1.0f) {
+        return hiddenInst();
+    }
+    const uint h = aoc::hash(k * 977u + 11u);
+    const float angle = (float(k) + float(h & 0xffu) / 255.0f) / float(DAY01_FINALE_SPARKS) * 2.0f * M_PI_F;
+    const float reach = 26.0f + 14.0f * float((h >> 8) & 0xffu) / 255.0f;
+    float3 pos = float3(p.centerX, p.topY + 4.0f, 3.0f) +
+                 float3(cos(angle), 0.6f * sin(angle), 0.4f) * aoc::easeOutCubic(t) * reach;
+    pos.y -= 14.0f * t * t;
+    return glyphInst(pos, 1.6f * (1.0f - t), aoc::idColor(k * 13u + 5u), 1.0f);
+}
+
 }  // namespace
 
 [[kernel]] void day01_finale(device AoCInstance* out [[buffer(0)]], constant Day01FinaleParams& p [[buffer(1)]],
@@ -432,156 +580,25 @@ uint digitAt64(ulong value, uint index, uint digits) {
     if (i >= DAY01_FINALE_ELEMENTS) {
         return;
     }
-    AoCInstance inst;
-    inst.position = float3(0.0f);
-    inst.scale = float3(0.0f);
-    inst.color = float4(0.0f);
-    const float f = p.progress;
-    if (f < kLiftOff) {
-        out[i] = inst;
+    if (p.progress < kLiftOff) {
+        out[i] = hiddenInst();
         return;
     }
-
-    // Equation layout in characters: a _ x _ b _ x _ c.
-    uint digits[3];
-    for (uint k = 0; k < 3; ++k) {
-        digits[k] = digitCount(p.ids[k]);
-    }
-    const uint start[5] = {0, digits[0] + 1, digits[0] + 3, digits[0] + digits[1] + 4, digits[0] + digits[1] + 6};
-    const float advance = kAdvance * kEquationScale;
-    const float chars = float(digits[0] + digits[1] + digits[2] + 6);
-    const float left = p.centerX - (chars * advance - kEquationScale) * 0.5f;
-    // Smash: each number moves as a block toward the center, faster and faster, and squashes
-    // sideways (stretching up) just before impact.
-    const float squeeze = 1.0f - pow(aoc::linear(f, kSmash, kImpact), 3.0f);
-    const float squash = aoc::linear(f, kImpact - 0.035f, kImpact);
-    const float squashX = 1.0f - 0.5f * squash;
-    const float stretch = 1.0f + 0.4f * squash;
-    const float burst = aoc::linear(f, kImpact, 0.9f);
-
+    const FinaleLayout lay = makeFinaleLayout(p);
     const uint tokenEnd = 3 * DAY01_ID_DIGITS * DAY01_GLYPH_PIXELS;
     const uint timesEnd = tokenEnd + 2 * DAY01_GLYPH_PIXELS;
     const uint productEnd = timesEnd + DAY01_PRODUCT_DIGITS * DAY01_GLYPH_PIXELS;
     const uint pixel = i % DAY01_GLYPH_PIXELS;
 
-    float3 pos;
-    float size;
-    float3 color;
-    float alpha = 1.0f;
-
-    if (i < timesEnd) {
-        uint glyphChar;
-        uint slot;
-        float span;  // characters in this token, to find its center
-        float appear;
-        float3 from = float3(0.0f);
-        bool isToken = i < tokenEnd;
-        uint k = 0;
-        if (isToken) {
-            k = i / (DAY01_ID_DIGITS * DAY01_GLYPH_PIXELS);
-            const uint d = (i / DAY01_GLYPH_PIXELS) % DAY01_ID_DIGITS;
-            if (d >= digits[k] || f >= 0.9f) {
-                out[i] = inst;
-                return;
-            }
-            glyphChar = '0' + digitAt(p.ids[k], d, digits[k]);
-            slot = start[2 * k] + d;
-            span = float(digits[k]);
-            // Exactly where the board drew this digit (right-aligned in idDigits slots).
-            from = float3(float(p.idDigits - digits[k] + d) * kAdvance, -p.rows[k] * p.rowHeight, 0.0f) +
-                   glyphOffset(pixel);
-            appear = 1.0f;
-        } else {
-            const uint x = (i - tokenEnd) / DAY01_GLYPH_PIXELS;
-            glyphChar = 'x';
-            slot = start[2 * x + 1];
-            span = 1.0f;
-            appear = aoc::easeOutBack(aoc::linear(f, kTimesIn, kTimesIn + 0.1f)) *
-                     (1.0f - aoc::linear(f, kSmash, kSmash + 0.08f));
-        }
-        if (!aoc::glyphPixel(uchar(glyphChar), pixel % 5, pixel / 5) || appear <= 0.0f) {
-            out[i] = inst;
-            return;
-        }
-        float3 to = float3(left + float(slot) * advance, p.topY, 0.0f) + glyphOffset(pixel) * kEquationScale;
-        const float first = float(isToken ? start[2 * k] : slot);
-        const float center = left + (first + span * 0.5f) * advance - kEquationScale * 0.5f;
-        to.x = p.centerX + (center - p.centerX) * squeeze + (to.x - center) * squashX;
-        to.y = p.topY + (to.y - p.topY) * stretch;
-        if (isToken) {
-            // Staggered flight with an arc toward the viewer.
-            const float lift = kLiftOff + 0.05f * float(k);
-            const float fly = aoc::phase(f, lift, kArrived - 0.1f + 0.05f * float(k));
-            pos = mix(from, to, fly);
-            pos.z += 10.0f * sin(M_PI_F * fly);
-            pos.y += 6.0f * sin(M_PI_F * fly);
-            size = mix(1.0f, kEquationScale, fly);
-            color = p.part == 1 ? mix(kWhite, medalColor(p.medals[k]), 0.75f) : mix(kWhite, kDarkGrey, 0.45f);
-        } else {
-            pos = to;
-            size = kEquationScale * appear;
-            color = kWhite;
-        }
-        // Impact: every pixel flies apart and falls.
-        if (burst > 0.0f) {
-            pos += burstDirection(i * 2654435761u) * aoc::easeOutCubic(burst) * 34.0f;
-            pos.y -= 18.0f * burst * burst;
-            size *= 1.0f - burst;
-            color = mix(color, aoc::idColor(i), burst);
-        }
+    if (i < tokenEnd) {
+        out[i] = finaleTokenInst(i, pixel, lay, p);
+    } else if (i < timesEnd) {
+        out[i] = finaleTimesInst(i, (i - tokenEnd) / DAY01_GLYPH_PIXELS, pixel, lay, p);
     } else if (i < productEnd) {
-        // ---- the product: drops in out of the flash, overshoots, wobbles, digit wave ----
-        const ulong product = (ulong(p.productHi) << 32) | ulong(p.productLo);
-        const uint total = digitCount64(product);
-        const uint d = (i - timesEnd) / DAY01_GLYPH_PIXELS;
-        if (f < kImpact || d >= total || !glyph(digitAt64(product, d, total), pixel)) {
-            out[i] = inst;
-            return;
-        }
-        const float grow = aoc::easeOutBack(aoc::linear(f, kImpact, kProductIn));
-        const float wobble = aoc::springBack(aoc::linear(f, kProductIn, 1.0f));
-        const float scale = kProductScale * grow * (1.0f + 0.18f * wobble);
-        const float hopAt = kProductIn + 0.012f * float(d);
-        const float hop = sin(M_PI_F * aoc::linear(f, hopAt, hopAt + 0.06f));
-        const float width = float(total) * kAdvance * scale;
-        pos = float3(p.centerX - width * 0.5f + float(d) * kAdvance * scale, p.topY - 3.0f + 3.0f * hop, 0.0f) +
-              glyphOffset(pixel) * scale;
-        pos.z += 6.0f * (1.0f - aoc::linear(f, kImpact, 0.9f));
-        size = scale;
-        color = mix(float3(1.0f), kGold, aoc::linear(f, kImpact, kProductIn));
+        out[i] = finaleProductInst((i - timesEnd) / DAY01_GLYPH_PIXELS, pixel, p);
     } else if (i == productEnd) {
-        // ---- impact flash ----
-        const float t = aoc::linear(f, kImpact - 0.02f, 0.86f);
-        if (t <= 0.0f || t >= 1.0f) {
-            out[i] = inst;
-            return;
-        }
-        const float grow = aoc::easeOutCubic(t);
-        inst.position = float3(p.centerX, p.topY + 4.0f, 2.0f);
-        inst.scale = float3(10.0f + 90.0f * grow, 6.0f + 30.0f * grow, 0.5f);
-        inst.color = float4(1.0f, 0.95f, 0.8f, 0.55f * (1.0f - t));
-        out[i] = inst;
-        return;
+        out[i] = finaleFlashInst(p);
     } else {
-        // ---- confetti from the impact ----
-        const uint k = i - productEnd - 1;
-        const float t = aoc::linear(f, kImpact, 1.0f);
-        if (t <= 0.0f || t >= 1.0f) {
-            out[i] = inst;
-            return;
-        }
-        const uint h = aoc::hash(k * 977u + 11u);
-        const float angle = (float(k) + float(h & 0xffu) / 255.0f) / float(DAY01_FINALE_SPARKS) * 2.0f * M_PI_F;
-        const float reach = 26.0f + 14.0f * float((h >> 8) & 0xffu) / 255.0f;
-        pos = float3(p.centerX, p.topY + 4.0f, 3.0f) +
-              float3(cos(angle), 0.6f * sin(angle), 0.4f) * aoc::easeOutCubic(t) * reach;
-        pos.y -= 14.0f * t * t;
-        size = 1.6f * (1.0f - t);
-        color = aoc::idColor(k * 13u + 5u);
+        out[i] = finaleSparkInst(i - productEnd - 1, p);
     }
-
-    inst.position = pos;
-    inst.scale = float3(0.92f, 0.92f, 1.4f) * size;
-    inst.color = float4(color, alpha);
-    out[i] = inst;
 }

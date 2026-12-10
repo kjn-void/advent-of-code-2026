@@ -453,9 +453,18 @@ AoCInstance label(uint k, thread const Map& map) {
                float3(1.0f, 0.97f, 0.88f));
 }
 
-/// Box `k` of a letter in the name that pops up over a location as it is added: the letter's share of
-/// the dark plate, then 35 pixels (translucent boxes are drawn in order, so the plate goes first).
-/// The floating locations come in their hundreds, so theirs are small and quick and have no plate.
+bool nameTagHidden(uint k, Day07Letter letter, bool isMinor, bool stays, float age, float leave) {
+    constexpr float kFade = 0.35f;
+    if (age <= 0.0f || (!stays && age >= leave + kFade)) {
+        return true;
+    }
+    if (k == 0) {
+        return isMinor;
+    }
+    return !aoc::glyphPixel(uchar(letter.character), (k - 1) % 5u, (k - 1) / 5u);
+}
+
+/// Box `k` of a letter in the name that pops up over a location as it is added.
 AoCInstance nameTag(uint k, Day07Letter letter, thread const Map& map) {
     constexpr float kGrow = 0.10f;
     constexpr float kSettle = 0.65f;
@@ -467,54 +476,57 @@ AoCInstance nameTag(uint k, Day07Letter letter, thread const Map& map) {
     const float leave = isMinor ? 0.35f : 1.0f;
     const float age = map.p.timeline.time - map.nodes[letter.node].placed;
 
-    if (age <= 0.0f || (!stays && age >= leave + kFade)) {
+    if (nameTagHidden(k, letter, isMinor, stays, age, leave)) {
         return hidden();
     }
 
-    const bool isPlate = k == 0;
-    const uint pixelIndex = isPlate ? 0 : k - 1;
-    const uint col = pixelIndex % 5u;
-    const uint row = pixelIndex / 5u;
-
-    if (isPlate ? isMinor : !aoc::glyphPixel(uchar(letter.character), col, row)) {
-        return hidden();
-    }
-
-    // Bursts out too big, springs back to size, fades away.
     const float bounce = 1.0f + kOvershoot * aoc::springBack(aoc::linear(age, kGrow, kSettle));
     const float alpha = stays ? 1.0f : 1.0f - aoc::phase(age, leave, leave + kFade);
     const float pixel = (isMinor ? 0.5f : 1.0f) * kNamePixel * bounce * aoc::linear(age, 0.0f, kGrow);
-
-    // Every tag has its own height, so that one covers another instead of mixing with it. The goal's
-    // is in front, clear of what comes up there.
     const float lift = 2.4f + 1.2f * aoc::easeOutCubic(saturate(age / kSettle)) + 2.5f * random(letter.node);
     const float3 center = map.at(letter.node) + float3(0.0f, lift, isGoal ? 6.0f : -1.2f);
     const float left = float(letter.index * 6u) - float(letter.length * 6u - 2u) * 0.5f;
 
-    if (isPlate) {
+    if (k == 0) {
         const float3 offset = float3(left + 2.0f, -0.8f, 0.0f);
-
         return box(center + offset * pixel, float3(6.0f, 0.4f, 9.0f) * pixel, float3(0.015f, 0.015f, 0.02f), alpha);
     }
 
-    const float3 offset = float3(left + float(col), 0.0f, float(row) - 3.0f);
+    const uint pixelIndex = k - 1;
+    const float3 offset = float3(left + float(pixelIndex % 5u), 0.0f, float(pixelIndex / 5u) - 3.0f);
     const float3 color = mix(float3(1.0f, 0.97f, 0.88f), kGold, aoc::phase(age, kGrow, kSettle));
-
     return box(center + offset * pixel, float3(0.95f, 0.8f, 0.95f) * pixel, color, alpha);
+}
+
+AoCInstance goalOverlayBox(uint i, uint prizes, uint crosses, uint sparks, uint beacons, uint plates, uint labels,
+                           uint tags, uint end, const device Day07Letter* letters, thread const Map& map) {
+    if (i < crosses) {
+        return prize(i - prizes, map);
+    }
+    if (i < sparks) {
+        return cross(i - crosses, map);
+    }
+    if (i < beacons) {
+        return spark(i - sparks, map);
+    }
+    if (i < plates) {
+        return beacon(map);
+    }
+    if (i < labels) {
+        return labelPlate(map);
+    }
+    if (i < tags) {
+        return label(i - labels, map);
+    }
+    if (i < end) {
+        const uint k = i - tags;
+        return nameTag(k % DAY07_LETTER_BOXES, letters[map.p.ranges.letterFirst + k / DAY07_LETTER_BOXES], map);
+    }
+    return hidden();
 }
 
 }  // namespace
 
-/// Writes every instance of the scene (layout in Day07Types.h).
-///
-/// Inputs (from `Day07Scene.update`):
-///   nodes     [buffer(0)]  Both parts' locations: place, timing and flags.
-///   arms      [buffer(1)]  Both parts' rules, one entry per source: streams and springs.
-///   beads     [buffer(2)]  The drops and coils along every arm.
-///   frames    [buffer(3)]  Part 2's keyframes: `p.keyframes + 1` rows of `p.nodeCount` positions.
-///   instances [buffer(4)]  Output.
-///   p         [buffer(5)]  `Day07VizParams`: the time, and which nodes, beads and letters the part uses.
-///   letters   [buffer(6)]  The letters of both parts' name tags.
 [[kernel]] void day07_instances(const device Day07Node* nodes [[buffer(0)]], const device Day07Arm* arms [[buffer(1)]],
                                 const device Day07Bead* beads [[buffer(2)]], const device float2* frames [[buffer(3)]],
                                 device AoCInstance* instances [[buffer(4)]], constant Day07VizParams& p [[buffer(5)]],
@@ -530,34 +542,16 @@ AoCInstance nameTag(uint k, Day07Letter letter, thread const Map& map) {
     const uint tags = labels + DAY07_LABEL_CHARS * 35u;
     const uint end = tags + p.ranges.letterCount * DAY07_LETTER_BOXES;
     const Map map = {nodes, arms, frames, p};
-    AoCInstance out = hidden();
 
     if (i < locations) {
-        out = ground(i, map);
+        instances[i] = ground(i, map);
     } else if (i < firstBead) {
-        out = location(p.ranges.nodeFirst + i - locations, map);
+        instances[i] = location(p.ranges.nodeFirst + i - locations, map);
     } else if (i < prizes) {
         const Day07Bead bead = beads[p.ranges.beadFirst + i - firstBead];
         const Day07Arm arm = arms[bead.arm];
-
-        out = arm.isSpring != 0 ? springBead(bead, arm, map) : lavaBead(bead, arm, i, map);
-    } else if (i < crosses) {
-        out = prize(i - prizes, map);
-    } else if (i < sparks) {
-        out = cross(i - crosses, map);
-    } else if (i < beacons) {
-        out = spark(i - sparks, map);
-    } else if (i < plates) {
-        out = beacon(map);
-    } else if (i < labels) {
-        out = labelPlate(map);
-    } else if (i < tags) {
-        out = label(i - labels, map);
-    } else if (i < end) {
-        const uint k = i - tags;
-
-        out = nameTag(k % DAY07_LETTER_BOXES, letters[p.ranges.letterFirst + k / DAY07_LETTER_BOXES], map);
+        instances[i] = arm.isSpring != 0 ? springBead(bead, arm, map) : lavaBead(bead, arm, i, map);
+    } else {
+        instances[i] = goalOverlayBox(i, prizes, crosses, sparks, beacons, plates, labels, tags, end, letters, map);
     }
-
-    instances[i] = out;
 }

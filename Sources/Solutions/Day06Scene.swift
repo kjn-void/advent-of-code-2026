@@ -223,41 +223,7 @@ final class Day06Scene: VisualizationScene {
         var planeLines: [Day06Line] = []
         params.timeline.flipStart = Float(leadIn)
         if let located {
-            let orientation = result.grid.orientation
-            let swapAxes = orientation & 1 != 0
-            let mirror = SIMD2<Int32>(orientation & 2 != 0 ? -1 : 1, orientation & 4 != 0 ? -1 : 1)
-            // Columns of the matrix taking grid steps (row, col) to coordinate steps.
-            let first = SIMD2<Int32>(swapAxes ? 0 : 1, swapAxes ? 1 : 0) &* mirror
-            let second = SIMD2<Int32>(swapAxes ? 1 : 0, swapAxes ? 0 : 1) &* mirror
-            params.transform.flags =
-                first.x * second.y - second.x * first.y < 0 ? DAY06_TRANSFORM_FLIPPED : 0
-            params.transform.turn = atan2(Float(first.y), Float(first.x))
-            params.transform.spacing = Float(result.grid.spacing)
-            let spacing = Float(result.grid.spacing)
-            let center =
-                SIMD2<Float>(Float(result.grid.offsetX), Float(result.grid.offsetY))
-                + spacing * params.board.halfSide
-                * SIMD2(Float(first.x + second.x), Float(first.y + second.y))
-            let pegs = located.anchors.map { SIMD2(Float($0.x), Float($0.y)) - center }
-            params.transform.pegs = (pegs[0], pegs[1], pegs[2])
-            params.labels.targetText = SceneUtil.pack(located.answer)
-            let reach = spacing * params.board.halfSide + 6
-            for (axis, alongZ) in [(0, UInt32(1)), (1, UInt32(0))] {
-                let low = Int(((center[axis] - reach) / 10).rounded(.up))
-                let high = Int(((center[axis] + reach) / 10).rounded(.down))
-                for tick in stride(from: low, through: high, by: 1)
-                where planeLines.count < Int(DAY06_MAX_LINES) {
-                    let text = SceneUtil.pack(String(tick * 10).prefix(Int(DAY06_TICK_CHARS)))
-                    planeLines.append(
-                        Day06Line(
-                            text: text,
-                            at: Float(tick * 10) - center[axis],
-                            alongZ: alongZ,
-                            pad: (0, 0)
-                        )
-                    )
-                }
-            }
+            planeLines = applyLocatedPlane(params: &params, result: result, located: located)
         }
         let flipped = params.transform.flags & DAY06_TRANSFORM_FLIPPED != 0
         params.timeline.turnStart = params.timeline.flipStart + (flipped ? 2.5 : 0)
@@ -267,6 +233,61 @@ final class Day06Scene: VisualizationScene {
         params.timeline.revealStart = params.timeline.settleStart + 1
         params.board.lines = UInt32(planeLines.count)
         return planeLines
+    }
+
+    nonisolated private static func applyLocatedPlane(
+        params: inout Day06VizParams,
+        result: Day06Result,
+        located: Located
+    ) -> [Day06Line] {
+        let (first, second) = gridBasis(orientation: result.grid.orientation)
+        params.transform.flags =
+            first.x * second.y - second.x * first.y < 0 ? DAY06_TRANSFORM_FLIPPED : 0
+        params.transform.turn = atan2(Float(first.y), Float(first.x))
+        let spacing = Float(result.grid.spacing)
+        params.transform.spacing = spacing
+        let center =
+            SIMD2<Float>(Float(result.grid.offsetX), Float(result.grid.offsetY))
+            + spacing * params.board.halfSide
+            * SIMD2(Float(first.x + second.x), Float(first.y + second.y))
+        let pegs = located.anchors.map { SIMD2(Float($0.x), Float($0.y)) - center }
+        params.transform.pegs = (pegs[0], pegs[1], pegs[2])
+        params.labels.targetText = SceneUtil.pack(located.answer)
+        return gridCoordinateLines(center: center, reach: spacing * params.board.halfSide + 6)
+    }
+
+    nonisolated private static func gridBasis(
+        orientation: UInt32
+    ) -> (first: SIMD2<Int32>, second: SIMD2<Int32>) {
+        let swapAxes = orientation & 1 != 0
+        let mirror = SIMD2<Int32>(orientation & 2 != 0 ? -1 : 1, orientation & 4 != 0 ? -1 : 1)
+        let first = SIMD2<Int32>(swapAxes ? 0 : 1, swapAxes ? 1 : 0) &* mirror
+        let second = SIMD2<Int32>(swapAxes ? 1 : 0, swapAxes ? 0 : 1) &* mirror
+        return (first, second)
+    }
+
+    nonisolated private static func gridCoordinateLines(
+        center: SIMD2<Float>,
+        reach: Float
+    ) -> [Day06Line] {
+        var lines: [Day06Line] = []
+        for (axis, alongZ) in [(0, UInt32(1)), (1, UInt32(0))] {
+            let low = Int(((center[axis] - reach) / 10).rounded(.up))
+            let high = Int(((center[axis] + reach) / 10).rounded(.down))
+            for tick in stride(from: low, through: high, by: 1)
+            where lines.count < Int(DAY06_MAX_LINES) {
+                let text = SceneUtil.pack(String(tick * 10).prefix(Int(DAY06_TICK_CHARS)))
+                lines.append(
+                    Day06Line(
+                        text: text,
+                        at: Float(tick * 10) - center[axis],
+                        alongZ: alongZ,
+                        pad: (0, 0)
+                    )
+                )
+            }
+        }
+        return lines
     }
 
     /// Frame first (corners, then the edges), then each ring inward, each ring clockwise.

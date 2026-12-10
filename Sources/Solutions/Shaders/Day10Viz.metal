@@ -17,11 +17,11 @@ using namespace metal;
 
 namespace {
 
-// Arctic twilight palette: frosted ice crystals, glacial slate, warm amber shelters, vibrant rovers.
-constant float3 kIceWallDark = float3(0.32f, 0.56f, 0.78f);
-constant float3 kIceWallLight = float3(0.76f, 0.90f, 1.00f);
-constant float3 kIceFloorA = float3(0.06f, 0.11f, 0.17f);
-constant float3 kIceFloorB = float3(0.08f, 0.14f, 0.21f);
+// Arctic twilight palette: frosted time crystals, glacial slate, warm shelters, vibrant robots.
+constant float3 kCrystalDark = float3(0.32f, 0.56f, 0.78f);
+constant float3 kCrystalLight = float3(0.76f, 0.90f, 1.00f);
+constant float3 kPathFloorA = float3(0.06f, 0.11f, 0.17f);
+constant float3 kPathFloorB = float3(0.08f, 0.14f, 0.21f);
 constant float3 kSlabBody = float3(0.035f, 0.065f, 0.11f);
 constant float3 kSlabRim = float3(0.22f, 0.58f, 0.85f);
 constant float3 kFrostCyan = float3(0.18f, 0.85f, 1.00f);
@@ -34,7 +34,7 @@ constant float3 kTreads = float3(0.10f, 0.12f, 0.15f);
 constant float3 kLabelPlate = float3(0.025f, 0.045f, 0.08f);
 constant float3 kLabelInk = float3(1.00f, 0.97f, 0.86f);
 
-constant float3 kRoverColors[12] = {
+constant float3 kRobotColors[12] = {
     float3(1.00f, 0.36f, 0.26f),  // coral
     float3(1.00f, 0.76f, 0.18f),  // amber
     float3(0.38f, 0.95f, 0.42f),  // lime
@@ -99,11 +99,10 @@ float regionStepProgress(Day10VizChapter ch, uint part, float time) {
     return slow + ((u - kSplit) / (1.0f - kSplit)) * (float(total) - slow);
 }
 
-/// Evaluates whether any rover in `region` is slamming into wall `(col, row)` right now (Part 2).
-float wallBumpStrength(uint col, uint row, Day10VizRegion region, const device Day10VizRover* rovers,
-                       const device ushort* roverCells, const device uchar* moves, float stepPos) {
+/// Evaluates whether any robot in `region` is slamming into crystal `(col, row)` right now (Part 2).
+float crystalBumpStrength(uint col, uint row, Day10VizRegion region, const device Day10VizRobot* robots,
+                          const device ushort* robotCells, const device uchar* moves, float stepPos) {
     const uint totalMoves = region.chapter.moveCount;
-
     if (totalMoves == 0u || stepPos <= 0.0f || stepPos >= float(totalMoves)) {
         return 0.0f;
     }
@@ -117,16 +116,13 @@ float wallBumpStrength(uint col, uint row, Day10VizRegion region, const device D
     const uint rCount = region.island.robotCount;
 
     for (uint k = 0; k < rCount; ++k) {
-        const Day10VizRover rv = rovers[rStart + k];
-        const uint fromCell = uint(roverCells[rv.pathOffset + step]);
-        const uint toCell = uint(roverCells[rv.pathOffset + step + 1u]);
-
+        const Day10VizRobot rb = robots[rStart + k];
+        const uint fromCell = uint(robotCells[rb.pathOffset + step]);
+        const uint toCell = uint(robotCells[rb.pathOffset + step + 1u]);
         if (fromCell != toCell) {
             continue;
         }
-
         const int2 hit = int2(int(fromCell % width), int(fromCell / width)) + delta;
-
         if (hit.x == int(col) && hit.y == int(row)) {
             return sin(M_PI_F * saturate(frac));
         }
@@ -134,10 +130,54 @@ float wallBumpStrength(uint col, uint row, Day10VizRegion region, const device D
     return 0.0f;
 }
 
-/// One cell of the glacial maze: frosted crystal wall, icy floor with BFS/trail glow, or shelter pad.
+AoCInstance crystalCellBox(uint cellIdx, uint rIdx, uint col, uint row, float2 pos, float dim, float stepPos,
+                           Day10VizRegion reg, const device Day10VizRobot* robots, const device ushort* robotCells,
+                           const device uchar* moves, constant Day10VizParams& p) {
+    float height = 1.05f + 0.55f * random01(cellIdx * 7919u + 17u);
+    float3 color = mix(kCrystalDark, kCrystalLight, 0.30f + 0.55f * random01(cellIdx * 2971u + 53u));
+    const bool runningP2 = p.counts.part == 2u && p.counts.activeRegion == rIdx &&
+                           p.counts.time >= reg.chapter.runStart && p.counts.time <= reg.chapter.runEnd;
+    if (runningP2) {
+        const float bump = crystalBumpStrength(col, row, reg, robots, robotCells, moves, stepPos);
+        if (bump > 0.0f) {
+            color = mix(color, kSparkWhite, 0.85f * bump);
+            height += 0.35f * bump;
+        }
+    }
+    return box(float3(pos.x, height * 0.5f, pos.y), float3(0.95f, height, 0.95f), float4(color * dim, 0.92f));
+}
+
+AoCInstance pathCellBox(uint cellIdx, uint col, uint row, float2 pos, float dim, float stepPos, Day10VizRegion reg,
+                        const device ushort* bfsDist, const device ushort* firstVisit, constant Day10VizParams& p) {
+    float3 color = ((col + row) & 1u) == 0u ? kPathFloorA : kPathFloorB;
+    float h = 0.08f;
+
+    const uint d = uint(bfsDist[cellIdx]);
+    if (p.counts.part == 1u && p.counts.time >= reg.chapter.enterTime && d < 0xFFFFu) {
+        const float waveU =
+            saturate((p.counts.time - reg.chapter.enterTime) / max(reg.chapter.runStart - reg.chapter.enterTime, 0.1f));
+        const float diff = waveU * float(reg.island.maxBfs + 2u) - float(d);
+        if (diff >= 0.0f) {
+            const float ring = exp(-0.45f * diff * diff);
+            const float fadeOut = 1.0f - saturate((p.counts.time - reg.chapter.runStart) * 0.8f);
+            color = mix(color, kFrostCyan, (0.14f + 0.65f * ring) * fadeOut);
+            h += 0.12f * ring * fadeOut;
+        }
+    }
+
+    const uint visit = uint(firstVisit[cellIdx]);
+    if (visit < 0xFFFFu && p.counts.time >= reg.chapter.runStart && stepPos >= float(visit)) {
+        const float fresh = exp(-0.14f * (stepPos - float(visit)));
+        color = mix(color, p.counts.part == 1u ? kFrostCyan : kTrailP2, 0.44f + 0.52f * fresh);
+        h += 0.10f + 0.14f * fresh;
+    }
+    return box(float3(pos.x, h * 0.5f, pos.y), float3(0.96f, h, 0.96f), float4(color * dim, 1.0f));
+}
+
+/// One cell of the frozen region: time crystal, icy path with BFS/trail glow, or shielded shelter.
 AoCInstance cellBox(uint cellIdx, const device uchar* map, const device ushort* cellRegions,
                     const device ushort* bfsDist, const device ushort* firstVisit, const device Day10VizRegion* regions,
-                    const device Day10VizRover* rovers, const device ushort* roverCells, const device uchar* moves,
+                    const device Day10VizRobot* robots, const device ushort* robotCells, const device uchar* moves,
                     constant Day10VizParams& p) {
     const uint rIdx = uint(cellRegions[cellIdx]);
     const Day10VizRegion reg = regions[rIdx];
@@ -146,75 +186,20 @@ AoCInstance cellBox(uint cellIdx, const device uchar* map, const device ushort* 
     const uint row = localCell / reg.island.width;
     const float2 pos = reg.island.origin + float2(float(col) + 0.5f, float(row) + 0.5f);
     const uchar kind = map[cellIdx];
-    const bool isActive = p.counts.activeRegion == rIdx || p.counts.activeRegion == DAY10_UNREACHED;
-    const float dim = isActive ? 1.0f : 0.42f;
+    const float dim = (p.counts.activeRegion == rIdx || p.counts.activeRegion == DAY10_UNREACHED) ? 1.0f : 0.42f;
     const float stepPos = regionStepProgress(reg.chapter, p.counts.part, p.counts.time);
 
-    if (kind == DAY10_WALL) {
-        const float r1 = random01(cellIdx * 7919u + 17u);
-        const float r2 = random01(cellIdx * 2971u + 53u);
-        float height = 1.05f + 0.55f * r1;
-        float3 color = mix(kIceWallDark, kIceWallLight, 0.30f + 0.55f * r2);
-
-        if (p.counts.part == 2u && p.counts.activeRegion == rIdx && p.counts.time >= reg.chapter.runStart &&
-            p.counts.time <= reg.chapter.runEnd) {
-            const float bump = wallBumpStrength(col, row, reg, rovers, roverCells, moves, stepPos);
-
-            if (bump > 0.0f) {
-                color = mix(color, kSparkWhite, 0.85f * bump);
-                height += 0.35f * bump;
-            }
-        }
-        return box(float3(pos.x, height * 0.5f, pos.y), float3(0.95f, height, 0.95f), float4(color * dim, 0.92f));
+    if (kind == DAY10_CRYSTAL) {
+        return crystalCellBox(cellIdx, rIdx, col, row, pos, dim, stepPos, reg, robots, robotCells, moves, p);
     }
-
     if (kind == DAY10_SHELTER) {
         const bool done = p.counts.time >= reg.chapter.runEnd;
         const float pulse = 0.5f + 0.5f * sin(p.counts.time * 4.5f + float(cellIdx) * 0.7f);
         const float3 color = done ? mix(kGold, kSparkWhite, 0.30f * pulse) : mix(kShelterWarm, kGold, 0.45f * pulse);
         const float h = done ? 0.52f : 0.34f;
-
         return box(float3(pos.x, h * 0.5f, pos.y), float3(0.92f, h, 0.92f), float4(color * dim, 1.0f));
     }
-
-    // Corridor ice floor.
-    const bool even = ((col + row) & 1u) == 0u;
-    float3 color = even ? kIceFloorA : kIceFloorB;
-    float h = 0.08f;
-
-    // Part 1: shimmering cyan BFS frost wave during [enterTime, runStart].
-    if (p.counts.part == 1u && p.counts.time >= reg.chapter.enterTime) {
-        const uint d = uint(bfsDist[cellIdx]);
-
-        if (d < 0xFFFFu) {
-            const float waveU = saturate((p.counts.time - reg.chapter.enterTime) /
-                                         max(reg.chapter.runStart - reg.chapter.enterTime, 0.1f));
-            const float front = waveU * float(reg.island.maxBfs + 2u);
-            const float diff = front - float(d);
-
-            if (diff >= 0.0f) {
-                const float ring = exp(-0.45f * diff * diff);
-                const float fadeOut = 1.0f - saturate((p.counts.time - reg.chapter.runStart) * 0.8f);
-
-                color = mix(color, kFrostCyan, (0.14f + 0.65f * ring) * fadeOut);
-                h += 0.12f * ring * fadeOut;
-            }
-        }
-    }
-
-    // Glowing trail left behind passing rovers.
-    const uint visit = uint(firstVisit[cellIdx]);
-
-    if (visit < 0xFFFFu && p.counts.time >= reg.chapter.runStart && stepPos >= float(visit)) {
-        const float age = stepPos - float(visit);
-        const float fresh = exp(-0.14f * age);
-        const float3 trailCol = p.counts.part == 1u ? kFrostCyan : kTrailP2;
-
-        color = mix(color, trailCol, 0.44f + 0.52f * fresh);
-        h += 0.10f + 0.14f * fresh;
-    }
-
-    return box(float3(pos.x, h * 0.5f, pos.y), float3(0.96f, h, 0.96f), float4(color * dim, 1.0f));
+    return pathCellBox(cellIdx, col, row, pos, dim, stepPos, reg, bfsDist, firstVisit, p);
 }
 
 /// Glacier base slab + glowing frost rim beneath island `rIdx`.
@@ -290,174 +275,177 @@ AoCInstance beaconBox(uint piece, float2 xz, float hop, float hScale, float3 col
     return box(float3(xz.x, base + stem + marker * 0.5f, xz.y), float3(marker), float4(color, 1.0f));
 }
 
-/// 5-box explorer rover: treads (0), brightly colored cabin (1), directional visor/antenna (2), and in
-/// big regions a beacon stem (3) and marker (4).
-AoCInstance roverBox(uint rIdx, uint piece, const device Day10VizRegion* regions, const device Day10VizRover* rovers,
-                     const device ushort* roverCells, const device uchar* moves, constant Day10VizParams& p) {
-    const Day10VizRover rv = rovers[rIdx];
-    const Day10VizRegion reg = regions[rv.region];
-    const float stepPos = regionStepProgress(reg.chapter, p.counts.part, p.counts.time);
-    const bool isActive = p.counts.activeRegion == rv.region || p.counts.activeRegion == DAY10_UNREACHED;
-    const float dim = isActive ? 1.0f : 0.45f;
+struct RobotPose {
+    float2 xz;
+    float2 facing;
+    float squash;
+    float hop;
+    bool stalled;
+};
 
-    float2 xz = cellWorld(reg.island, rv.startCell);
-    float2 facing = float2(1.0f, 0.0f);
-    float squash = 0.0f;
-    float hop = 0.0f;
-    bool stalled = false;
-
-    if (rv.pathLength > 0u && stepPos > 0.0f) {
-        const float clamped = min(stepPos, float(rv.pathLength));
-        const uint step = min(uint(floor(clamped)), rv.pathLength - 1u);
-        const float frac = clamped - float(step);
-        const uint fromCell = uint(roverCells[rv.pathOffset + step]);
-        const uint toCell = uint(roverCells[rv.pathOffset + step + 1u]);
-        const float2 fromW = cellWorld(reg.island, fromCell);
-        const float2 toW = cellWorld(reg.island, toCell);
-
-        if (fromCell != toCell) {
-            const float s = smoothstep(0.0f, 1.0f, frac);
-
-            xz = mix(fromW, toW, s);
-            facing = normalize(toW - fromW);
-            hop = 0.10f * sin(M_PI_F * frac);
-        } else if (p.counts.part == 2u && step < reg.chapter.moveCount) {
-            // Part 2 wall-stall: lunge toward the blocking wall and bounce back with squash!
-            const uint dir = uint(moves[reg.chapter.moveOffset + step]);
-            const int2 d = aoc::kDirs4[dir & 3u];
-
-            facing = float2(float(d.x), float(d.y));
-            const float lunge = sin(M_PI_F * frac);
-
-            xz = fromW + facing * (0.28f * lunge);
-            squash = 0.28f * lunge;
-            stalled = true;
-        } else {
-            xz = toW;
-        }
+RobotPose computeRobotPose(Day10VizRobot rb, Day10VizRegion reg, float stepPos, const device ushort* robotCells,
+                           const device uchar* moves, uint part) {
+    RobotPose pose = {cellWorld(reg.island, rb.startCell), float2(1.0f, 0.0f), 0.0f, 0.0f, false};
+    if (rb.pathLength == 0u || stepPos <= 0.0f) {
+        return pose;
     }
+    const float clamped = min(stepPos, float(rb.pathLength));
+    const uint step = min(uint(floor(clamped)), rb.pathLength - 1u);
+    const float frac = clamped - float(step);
+    const uint fromCell = uint(robotCells[rb.pathOffset + step]);
+    const uint toCell = uint(robotCells[rb.pathOffset + step + 1u]);
+    const float2 fromW = cellWorld(reg.island, fromCell);
+    const float2 toW = cellWorld(reg.island, toCell);
 
-    const bool home = p.counts.time >= reg.chapter.runEnd || (p.counts.part == 1u && stepPos >= float(rv.pathLength));
-    const float3 baseColor = kRoverColors[rv.colorIndex % 12u];
-    const float3 bodyColor = home ? mix(baseColor, kGold, 0.40f)
-                                  : (stalled ? mix(baseColor, kSparkWhite, 0.55f * squash * 3.0f) : baseColor);
-    const float islandSpan = max(float(reg.island.width), float(reg.island.height));
-    const float rScale = clamp(islandSpan / 56.0f, 1.0f, 1.75f);
-    const float hScale = clamp(islandSpan / 48.0f, 1.0f, 2.2f);
-    const float3 stretch = float3(1.0f + 0.45f * squash, 1.0f - 0.35f * squash, 1.0f + 0.45f * squash);
-
-    if (piece == 0u) {
-        return box(float3(xz.x, 0.22f * hScale + hop, xz.y),
-                   float3(0.76f * rScale, 0.30f * hScale, 0.76f * rScale) * stretch, float4(kTreads * dim, 1.0f));
+    if (fromCell != toCell) {
+        pose.xz = mix(fromW, toW, smoothstep(0.0f, 1.0f, frac));
+        pose.facing = normalize(toW - fromW);
+        pose.hop = 0.10f * sin(M_PI_F * frac);
+    } else if (part == 2u && step < reg.chapter.moveCount) {
+        const int2 d = aoc::kDirs4[uint(moves[reg.chapter.moveOffset + step]) & 3u];
+        const float lunge = sin(M_PI_F * frac);
+        pose.facing = float2(float(d.x), float(d.y));
+        pose.xz = fromW + pose.facing * (0.28f * lunge);
+        pose.squash = 0.28f * lunge;
+        pose.stalled = true;
+    } else {
+        pose.xz = toW;
     }
-    if (piece == 1u) {
-        return box(float3(xz.x, 0.62f * hScale + hop, xz.y),
-                   float3(0.62f * rScale, 0.52f * hScale, 0.62f * rScale) * stretch, float4(bodyColor * dim, 1.0f));
-    }
+    return pose;
+}
 
-    if (piece >= 3u) {
-        return beaconBox(piece, xz, hop, hScale, bodyColor, reg, rv.region, p);
+float3 robotBodyColor(Day10VizRobot rb, Day10VizRegion reg, float stepPos, RobotPose pose, constant Day10VizParams& p) {
+    const bool home = p.counts.time >= reg.chapter.runEnd || (p.counts.part == 1u && stepPos >= float(rb.pathLength));
+    const float3 baseColor = kRobotColors[rb.colorIndex % 12u];
+    if (home) {
+        return mix(baseColor, kGold, 0.40f);
     }
-    // Directional visor / radio headlight.
-    const float3 visorPos =
-        float3(xz.x + facing.x * 0.30f * rScale, 0.72f * hScale + hop, xz.y + facing.y * 0.30f * rScale);
-    const float3 visorSize = abs(facing.x) > 0.5f ? float3(0.18f * rScale, 0.22f * hScale, 0.44f * rScale)
-                                                  : float3(0.44f * rScale, 0.22f * hScale, 0.18f * rScale);
-    const float3 visorColor = stalled ? kSparkWhite : (p.counts.part == 2u ? kFrostCyan : kLabelInk);
+    return pose.stalled ? mix(baseColor, kSparkWhite, 0.55f * pose.squash * 3.0f) : baseColor;
+}
 
+AoCInstance robotVisorBox(RobotPose pose, float rScale, float hScale, float dim, uint part) {
+    const float3 visorPos = float3(pose.xz.x + pose.facing.x * 0.30f * rScale, 0.72f * hScale + pose.hop,
+                                   pose.xz.y + pose.facing.y * 0.30f * rScale);
+    const float3 visorSize = abs(pose.facing.x) > 0.5f ? float3(0.18f * rScale, 0.22f * hScale, 0.44f * rScale)
+                                                       : float3(0.44f * rScale, 0.22f * hScale, 0.18f * rScale);
+    const float3 visorColor = pose.stalled ? kSparkWhite : (part == 2u ? kFrostCyan : kLabelInk);
     return box(visorPos, visorSize, float4(visorColor * dim, 1.0f));
 }
 
-/// Part 2 Radio Broadcast Tower: mast (0..3), expanding pulse ring (4..19), 3D arrow (20..54).
+/// 5-box harvesting robot: treads (0), cabin (1), directional visor (2), beacon stem (3), marker (4).
+AoCInstance robotBox(uint rIdx, uint piece, const device Day10VizRegion* regions, const device Day10VizRobot* robots,
+                     const device ushort* robotCells, const device uchar* moves, constant Day10VizParams& p) {
+    const Day10VizRobot rb = robots[rIdx];
+    const Day10VizRegion reg = regions[rb.region];
+    const float stepPos = regionStepProgress(reg.chapter, p.counts.part, p.counts.time);
+    const float dim = (p.counts.activeRegion == rb.region || p.counts.activeRegion == DAY10_UNREACHED) ? 1.0f : 0.45f;
+    const RobotPose pose = computeRobotPose(rb, reg, stepPos, robotCells, moves, p.counts.part);
+    const float3 bodyColor = robotBodyColor(rb, reg, stepPos, pose, p);
+    const float islandSpan = max(float(reg.island.width), float(reg.island.height));
+    const float rScale = clamp(islandSpan / 56.0f, 1.0f, 1.75f);
+    const float hScale = clamp(islandSpan / 48.0f, 1.0f, 2.2f);
+    const float3 stretch = float3(1.0f + 0.45f * pose.squash, 1.0f - 0.35f * pose.squash, 1.0f + 0.45f * pose.squash);
+
+    if (piece == 0u) {
+        return box(float3(pose.xz.x, 0.22f * hScale + pose.hop, pose.xz.y),
+                   float3(0.76f * rScale, 0.30f * hScale, 0.76f * rScale) * stretch, float4(kTreads * dim, 1.0f));
+    }
+    if (piece == 1u) {
+        return box(float3(pose.xz.x, 0.62f * hScale + pose.hop, pose.xz.y),
+                   float3(0.62f * rScale, 0.52f * hScale, 0.62f * rScale) * stretch, float4(bodyColor * dim, 1.0f));
+    }
+    if (piece >= 3u) {
+        return beaconBox(piece, pose.xz, pose.hop, hScale, bodyColor, reg, rb.region, p);
+    }
+    return robotVisorBox(pose, rScale, hScale, dim, p.counts.part);
+}
+
+AoCInstance towerMastBox(uint k, float2 baseXZ, float ts, float grow, bool broadcasting, float frac) {
+    if (k == 0u) {
+        return box(float3(baseXZ.x, 0.35f * ts * grow, baseXZ.y), float3(1.5f * ts, 0.7f * ts * grow, 1.5f * ts),
+                   float4(kSlabBody * 2.0f, 1.0f));
+    }
+    if (k == 1u) {
+        return box(float3(baseXZ.x, 2.8f * ts * grow, baseXZ.y), float3(0.32f * ts, 4.6f * ts * grow, 0.32f * ts),
+                   float4(float3(0.65f, 0.78f, 0.90f), 1.0f));
+    }
+    if (k == 2u) {
+        return box(float3(baseXZ.x, 4.2f * ts * grow, baseXZ.y), float3(1.4f * ts * grow, 0.18f * ts, 0.18f * ts),
+                   float4(float3(0.65f, 0.78f, 0.90f), 1.0f));
+    }
+    const float pulse = broadcasting ? (1.0f - frac) : 0.3f;
+    const float orb = (0.55f + 0.35f * pulse) * ts * grow;
+    return box(float3(baseXZ.x, 5.2f * ts * grow, baseXZ.y), float3(orb),
+               float4(mix(kFrostCyan, kSparkWhite, 0.6f * pulse), 1.0f));
+}
+
+AoCInstance towerArrowBox(uint pix, uint dir, float2 baseXZ, float ts, float frac) {
+    const uint col = pix % kArrowSide;
+    const uint row = pix / kArrowSide;
+    if (((kArrowGlyph[dir & 3u][row] >> (kArrowSide - 1u - col)) & 1u) == 0u) {
+        return hidden();
+    }
+    constexpr float kPixelSize = 0.62f;
+    constexpr float kHeight = 6.6f;
+    const float middle = float(kArrowSide - 1u) * 0.5f;
+    const float ps = kPixelSize * ts * (1.0f + 0.18f * sin(M_PI_F * saturate(frac * 2.0f)));
+    const float3 center = float3(baseXZ.x, kHeight * ts, baseXZ.y);
+    const float3 offset = float3((float(col) - middle) * ps, 0.0f, (float(row) - middle) * ps);
+    return box(center + offset, float3(ps * 0.94f, 0.36f * ts, ps * 0.94f),
+               float4(mix(kGold, kSparkWhite, 0.45f * (1.0f - frac)), 1.0f));
+}
+
+bool isTowerBroadcasting(Day10VizChapter ch, float time, thread uint& step, thread float& frac) {
+    if (ch.moveCount == 0u || time < ch.runStart || time >= ch.runEnd) {
+        step = 0u;
+        frac = 0.0f;
+        return false;
+    }
+    const float stepPos = regionStepProgress(ch, 2u, time);
+    step = min(uint(floor(stepPos)), ch.moveCount - 1u);
+    frac = stepPos - float(step);
+    return true;
+}
+
+/// Part 2 Radio Broadcast Tower: mast (0..3), expanding pulse ring (4..19), 3D arrow (20..68).
 AoCInstance towerBox(uint k, const device Day10VizRegion* regions, const device uchar* moves,
                      constant Day10VizParams& p) {
     if (p.counts.part != 2u || p.counts.activeRegion >= p.counts.regionCount) {
         return hidden();
     }
-
     const Day10VizRegion reg = regions[p.counts.activeRegion];
     const float enterAge = p.counts.time - reg.chapter.enterTime;
-
     if (enterAge <= 0.0f) {
         return hidden();
     }
 
     const float grow = aoc::easeOutBack(saturate(enterAge / 0.55f));
-    const float islandSpan = max(float(reg.island.width), float(reg.island.height));
-    const float ts = clamp(islandSpan / 38.0f, 1.0f, 2.25f);
+    const float ts = clamp(max(float(reg.island.width), float(reg.island.height)) / 38.0f, 1.0f, 2.25f);
     const float2 baseXZ =
         float2(reg.island.origin.x - 2.6f * ts, reg.island.origin.y + float(reg.island.height) * 0.5f);
-    const float stepPos = regionStepProgress(reg.chapter, 2u, p.counts.time);
-    const bool broadcasting =
-        reg.chapter.moveCount > 0u && p.counts.time >= reg.chapter.runStart && p.counts.time < reg.chapter.runEnd;
-    const uint step = broadcasting ? min(uint(floor(stepPos)), reg.chapter.moveCount - 1u) : 0u;
-    const float frac = broadcasting ? (stepPos - float(step)) : 0.0f;
-    const uint dir = broadcasting ? uint(moves[reg.chapter.moveOffset + step]) : 0u;
+    uint step = 0u;
+    float frac = 0.0f;
+    const bool broadcasting = isTowerBroadcasting(reg.chapter, p.counts.time, step, frac);
 
     if (k < DAY10_TOWER_MAST) {
-        if (k == 0u) {
-            return box(float3(baseXZ.x, 0.35f * ts * grow, baseXZ.y), float3(1.5f * ts, 0.7f * ts * grow, 1.5f * ts),
-                       float4(kSlabBody * 2.0f, 1.0f));
-        }
-        if (k == 1u) {
-            return box(float3(baseXZ.x, 2.8f * ts * grow, baseXZ.y), float3(0.32f * ts, 4.6f * ts * grow, 0.32f * ts),
-                       float4(float3(0.65f, 0.78f, 0.90f), 1.0f));
-        }
-        if (k == 2u) {
-            return box(float3(baseXZ.x, 4.2f * ts * grow, baseXZ.y), float3(1.4f * ts * grow, 0.18f * ts, 0.18f * ts),
-                       float4(float3(0.65f, 0.78f, 0.90f), 1.0f));
-        }
-        const float pulse = broadcasting ? (1.0f - frac) : 0.3f;
-        const float orb = (0.55f + 0.35f * pulse) * ts * grow;
-
-        return box(float3(baseXZ.x, 5.2f * ts * grow, baseXZ.y), float3(orb),
-                   float4(mix(kFrostCyan, kSparkWhite, 0.6f * pulse), 1.0f));
+        return towerMastBox(k, baseXZ, ts, grow, broadcasting, frac);
     }
-
-    if (k < DAY10_TOWER_MAST + DAY10_PULSE_CUBES) {
-        if (!broadcasting) {
-            return hidden();
-        }
-
-        const uint idx = k - DAY10_TOWER_MAST;
-        const float angle = 2.0f * M_PI_F * float(idx) / float(DAY10_PULSE_CUBES);
-        const float radius = (0.8f + 7.5f * aoc::easeOutCubic(frac)) * ts;
-        const float alpha = 0.88f * (1.0f - frac);
-        const float size = 0.34f * ts * (1.0f - 0.5f * frac);
-
-        return box(float3(baseXZ.x + cos(angle) * radius, 5.2f * ts, baseXZ.y + sin(angle) * radius), float3(size),
-                   float4(kFrostCyan, alpha));
-    }
-
-    // 3D floating directional arrow (↑ → ↓ ←) above the radio tower.
     if (!broadcasting) {
         return hidden();
     }
-
-    const uint pix = k - DAY10_TOWER_MAST - DAY10_PULSE_CUBES;
-    const uint col = pix % kArrowSide;
-    const uint row = pix / kArrowSide;
-    const bool lit = ((kArrowGlyph[dir & 3u][row] >> (kArrowSide - 1u - col)) & 1u) != 0u;
-
-    if (!lit) {
-        return hidden();
+    if (k < DAY10_TOWER_MAST + DAY10_PULSE_CUBES) {
+        const float angle = 2.0f * M_PI_F * float(k - DAY10_TOWER_MAST) / float(DAY10_PULSE_CUBES);
+        const float radius = (0.8f + 7.5f * aoc::easeOutCubic(frac)) * ts;
+        return box(float3(baseXZ.x + cos(angle) * radius, 5.2f * ts, baseXZ.y + sin(angle) * radius),
+                   float3(0.34f * ts * (1.0f - 0.5f * frac)), float4(kFrostCyan, 0.88f * (1.0f - frac)));
     }
-
-    constexpr float kPixelSize = 0.62f;
-    constexpr float kHeight = 6.6f;
-    const float middle = float(kArrowSide - 1u) * 0.5f;
-    const float pop = 1.0f + 0.18f * sin(M_PI_F * saturate(frac * 2.0f));
-    const float ps = kPixelSize * ts * pop;
-    const float3 center = float3(baseXZ.x, kHeight * ts, baseXZ.y);
-    const float3 offset = float3((float(col) - middle) * ps, 0.0f, (float(row) - middle) * ps);
-
-    return box(center + offset, float3(ps * 0.94f, 0.36f * ts, ps * 0.94f),
-               float4(mix(kGold, kSparkWhite, 0.45f * (1.0f - frac)), 1.0f));
+    return towerArrowBox(k - DAY10_TOWER_MAST - DAY10_PULSE_CUBES, uint(moves[reg.chapter.moveOffset + step]), baseXZ,
+                         ts, frac);
 }
 
-/// Part 2 icy wall-stall spark bursts from stalled rovers in the active region.
-AoCInstance sparkBox(uint k, const device Day10VizRegion* regions, const device Day10VizRover* rovers,
-                     const device ushort* roverCells, const device uchar* moves, constant Day10VizParams& p) {
+/// Part 2 crystal-stall spark bursts from stalled robots in the active region.
+AoCInstance sparkBox(uint k, const device Day10VizRegion* regions, const device Day10VizRobot* robots,
+                     const device ushort* robotCells, const device uchar* moves, constant Day10VizParams& p) {
     if (p.counts.part != 2u || p.counts.activeRegion >= p.counts.regionCount) {
         return hidden();
     }
@@ -473,9 +461,9 @@ AoCInstance sparkBox(uint k, const device Day10VizRegion* regions, const device 
     const float stepPos = regionStepProgress(reg.chapter, 2u, p.counts.time);
     const uint step = min(uint(floor(stepPos)), reg.chapter.moveCount - 1u);
     const float frac = stepPos - float(step);
-    const Day10VizRover rv = rovers[reg.island.robotOffset + (k % rCount)];
-    const uint fromCell = uint(roverCells[rv.pathOffset + step]);
-    const uint toCell = uint(roverCells[rv.pathOffset + step + 1u]);
+    const Day10VizRobot rb = robots[reg.island.robotOffset + (k % rCount)];
+    const uint fromCell = uint(robotCells[rb.pathOffset + step]);
+    const uint toCell = uint(robotCells[rb.pathOffset + step + 1u]);
 
     if (fromCell != toCell) {
         return hidden();
@@ -511,41 +499,41 @@ uint digitAt(uint value, uint slot, uint digits) {
     return value % 10u;
 }
 
+uint regionDisplayedSteps(Day10VizRegion reg, const device Day10VizRobot* robots, constant Day10VizParams& p) {
+    if (p.counts.time >= reg.chapter.runEnd) {
+        return reg.chapter.answer;
+    }
+    if (p.counts.time < reg.chapter.runStart) {
+        return 0u;
+    }
+    const float stepPos = regionStepProgress(reg.chapter, p.counts.part, p.counts.time);
+    if (p.counts.part != 1u) {
+        return min(uint(floor(stepPos)), reg.chapter.moveCount);
+    }
+    uint shown = 0u;
+    for (uint i = 0; i < reg.island.robotCount; ++i) {
+        shown += min(uint(floor(stepPos)), robots[reg.island.robotOffset + i].pathLength);
+    }
+    return shown;
+}
+
 /// Live 3D step counter floating along the front edge of each glacial island.
-AoCInstance regionCounterBox(uint k, const device Day10VizRegion* regions, const device Day10VizRover* rovers,
+AoCInstance regionCounterBox(uint k, const device Day10VizRegion* regions, const device Day10VizRobot* robots,
                              constant Day10VizParams& p) {
     const uint perRegion = DAY10_REGION_DIGITS * 35u;
     const uint rIdx = k / perRegion;
-
     if (rIdx >= p.counts.regionCount) {
         return hidden();
     }
-
     const Day10VizRegion reg = regions[rIdx];
-
     if (p.counts.time < reg.chapter.enterTime) {
         return hidden();
     }
 
-    const float stepPos = regionStepProgress(reg.chapter, p.counts.part, p.counts.time);
-    uint shown = 0u;
-
-    if (p.counts.time >= reg.chapter.runEnd) {
-        shown = reg.chapter.answer;
-    } else if (p.counts.time >= reg.chapter.runStart) {
-        if (p.counts.part == 1u) {
-            for (uint i = 0; i < reg.island.robotCount; ++i) {
-                shown += min(uint(floor(stepPos)), rovers[reg.island.robotOffset + i].pathLength);
-            }
-        } else {
-            shown = min(uint(floor(stepPos)), reg.chapter.moveCount);
-        }
-    }
-
+    const uint shown = regionDisplayedSteps(reg, robots, p);
     const uint digits = digitCount(shown);
     const uint local = k % perRegion;
     const uint slot = local / 35u;
-
     if (slot >= digits) {
         return hidden();
     }
@@ -553,9 +541,7 @@ AoCInstance regionCounterBox(uint k, const device Day10VizRegion* regions, const
     const uint pix = local % 35u;
     const uint col = pix % 5u;
     const uint row = pix / 5u;
-    const uchar ch = uchar('0' + digitAt(shown, slot, digits));
-
-    if (!aoc::glyphPixel(ch, col, row)) {
+    if (!aoc::glyphPixel(uchar('0' + digitAt(shown, slot, digits)), col, row)) {
         return hidden();
     }
 
@@ -567,10 +553,8 @@ AoCInstance regionCounterBox(uint k, const device Day10VizRegion* regions, const
                                    reg.island.origin.y + float(reg.island.height) + 2.2f);
     const float totalW = float(digits * 6u - 1u);
     const float3 offset = float3(float(slot * 6u + col) - (totalW - 1.0f) * 0.5f, 0.0f, float(row) - 3.0f);
-    const float3 color = done ? kGold : kFrostCyan;
-
     return box(float3(centerXZ.x, 0.35f, centerXZ.y) + offset * ps, float3(ps * 0.90f, 0.28f, ps * 0.90f),
-               float4(color, 1.0f));
+               float4(done ? kGold : kFrostCyan, 1.0f));
 }
 
 uint labelLength(constant Day10VizParams& p) {
@@ -631,38 +615,36 @@ AoCInstance labelBox(uint k, constant Day10VizParams& p) {
                                 const device ushort* bfsDist [[buffer(2)]],
                                 const device ushort* firstVisit [[buffer(3)]],
                                 const device Day10VizRegion* regions [[buffer(4)]],
-                                const device Day10VizRover* rovers [[buffer(5)]],
-                                const device ushort* roverCells [[buffer(6)]], const device uchar* moves [[buffer(7)]],
+                                const device Day10VizRobot* robots [[buffer(5)]],
+                                const device ushort* robotCells [[buffer(6)]], const device uchar* moves [[buffer(7)]],
                                 const device Day10VizShelter* shelters [[buffer(8)]],
                                 device AoCInstance* out [[buffer(9)]], constant Day10VizParams& p [[buffer(10)]],
                                 uint i [[thread_position_in_grid]]) {
     const uint islandsStart = p.counts.totalCells;
     const uint pillarsStart = islandsStart + p.counts.regionCount * DAY10_ISLAND_BOXES;
-    const uint roversStart = pillarsStart + p.counts.shelterCount;
-    const uint towerStart = roversStart + p.counts.totalRobots * DAY10_ROVER_BOXES;
+    const uint robotsStart = pillarsStart + p.counts.shelterCount;
+    const uint towerStart = robotsStart + p.counts.totalRobots * DAY10_ROBOT_BOXES;
     const uint sparksStart = towerStart + DAY10_TOWER_BOXES;
     const uint countersStart = sparksStart + DAY10_SPARKS;
     const uint labelStart = countersStart + p.counts.regionCount * DAY10_REGION_DIGITS * 35u;
     const uint labelEnd = labelStart + 1u + DAY10_LABEL_CHARS * 35u;
 
     if (i < islandsStart) {
-        out[i] = cellBox(i, map, cellRegions, bfsDist, firstVisit, regions, rovers, roverCells, moves, p);
+        out[i] = cellBox(i, map, cellRegions, bfsDist, firstVisit, regions, robots, robotCells, moves, p);
     } else if (i < pillarsStart) {
         const uint k = i - islandsStart;
-
         out[i] = islandBox(k / DAY10_ISLAND_BOXES, k % DAY10_ISLAND_BOXES, regions, p);
-    } else if (i < roversStart) {
+    } else if (i < robotsStart) {
         out[i] = pillarBox(i - pillarsStart, shelters, p);
     } else if (i < towerStart) {
-        const uint k = i - roversStart;
-
-        out[i] = roverBox(k / DAY10_ROVER_BOXES, k % DAY10_ROVER_BOXES, regions, rovers, roverCells, moves, p);
+        const uint k = i - robotsStart;
+        out[i] = robotBox(k / DAY10_ROBOT_BOXES, k % DAY10_ROBOT_BOXES, regions, robots, robotCells, moves, p);
     } else if (i < sparksStart) {
         out[i] = towerBox(i - towerStart, regions, moves, p);
     } else if (i < countersStart) {
-        out[i] = sparkBox(i - sparksStart, regions, rovers, roverCells, moves, p);
+        out[i] = sparkBox(i - sparksStart, regions, robots, robotCells, moves, p);
     } else if (i < labelStart) {
-        out[i] = regionCounterBox(i - countersStart, regions, rovers, p);
+        out[i] = regionCounterBox(i - countersStart, regions, robots, p);
     } else if (i < labelEnd) {
         out[i] = labelBox(i - labelStart, p);
     } else {

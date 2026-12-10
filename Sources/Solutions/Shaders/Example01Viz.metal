@@ -126,6 +126,144 @@ float glyphX(float c, float length) {
     return (c - length * 0.5f) * kAdvance;
 }
 
+AoCInstance hiddenInst() {
+    AoCInstance inst;
+    inst.position = float3(0.0f);
+    inst.scale = float3(0.0f);
+    inst.color = float4(0.0f);
+    return inst;
+}
+
+AoCInstance makeInst(float3 pos, float size, float3 color) {
+    AoCInstance inst;
+    inst.position = pos;
+    inst.scale = float3(0.92f, 0.92f, 1.6f) * size;
+    inst.color = float4(color, 1.0f);
+    return inst;
+}
+
+bool inSpan(bool hasDigits, uint c, uint start, uint len) {
+    return hasDigits && c >= start && c < start + len;
+}
+
+void animateActiveChar(LineInfo info, uint c, uint outIndex, float t, const device uchar* bytes,
+                       constant Example01VizParams& p, thread float3& pos, thread float& size, thread float3& color) {
+    const bool inFirst = inSpan(info.hasDigits, c, info.firstPos, info.firstLen);
+    const bool inLast = inSpan(info.hasDigits, c, info.lastPos, info.lastLen);
+    const float highlight = aoc::phase(t, 0.10f, 0.18f);
+
+    if (inAnyToken(bytes, info.start, c, p.byteCount, p.spelledDigits != 0)) {
+        color = mix(color, kBlue, highlight);
+    }
+    if (inFirst || inLast) {
+        const float3 target = inFirst && inLast ? kGold : (inFirst ? kGreen : kOrange);
+        color = mix(color, target, highlight);
+        size *= 1.0f - aoc::phase(t, 0.56f, 0.64f);
+        pos.y += 2.0f * highlight;
+        return;
+    }
+    const bool inside = info.hasDigits && c >= info.firstPos && c < info.lastPos + info.lastLen;
+    const float redAt = inside ? 0.38f : 0.20f;
+    color = mix(color, kRed, aoc::phase(t, redAt, redAt + 0.06f));
+    explode(pos, size, color, outIndex, (t - (redAt + 0.06f)) * 3.0f);
+}
+
+AoCInstance lineCharInst(uint slot, uint col, uint row, uint outIndex, LineInfo cur, const device uchar* bytes,
+                         const device uint* lineStart, const device uint* first, const device uint* last,
+                         constant Example01VizParams& p) {
+    const uint k = slot / p.maxLineLength;
+    const uint c = slot % p.maxLineLength;
+    const uint line = p.line + k;
+    if (line >= p.lineCount) {
+        return hiddenInst();
+    }
+    const LineInfo info = k == 0 ? cur : lineInfo(line, bytes, lineStart, first, last, p);
+    if (c >= info.length || !aoc::glyphPixel(bytes[info.start + c], col, row)) {
+        return hiddenInst();
+    }
+    const float t = p.progress;
+    const float3 pixelOffset = float3(float(col), float(6 - row), 0.0f);
+    const float slotPos = float(k) + 1.0f - aoc::phase(t, 0.0f, kArrived);
+    float3 pos = float3(glyphX(float(c), float(info.length)), 0.0f, 0.0f) + pixelOffset + kQueueOffset * slotPos;
+    float size = saturate(float(p.queuedLines) + 1.0f - slotPos);
+    float3 color = kWhite * (slotPos < 1.0f ? mix(1.0f, kQueuedBrightness, slotPos) : kQueuedBrightness / slotPos);
+
+    if (k == 0) {
+        animateActiveChar(info, c, outIndex, t, bytes, p, pos, size, color);
+    }
+    return makeInst(pos, size, color);
+}
+
+AoCInstance resultDigitInst(bool tens, uint col, uint row, LineInfo cur, float t) {
+    if (!cur.hasDigits || t < 0.56f) {
+        return hiddenInst();
+    }
+    const uint digit = uint(tens ? cur.tens : cur.ones);
+    if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
+        return hiddenInst();
+    }
+    const float tokenPos = tens ? float(cur.firstPos) + float(cur.firstLen) * 0.5f - 0.5f
+                                : float(cur.lastPos) + float(cur.lastLen) * 0.5f - 0.5f;
+    const float3 start = float3(glyphX(tokenPos, float(cur.length)), 2.0f, 0.0f);
+    const float3 paired = float3(tens ? -kAdvance : 0.0f, 2.0f, 0.0f);
+    const float3 total = float3(0.0f, kTotalY, 0.0f);
+    const float3 pixelOffset = float3(float(col), float(6 - row), 0.0f);
+
+    const float slide = aoc::phase(t, 0.66f, 0.76f);
+    const float fly = aoc::phase(t, 0.76f, kArrive);
+    float3 pos = mix(mix(start, paired, slide), total, fly) + pixelOffset * (1.0f - 0.6f * fly);
+    pos.z += 3.0f * sin(slide * M_PI_F);
+    const float size = aoc::phase(t, 0.56f, 0.64f) * (1.0f - fly * 0.6f) * (t < kArrive ? 1.0f : 0.0f);
+    return makeInst(pos, size, mix(tens ? kGreen : kOrange, kGold, fly));
+}
+
+uint countDecimalDigits(uint value) {
+    uint digits = 1;
+    for (; value >= 10; value /= 10) {
+        ++digits;
+    }
+    return digits;
+}
+
+uint decimalDigitAt(uint value, uint d, uint digits) {
+    uint divisor = 1;
+    for (uint i = d + 1; i < digits; ++i) {
+        divisor *= 10;
+    }
+    return (value / divisor) % 10;
+}
+
+AoCInstance totalDigitInst(uint d, uint col, uint row, constant Example01VizParams& p) {
+    const float t = p.progress;
+    const float count = aoc::easeOutCubic(aoc::linear(t, kArrive, kCounted));
+    const uint gain = p.totalAfter - p.totalBefore;
+    const uint value = p.totalBefore + min(gain, uint(float(gain) * count + 0.5f));
+    const uint digits = countDecimalDigits(value);
+    if (d >= digits) {
+        return hiddenInst();
+    }
+    const uint digit = decimalDigitAt(value, d, digits);
+    if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
+        return hiddenInst();
+    }
+    const float grow = aoc::easeOutBack(aoc::linear(t, kArrive, kZoomedIn));
+    const float pop = t < kCounted ? grow : aoc::springBack(aoc::linear(t, kCounted, 1.0f));
+    const float scale = 1.0f + (kPopScale - 1.0f) * pop;
+    const float hopStart = kArrive + 0.008f * float(d);
+    const float hop = sin(M_PI_F * aoc::linear(t, hopStart, hopStart + 0.05f));
+    const float3 center = float3(-0.5f, kTotalY + 3.0f, 0.0f);
+    const float3 pixelOffset = float3(float(col), float(6 - row), 0.0f);
+
+    float3 pos = float3(glyphX(float(d), float(digits)), kTotalY, 0.0f) + pixelOffset;
+    pos = center + (pos - center) * scale;
+    pos.y += 2.5f * hop * scale;
+    pos.z += 6.0f * saturate(pop);
+
+    const float ticking = t >= kArrive && t < kCounted ? 1.0f : 0.0f;
+    const float3 color = mix(kGold, float3(1.0f, 0.97f, 0.85f), saturate(0.85f * ticking + 0.6f * hop + 0.4f * pop));
+    return makeInst(pos, scale, color);
+}
+
 }  // namespace
 
 /// One thread per (glyph pixel, glyph slot). Slots: (queuedLines + 1) * maxLineLength line
@@ -139,143 +277,20 @@ float glyphX(float c, float length) {
     const uint col = pixel % 5;
     const uint row = pixel / 5;
     const uint outIndex = slot * EXAMPLE01_GLYPH_PIXELS + pixel;
-    const float t = p.progress;
-    const bool spelled = p.spelledDigits != 0;
-
-    AoCInstance inst;
-    inst.position = float3(0.0f);
-    inst.scale = float3(0.0f);
-    inst.color = float4(0.0f);
 
     if (p.line >= p.lineCount) {
-        out[outIndex] = inst;
+        out[outIndex] = hiddenInst();
         return;
     }
 
     const LineInfo cur = lineInfo(p.line, bytes, lineStart, first, last, p);
     const uint lineSlots = (p.queuedLines + 1) * p.maxLineLength;
-    const float3 pixelOffset = float3(float(col), float(6 - row), 0.0f);
-
-    float3 pos = float3(0.0f);
-    float size = 0.0f;
-    float3 color = kWhite;
 
     if (slot < lineSlots) {
-        // ---- characters of the current line (k == 0) or of a queued line (k > 0) ----
-        const uint k = slot / p.maxLineLength;
-        const uint c = slot % p.maxLineLength;
-        const uint line = p.line + k;
-        if (line >= p.lineCount) {
-            out[outIndex] = inst;
-            return;
-        }
-        const LineInfo info = k == 0 ? cur : lineInfo(line, bytes, lineStart, first, last, p);
-        if (c >= info.length || !aoc::glyphPixel(bytes[info.start + c], col, row)) {
-            out[outIndex] = inst;
-            return;
-        }
-
-        // Every line moves up one queue slot at the start of the step, so the current line arrives
-        // from where the previous step left it. `slotPos` is its distance from the front (0 = in place).
-        const float slotPos = float(k) + 1.0f - aoc::phase(t, 0.0f, kArrived);
-        pos = float3(glyphX(float(c), float(info.length)), 0.0f, 0.0f) + pixelOffset;
-        pos += kQueueOffset * slotPos;
-        size = saturate(float(p.queuedLines) + 1.0f - slotPos);  // a newly queued line fades in at the back
-        color = kWhite * (slotPos < 1.0f ? mix(1.0f, kQueuedBrightness, slotPos) : kQueuedBrightness / slotPos);
-
-        if (k == 0) {
-            const bool inFirst = info.hasDigits && c >= info.firstPos && c < info.firstPos + info.firstLen;
-            const bool inLast = info.hasDigits && c >= info.lastPos && c < info.lastPos + info.lastLen;
-            const bool outer = !info.hasDigits || c < info.firstPos || c >= info.lastPos + info.lastLen;
-            const bool middle = !inFirst && !inLast && !outer;
-            const bool token = inAnyToken(bytes, info.start, c, p.byteCount, spelled);
-
-            const float highlight = aoc::phase(t, 0.10f, 0.18f);
-            if (token) {
-                color = mix(color, kBlue, highlight);
-            }
-            if (inFirst || inLast) {
-                const float3 target = inFirst && inLast ? kGold : (inFirst ? kGreen : kOrange);
-                color = mix(color, target, highlight);
-                // Converted into a digit glyph (result slots take over from here).
-                size *= 1.0f - aoc::phase(t, 0.56f, 0.64f);
-                pos.y += 2.0f * aoc::phase(t, 0.10f, 0.18f);
-            } else if (outer || middle) {
-                const float redAt = outer ? 0.20f : 0.38f;
-                color = mix(color, kRed, aoc::phase(t, redAt, redAt + 0.06f));
-                explode(pos, size, color, outIndex, (t - (redAt + 0.06f)) * 3.0f);
-            }
-        }
+        out[outIndex] = lineCharInst(slot, col, row, outIndex, cur, bytes, lineStart, first, last, p);
     } else if (slot < lineSlots + 2) {
-        // ---- the two result digits: appear at their token, slide together, fly into the total ----
-        if (!cur.hasDigits || t < 0.56f) {
-            out[outIndex] = inst;
-            return;
-        }
-        const bool tens = slot == lineSlots;
-        const uint digit = uint(tens ? cur.tens : cur.ones);
-        if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
-            out[outIndex] = inst;
-            return;
-        }
-        const float tokenPos = tens ? float(cur.firstPos) + float(cur.firstLen) * 0.5f - 0.5f
-                                    : float(cur.lastPos) + float(cur.lastLen) * 0.5f - 0.5f;
-        const float3 start = float3(glyphX(tokenPos, float(cur.length)), 2.0f, 0.0f);
-        const float3 paired = float3(tens ? -kAdvance : 0.0f, 2.0f, 0.0f);
-        const float3 total = float3(0.0f, kTotalY, 0.0f);
-
-        const float slide = aoc::phase(t, 0.66f, 0.76f);
-        const float fly = aoc::phase(t, 0.76f, kArrive);
-        pos = mix(mix(start, paired, slide), total, fly) + pixelOffset * (1.0f - 0.6f * fly);
-        pos.z += 3.0f * sin(slide * M_PI_F);  // arc toward the viewer while sliding
-        size = aoc::phase(t, 0.56f, 0.64f) * (1.0f - fly * 0.6f) * (t < kArrive ? 1.0f : 0.0f);
-        color = mix(tens ? kGreen : kOrange, kGold, fly);
+        out[outIndex] = resultDigitInst(slot == lineSlots, col, row, cur, p.progress);
     } else {
-        // ---- running total: pops in, counts up fast, springs back ----
-        const uint d = slot - lineSlots - 2;
-        const float count = aoc::easeOutCubic(aoc::linear(t, kArrive, kCounted));
-        const uint gain = p.totalAfter - p.totalBefore;
-        const uint value = p.totalBefore + min(gain, uint(float(gain) * count + 0.5f));
-        uint digits = 1;
-        for (uint v = value; v >= 10; v /= 10) {
-            ++digits;
-        }
-        if (d >= digits) {
-            out[outIndex] = inst;
-            return;
-        }
-        uint divisor = 1;
-        for (uint i = d + 1; i < digits; ++i) {
-            divisor *= 10;
-        }
-        const uint digit = (value / divisor) % 10;
-        if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
-            out[outIndex] = inst;
-            return;
-        }
-        // Zoom: overshooting grow, then an elastic spring back (dipping slightly below 1 for squash).
-        const float grow = aoc::easeOutBack(aoc::linear(t, kArrive, kZoomedIn));
-        const float pop = t < kCounted ? grow : aoc::springBack(aoc::linear(t, kCounted, 1.0f));
-        const float scale = 1.0f + (kPopScale - 1.0f) * pop;
-
-        // Each digit hops in turn while the number ticks (a wave running left to right).
-        const float hopStart = kArrive + 0.008f * float(d);
-        const float hop = sin(M_PI_F * aoc::linear(t, hopStart, hopStart + 0.05f));
-
-        // Scale about the center of the number so it zooms in place.
-        const float3 center = float3(-0.5f, kTotalY + 3.0f, 0.0f);
-        pos = float3(glyphX(float(d), float(digits)), kTotalY, 0.0f) + pixelOffset;
-        pos = center + (pos - center) * scale;
-        pos.y += 2.5f * hop * scale;
-        pos.z += 6.0f * saturate(pop);  // toward the viewer while popped
-        size = scale;
-
-        const float ticking = t >= kArrive && t < kCounted ? 1.0f : 0.0f;
-        color = mix(kGold, float3(1.0f, 0.97f, 0.85f), saturate(0.85f * ticking + 0.6f * hop + 0.4f * pop));
+        out[outIndex] = totalDigitInst(slot - lineSlots - 2, col, row, p);
     }
-
-    inst.position = pos;
-    inst.scale = float3(0.92f, 0.92f, 1.6f) * size;
-    inst.color = float4(color, 1.0f);
-    out[outIndex] = inst;
 }

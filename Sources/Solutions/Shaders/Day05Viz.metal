@@ -298,6 +298,33 @@ AoCInstance cell(uint v, const device Day05Item* items, const device uint* order
 /// GPU computation: one thread per box, laid out as in Day05Types.h.
 ///
 /// Output -> the renderer draws `instances`.
+namespace {
+
+AoCInstance hudOrMiniBox(uint i, uint sum, uint count, uint text, const device Day05Item* items,
+                         const device uint* order, constant Day05VizParams& p) {
+    const float settle = saturate(1.0f - p.state.sumAge);
+    const float pulse = p.state.finale * (0.5f + 0.5f * sin(p.state.time * 5.0f));
+    if (i < count) {
+        const uint k = i - sum;
+        return k / 7u >= p.panel.sumDigits ? hidden()
+                                           : counter(k, p.state.sum, p.panel.sumDigits, p.metrics.sumY, kSumOn,
+                                                     max(settle * settle * 0.6f, pulse * 0.5f), p);
+    }
+    if (i < text) {
+        return counter(i - count, ulong(p.state.found), DAY05_COUNT_DIGITS, p.metrics.countY, kCountOn,
+                       settle * settle * 0.4f, p);
+    }
+    if (i < p.panel.mainCount) {
+        return word(i - text, p);
+    }
+    if (i == p.panel.mainCount) {
+        return box(float3(49.5f, -0.15f, 49.5f), float3(102.0f, 0.2f, 102.0f), float3(0.03f, 0.03f, 0.035f));
+    }
+    return cell(i - p.panel.mainCount - 1u, items, order, p);
+}
+
+}  // namespace
+
 [[kernel]] void day05_instances(const device Day05Item* items [[buffer(0)]],
                                 const device Day05Step* steps [[buffer(1)]], const device uint* order [[buffer(2)]],
                                 const device uchar* labels [[buffer(3)]], device AoCInstance* instances [[buffer(4)]],
@@ -311,8 +338,6 @@ AoCInstance cell(uint v, const device Day05Item* items, const device uint* order
     if (i >= p.panel.mainCount + DAY05_MINI) {
         return;
     }
-    const float settle = saturate(1.0f - p.state.sumAge);
-    const float pulse = p.state.finale * (0.5f + 0.5f * sin(p.state.time * 5.0f));
     AoCInstance out;
     if (i < led) {
         out = panelBox(i, p);
@@ -322,20 +347,8 @@ AoCInstance cell(uint v, const device Day05Item* items, const device uint* order
         out = key(i - keys, labels, items, steps, p);
     } else if (i < sum) {
         out = receipt(i - tape, labels, items, steps, p);
-    } else if (i < count) {
-        const uint k = i - sum;
-        out = k / 7u >= p.panel.sumDigits ? hidden()
-                                          : counter(k, p.state.sum, p.panel.sumDigits, p.metrics.sumY, kSumOn,
-                                                    max(settle * settle * 0.6f, pulse * 0.5f), p);
-    } else if (i < text) {
-        out = counter(i - count, ulong(p.state.found), DAY05_COUNT_DIGITS, p.metrics.countY, kCountOn,
-                      settle * settle * 0.4f, p);
-    } else if (i < p.panel.mainCount) {
-        out = word(i - text, p);
-    } else if (i == p.panel.mainCount) {
-        out = box(float3(49.5f, -0.15f, 49.5f), float3(102.0f, 0.2f, 102.0f), float3(0.03f, 0.03f, 0.035f));
     } else {
-        out = cell(i - p.panel.mainCount - 1u, items, order, p);
+        out = hudOrMiniBox(i, sum, count, text, items, order, p);
     }
     instances[i] = out;
 }

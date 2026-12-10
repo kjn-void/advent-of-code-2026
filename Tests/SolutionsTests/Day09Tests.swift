@@ -275,18 +275,31 @@ private struct LoopBoard {
         for _ in 0..<(4 * width * height) {
             let x = Int(random.next() % UInt64(width - 1))
             let y = Int(random.next() % UInt64(height - 1))
-            let horizontal = right[y][x] && right[y + 1][x] && !down[y][x] && !down[y][x + 1]
-            let vertical = down[y][x] && down[y][x + 1] && !right[y][x] && !right[y + 1][x]
-            let (first, second) =
-                horizontal
-                ? (find(y * width + x), find((y + 1) * width + x))
-                : (find(y * width + x), find(y * width + x + 1))
-            guard horizontal || vertical, first != second else {
-                continue
-            }
-            setSquare(x, y, horizontal: vertical)
-            loopOf[first] = second
+            tryMergeSquare(x: x, y: y)
         }
+    }
+
+    private mutating func tryMergeSquare(x: Int, y: Int) {
+        let horizontal = hasParallelHorizontal(x: x, y: y)
+        let vertical = hasParallelVertical(x: x, y: y)
+        guard horizontal || vertical else {
+            return
+        }
+        let first = find(y * width + x)
+        let second = find(horizontal ? (y + 1) * width + x : y * width + x + 1)
+        guard first != second else {
+            return
+        }
+        setSquare(x, y, horizontal: vertical)
+        loopOf[first] = second
+    }
+
+    private func hasParallelHorizontal(x: Int, y: Int) -> Bool {
+        right[y][x] && right[y + 1][x] && !down[y][x] && !down[y][x + 1]
+    }
+
+    private func hasParallelVertical(x: Int, y: Int) -> Bool {
+        down[y][x] && down[y][x + 1] && !right[y][x] && !right[y + 1][x]
     }
 
     var loopCount: Int {

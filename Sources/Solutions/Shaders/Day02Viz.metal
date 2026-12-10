@@ -211,48 +211,55 @@ Box ringCube(uint i, constant Day02VizParams& p) {
     return box(at + offset, float3(0.42f), flagColor(p.robot.target, p), viewFade(float(p.robot.target), p));
 }
 
-/// Car part `i` around its own center on the ground, before the pop.
-Box carPart(uint i, constant Day02VizParams& p) {
+/// Robot body part `i` around its own center on the ground, before the pop.
+Box robotChassisPart(uint i) {
     const float3 silver = float3(0.80f, 0.83f, 0.88f);
-    const float3 dark = float3(0.09f, 0.09f, 0.11f);
-    const float3 tip = p.robot.target >= 0 ? flagColor(p.robot.target, p) : kGold;
-    switch (i) {
-        case 0:
-            return box(float3(0.0f, 1.35f, 0.0f), float3(2.2f, 1.3f, 2.8f), silver);
-        case 1:
-            return box(float3(0.0f, 2.3f, 0.55f), float3(1.6f, 0.7f, 1.4f), float3(0.2f, 0.5f, 0.85f));
-        case 2:
-            return box(float3(0.0f, 2.45f, -0.75f), float3(1.2f, 0.9f, 1.0f), kWhite);
-        case 3:
-            return box(float3(0.0f, 1.55f, 1.42f), float3(1.5f, 0.3f, 0.08f), float3(1.0f, 0.22f, 0.18f));
-        case 4:
-        case 5:
-        case 6:
-        case 7: {
-            const float x = (i & 1u) != 0 ? 1.25f : -1.25f;
-            const float z = (i & 2u) != 0 ? 0.85f : -0.85f;
-            return box(float3(x, 0.5f, z), float3(0.45f, 1.0f, 1.0f), dark);
-        }
-        case 8:
-            return box(float3(0.6f, 3.3f, -0.6f), float3(0.12f, 1.4f, 0.12f), float3(0.6f));
-        case 9:
-            return box(float3(0.6f, 4.1f, -0.6f), float3(0.48f), tip);
-        case 10:
-            return box(float3(0.0f, 0.85f, -1.65f), float3(2.6f, 0.18f, 0.3f), float3(0.55f));
-        case 11:
-        case 12: {
-            const float x = i == 11 ? -0.55f : 0.55f;
-            return box(float3(x, 1.6f, -1.44f), float3(0.35f, 0.35f, 0.08f), float3(1.0f, 0.92f, 0.6f));
-        }
-        default:
-            return hidden();
+    if (i == 0u) {
+        return box(float3(0.0f, 1.35f, 0.0f), float3(2.2f, 1.3f, 2.8f), silver);
     }
+    if (i == 1u) {
+        return box(float3(0.0f, 2.3f, 0.55f), float3(1.6f, 0.7f, 1.4f), float3(0.2f, 0.5f, 0.85f));
+    }
+    if (i == 2u) {
+        return box(float3(0.0f, 2.45f, -0.75f), float3(1.2f, 0.9f, 1.0f), kWhite);
+    }
+    return box(float3(0.0f, 1.55f, 1.42f), float3(1.5f, 0.3f, 0.08f), float3(1.0f, 0.22f, 0.18f));
 }
 
-/// The car: bobs while driving, pops on reaching a flag (stretches up, swells and flashes in the
-/// flag's color, then springs back), hops for joy in the finale.
+Box robotAccessoryPart(uint i, float3 tip) {
+    if (i == 8u) {
+        return box(float3(0.6f, 3.3f, -0.6f), float3(0.12f, 1.4f, 0.12f), float3(0.6f));
+    }
+    if (i == 9u) {
+        return box(float3(0.6f, 4.1f, -0.6f), float3(0.48f), tip);
+    }
+    if (i == 10u) {
+        return box(float3(0.0f, 0.85f, -1.65f), float3(2.6f, 0.18f, 0.3f), float3(0.55f));
+    }
+    if (i < 13u) {
+        const float x = i == 11u ? -0.55f : 0.55f;
+        return box(float3(x, 1.6f, -1.44f), float3(0.35f, 0.35f, 0.08f), float3(1.0f, 0.92f, 0.6f));
+    }
+    return hidden();
+}
+
+Box robotBodyPart(uint i, constant Day02VizParams& p) {
+    if (i < 4u) {
+        return robotChassisPart(i);
+    }
+    if (i < 8u) {
+        const float x = (i & 1u) != 0 ? 1.25f : -1.25f;
+        const float z = (i & 2u) != 0 ? 0.85f : -0.85f;
+        return box(float3(x, 0.5f, z), float3(0.45f, 1.0f, 1.0f), float3(0.09f, 0.09f, 0.11f));
+    }
+    const float3 tip = p.robot.target >= 0 ? flagColor(p.robot.target, p) : kGold;
+    return robotAccessoryPart(i, tip);
+}
+
+/// The farm robot: bobs while driving, pops on reaching a waypoint flag (stretches up, swells and
+/// flashes in the waypoint's color, then springs back), hops for joy in the finale.
 Box robotPart(uint i, constant Day02VizParams& p) {
-    Box b = carPart(i, p);
+    Box b = robotBodyPart(i, p);
     const float driving = p.robot.target >= 0 ? abs(sin(p.robot.position * 2.0f * M_PI_F)) : 0.0f;
     const float hop =
         p.hud.finale > 0.0f ? 2.2f * abs(sin(p.hud.finale * 3.0f * M_PI_F)) * (1.0f - p.hud.finale) : 0.0f;
@@ -377,6 +384,19 @@ Box confetti(uint i, constant Day02VizParams& p) {
                1.0f - saturate((t - 0.8f) / 0.2f));
 }
 
+Box day02HudBox(uint i, uint sparks, uint plus, uint score, uint party, constant Day02VizParams& p) {
+    if (i < plus) {
+        return spark(i - sparks, p);
+    }
+    if (i < score) {
+        return plusLabel((i - plus) / DAY02_GLYPH_PIXELS, (i - plus) % DAY02_GLYPH_PIXELS, p);
+    }
+    if (i < party) {
+        return scoreVoxel((i - score) / DAY02_GLYPH_PIXELS, (i - score) % DAY02_GLYPH_PIXELS, p);
+    }
+    return confetti(i - party, p);
+}
+
 }  // namespace
 
 [[kernel]] void day02_instances(device AoCInstance* out [[buffer(0)]], constant Day02VizParams& p [[buffer(1)]],
@@ -406,14 +426,8 @@ Box confetti(uint i, constant Day02VizParams& p) {
         b = ringCube(i - ring, p);
     } else if (i < sparks) {
         b = robotPart(i - robot, p);
-    } else if (i < plus) {
-        b = spark(i - sparks, p);
-    } else if (i < score) {
-        b = plusLabel((i - plus) / DAY02_GLYPH_PIXELS, (i - plus) % DAY02_GLYPH_PIXELS, p);
-    } else if (i < party) {
-        b = scoreVoxel((i - score) / DAY02_GLYPH_PIXELS, (i - score) % DAY02_GLYPH_PIXELS, p);
     } else {
-        b = confetti(i - party, p);
+        b = day02HudBox(i, sparks, plus, score, party, p);
     }
     AoCInstance instance;
     instance.position = b.position;

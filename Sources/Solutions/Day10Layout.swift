@@ -3,7 +3,7 @@ import AoCShared
 
 /// Day 10's input, laid out in the flat arrays the kernels read.
 struct Day10Layout {
-    /// One region as parsed: `DAY10_WALL`, `DAY10_PATH` or `DAY10_SHELTER` per cell, row-major,
+    /// One region as parsed: `DAY10_CRYSTAL`, `DAY10_PATH` or `DAY10_SHELTER` per cell, row-major,
     /// plus where the robots and shelters are.
     struct Block {
         var width = 0
@@ -52,7 +52,7 @@ struct Day10Layout {
             throw SolutionError.malformedInput("region \(index + 1) is too large")
         }
 
-        let openCount = block.cells.count { $0 != UInt8(DAY10_WALL) }
+        let openCount = block.cells.count { $0 != UInt8(DAY10_CRYSTAL) }
         let pairOffset = tableSize
         try addPairs(block, index: index, openCount: openCount)
         appendSteps(block)
@@ -103,7 +103,7 @@ struct Day10Layout {
                     row > 0 ? cell - width : cell,
                 ]
                 for next in dests {
-                    let blocked = block.cells[next] == UInt8(DAY10_WALL)
+                    let blocked = block.cells[next] == UInt8(DAY10_CRYSTAL)
                     stepTo.append(UInt16(blocked ? cell : next))
                 }
             }
@@ -166,7 +166,7 @@ extension Day10Layout.Block {
         let cell = cells.count
         switch byte {
         case UInt8(ascii: "#"):
-            cells.append(UInt8(DAY10_WALL))
+            cells.append(UInt8(DAY10_CRYSTAL))
 
         case UInt8(ascii: "."):
             cells.append(UInt8(DAY10_PATH))

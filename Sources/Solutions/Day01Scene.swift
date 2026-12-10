@@ -613,18 +613,22 @@ private struct RaceStandings {
 
             if table != nil {
                 placeStarts.append(UInt32(table?.count ?? 0))
-                var standing = [UInt32](repeating: 0, count: drawn)
-                var place: UInt32 = 0
-                for count in buckets.indices.reversed() where count > 0 {
-                    for slot in buckets[count] {
-                        standing[slot] = place
-                        place += 1
-                    }
-                }
-                table? += standing
+                table? += Self.standingTable(buckets: buckets, drawn: drawn)
             }
         }
         places = table
         finalOrder = buckets.indices.reversed().filter { $0 > 0 }.flatMap { buckets[$0] }
+    }
+
+    private static func standingTable(buckets: [[Int]], drawn: Int) -> [UInt32] {
+        var standing = [UInt32](repeating: 0, count: drawn)
+        var place: UInt32 = 0
+        for count in buckets.indices.reversed() where count > 0 {
+            for slot in buckets[count] {
+                standing[slot] = place
+                place += 1
+            }
+        }
+        return standing
     }
 }

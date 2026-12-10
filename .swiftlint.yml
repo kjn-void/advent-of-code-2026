@@ -78,6 +78,10 @@ opt_in_rules:
 # Analyzer rules (`swiftlint analyze`) require an xcodebuild compiler log and are not run in CI.
 
 force_try: error
+cyclomatic_complexity:
+  warning: 10
+  error: 11
+  ignores_case_statements: false
 implicit_return:
   included: [closure, getter]
 function_body_length:

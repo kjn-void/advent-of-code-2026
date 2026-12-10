@@ -157,6 +157,22 @@ ActivePose activeRockPose(const device Example03RockInfo* rocks, const device Ex
     return pose;
 }
 
+float3 cycleBandTint(float3 color, uint rockIndex, constant Example03VizParams& p) {
+    if (p.window.part != 2 || p.cycle.length == 0) {
+        return color;
+    }
+    const uint c1Start = p.cycle.start;
+    const uint c2Start = p.cycle.start + p.cycle.length;
+    const uint c2End = c2Start + p.cycle.length;
+    if (rockIndex >= c1Start && rockIndex < c2Start) {
+        return mix(color, kCyan, 0.62f);
+    }
+    if (rockIndex >= c2Start && rockIndex < c2End) {
+        return mix(color, kMagenta, 0.65f);
+    }
+    return color;
+}
+
 Box chamberCellBox(uint index, const device Example03Cell* cells, constant Example03VizParams& p) {
     const uint localRow = index / EXAMPLE03_WIDTH;
     const uint col = index % EXAMPLE03_WIDTH;
@@ -171,32 +187,16 @@ Box chamberCellBox(uint index, const device Example03Cell* cells, constant Examp
 
     const uint shape = min(cell.shape, 4u);
     const float shade = 0.86f + 0.22f * float(aoc::hash(cell.rockIndex * 17u + col) & 0xffu) / 255.0f;
-    float3 color = kShapeColor[shape] * shade;
+    float3 color = cycleBandTint(kShapeColor[shape] * shade, cell.rockIndex, p);
     float3 scale = float3(0.92f, 0.92f, 0.92f);
-
-    // Part 2 cycle bands: highlight Cycle 1 in cyan and its identical repeat Cycle 2 in magenta.
-    if (p.window.part == 2 && p.cycle.length > 0) {
-        const uint c1Start = p.cycle.start;
-        const uint c2Start = p.cycle.start + p.cycle.length;
-        const uint c2End = c2Start + p.cycle.length;
-        if (cell.rockIndex >= c1Start && cell.rockIndex < c2Start) {
-            color = mix(color, kCyan, 0.62f);
-        } else if (cell.rockIndex >= c2Start && cell.rockIndex < c2End) {
-            color = mix(color, kMagenta, 0.65f);
-        }
-    }
-
     const bool isHyperJump = (p.cycle.flags & EXAMPLE03_VIZ_HYPER_JUMP) != 0;
 
-    // Fresh impact flash on the rock that just settled.
     if (p.window.settledCount > 0 && cell.rockIndex + 1u == p.window.settledCount && !isHyperJump) {
         const float flash = saturate(1.0f - p.counter.impactAge);
         color = mix(color, kHotGold, flash * 0.85f);
         const float squash = 0.14f * aoc::springBack(p.counter.impactAge);
         scale = float3(0.92f * (1.0f + squash), 0.92f * (1.0f - squash), 0.92f * (1.0f + squash));
     }
-
-    // During Part 2 hyper-jump, sweep an energetic cyan/magenta wave across the tower.
     if (isHyperJump) {
         const float wave = 0.5f + 0.5f * sin(float(row) * 0.65f - p.motion.progress * 24.0f);
         const float envelope = sin(M_PI_F * saturate(p.motion.progress));
@@ -221,50 +221,48 @@ Box activeRockCellBox(uint cellSlot, const device Example03RockInfo* rocks, Acti
     return makeBox(pos, float3(0.95f) * pose.scale, color);
 }
 
-Box frameBox(uint slot, ActivePose pose, constant Example03VizParams& p) {
-    const float winBottom = float(p.window.windowBottom);
-    const float winHeight = float(EXAMPLE03_WINDOW_ROWS);
-    const float winMidY = winBottom + winHeight * 0.5f;
-    const float wallX = 3.72f;
-    const float pillarX = 3.84f;
-
-    switch (slot) {
-        case 0:  // Solid basalt floor slab (only visible near y = 0).
-            if (p.window.windowBottom > 2u) {
-                return hidden();
-            }
-            return makeBox(float3(0.0f, -0.55f, 0.0f), float3(8.2f, 0.7f, 2.1f), kBasalt * 1.15f);
-        case 1: {  // Glowing lava crust at y = 0.
-            if (p.window.windowBottom > 2u) {
-                return hidden();
-            }
-            const float shimmer = 0.85f + 0.15f * sin(p.motion.time * 3.0f);
-            return makeBox(float3(0.0f, -0.10f, 0.0f), float3(7.05f, 0.20f, 1.35f), kLava * shimmer);
-        }
-        case 2:  // Left translucent obsidian glass wall.
-            return makeBox(float3(-wallX, winMidY, 0.0f), float3(0.22f, winHeight, 1.55f), kGlass, 0.26f);
-        case 3:  // Right translucent obsidian glass wall.
-            return makeBox(float3(wallX, winMidY, 0.0f), float3(0.22f, winHeight, 1.55f), kGlass, 0.26f);
-        case 4:  // Back translucent wall.
-            return makeBox(float3(0.0f, winMidY, -0.86f), float3(7.30f, winHeight, 0.14f), kGlass * 0.65f, 0.22f);
-        case 5:  // Front-left basalt rail.
-            return makeBox(float3(-pillarX, winMidY, 0.78f), float3(0.26f, winHeight, 0.26f), kBasalt);
-        case 6:  // Front-right basalt rail.
-            return makeBox(float3(pillarX, winMidY, 0.78f), float3(0.26f, winHeight, 0.26f), kBasalt);
-        case 7:  // Back-left basalt rail.
-            return makeBox(float3(-pillarX, winMidY, -0.78f), float3(0.26f, winHeight, 0.26f), kBasalt);
-        case 8:  // Back-right basalt rail.
-            return makeBox(float3(pillarX, winMidY, -0.78f), float3(0.26f, winHeight, 0.26f), kBasalt);
-        default: {  // Active gas-jet nozzle on the blasting wall.
-            if (!pose.visible || pose.jetDir == 0 || pose.jetStrength < 0.05f) {
-                return hidden();
-            }
-            const float side = pose.jetDir > 0 ? -3.66f : 3.66f;
-            const float3 color = pose.jetDir > 0 ? kJetRight : kJetLeft;
-            return makeBox(float3(side, pose.y + 1.0f, 0.0f), float3(0.38f, 1.4f + 0.8f * pose.jetStrength, 0.95f),
-                           mix(color, kHotGold, 0.4f * pose.jetStrength));
-        }
+Box floorFrameBox(uint slot, constant Example03VizParams& p) {
+    if (p.window.windowBottom > 2u) {
+        return hidden();
     }
+    if (slot == 0) {
+        return makeBox(float3(0.0f, -0.55f, 0.0f), float3(8.2f, 0.7f, 2.1f), kBasalt * 1.15f);
+    }
+    const float shimmer = 0.85f + 0.15f * sin(p.motion.time * 3.0f);
+    return makeBox(float3(0.0f, -0.10f, 0.0f), float3(7.05f, 0.20f, 1.35f), kLava * shimmer);
+}
+
+Box nozzleFrameBox(ActivePose pose) {
+    if (!pose.visible || pose.jetDir == 0 || pose.jetStrength < 0.05f) {
+        return hidden();
+    }
+    const float side = pose.jetDir > 0 ? -3.66f : 3.66f;
+    const float3 color = pose.jetDir > 0 ? kJetRight : kJetLeft;
+    return makeBox(float3(side, pose.y + 1.0f, 0.0f), float3(0.38f, 1.4f + 0.8f * pose.jetStrength, 0.95f),
+                   mix(color, kHotGold, 0.4f * pose.jetStrength));
+}
+
+Box frameBox(uint slot, ActivePose pose, constant Example03VizParams& p) {
+    const float winHeight = float(EXAMPLE03_WINDOW_ROWS);
+    const float winMidY = float(p.window.windowBottom) + winHeight * 0.5f;
+
+    if (slot < 2u) {
+        return floorFrameBox(slot, p);
+    }
+    if (slot < 4u) {
+        const float wallX = slot == 2u ? -3.72f : 3.72f;
+        return makeBox(float3(wallX, winMidY, 0.0f), float3(0.22f, winHeight, 1.55f), kGlass, 0.26f);
+    }
+    if (slot == 4u) {
+        return makeBox(float3(0.0f, winMidY, -0.86f), float3(7.30f, winHeight, 0.14f), kGlass * 0.65f, 0.22f);
+    }
+    if (slot < 9u) {
+        const uint rail = slot - 5u;
+        const float px = (rail & 1u) == 0u ? -3.84f : 3.84f;
+        const float pz = rail < 2u ? 0.78f : -0.78f;
+        return makeBox(float3(px, winMidY, pz), float3(0.26f, winHeight, 0.26f), kBasalt);
+    }
+    return nozzleFrameBox(pose);
 }
 
 Box jetStreakBox(uint k, ActivePose pose, constant Example03VizParams& p) {

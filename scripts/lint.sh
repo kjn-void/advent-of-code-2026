@@ -43,6 +43,10 @@ step "GPU purity (CPU parses, GPU solves)"
 scripts/gpu-lint.py --self-test >/dev/null || fail "gpu-lint self-test"
 scripts/gpu-lint.py || fail "gpu-lint (see scripts/gpu-lint.py for the rules)"
 
+step "Cyclomatic complexity (max 10)"
+scripts/complexity-lint.py --self-test >/dev/null || fail "complexity-lint self-test"
+scripts/complexity-lint.py || fail "complexity-lint (see scripts/complexity-lint.py)"
+
 if ! $fast; then
     step "Swift build + tests (warnings as errors)"
     # Separate scratch path so the normal debug build cache is not invalidated.

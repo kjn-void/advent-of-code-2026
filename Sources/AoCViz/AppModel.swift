@@ -81,12 +81,7 @@ final class AppModel {
     /// Downloads, one at a time, the input of every registered puzzle that has unlocked but is not
     /// cached yet. Inputs never change, so after this the cookie is only needed for new days.
     func fetchMissingInputs() async {
-        var seen = Set<String>()
-        let missing = Registry.all.filter { type in
-            let id = type.id
-            return seen.insert("\(id.year)/\(id.aocDay)").inserted && !store.hasCachedInput(for: id)
-                && Date.now >= AoCClient.unlockDate(day: id.aocDay, year: id.year)
-        }
+        let missing = uncachedUnlockedPuzzles()
         guard !missing.isEmpty else {
             loginStatus = "Logged in. All unlocked inputs are already downloaded."
             return
@@ -107,6 +102,15 @@ final class AppModel {
         // Show the selected puzzle's real input if it was waiting for one.
         if let id = selection, states[id]?.error != nil || !hasScene {
             await load()
+        }
+    }
+
+    private func uncachedUnlockedPuzzles() -> [any Solution.Type] {
+        var seen = Set<String>()
+        return Registry.all.filter { type in
+            let id = type.id
+            return seen.insert("\(id.year)/\(id.aocDay)").inserted && !store.hasCachedInput(for: id)
+                && Date.now >= AoCClient.unlockDate(day: id.aocDay, year: id.year)
         }
     }
 

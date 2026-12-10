@@ -165,40 +165,13 @@ struct Day07Map {
 
     /// Lets the rules pull the floating locations from random places to where they fit.
     private mutating func relax(_ rules: [Day07Rule], solved: Solved, nodeOf: [Int], fit: Fit) {
-        func isFloating(_ location: UInt32) -> Bool {
-            location != DAY07_ORIGIN && solved.rounds[Int(location)] == nil
-        }
-        let springs =
-            rules.filter { isFloating($0.target) || isFloating($0.a) || isFloating($0.b) }
-        springCount = springs.count
-        let network = SpringNetwork(
-            springs.map { rule in
-                var spring = SpringNetwork.Spring()
-                spring.rest = SIMD2(Double(rule.offset.x), Double(rule.offset.y))
-                for (slot, (location, weight)) in [
-                    (rule.target, 1.0), (rule.a, -0.5), (rule.b, -0.5),
-                ]
-                .enumerated() {
-                    if isFloating(location) {
-                        spring.nodes[slot] = nodeOf[Int(location)]
-                        spring.weights[slot] = weight
-                    } else if location != DAY07_ORIGIN, let at = solved.exact[Int(location)] {
-                        spring.rest -= weight * at
-                    }
-                }
-                return spring
-            }
-        )
-
-        var positions = members.map { location -> SIMD2<Double> in
-            if solved.rounds[location] != nil, let exact = solved.exact[location] {
-                return exact
-            }
-            let unit = SIMD2(Double(random(location, 2)), Double(random(location, 3)))
-            return fit.puzzle((unit - 0.5) * Self.size)
-        }
+        let network = Self.buildSpringNetwork(rules, solved: solved, nodeOf: nodeOf)
+        springCount = network.springs.count
+        var positions = initialPositions(solved: solved, fit: fit)
         let exact = members.map { solved.exact[$0] }
-        let pinned = members.indices.filter { isFloating(UInt32(members[$0])) && exact[$0] != nil }
+        let pinned = members.indices.filter {
+            Self.isFloating(UInt32(members[$0]), solved: solved) && exact[$0] != nil
+        }
         for frame in 0...Self.keyframes {
             if frame > 0 { network.relax(&positions, frame: frame) }
             if frame == Self.keyframes {
@@ -211,6 +184,49 @@ struct Day07Map {
         }
         for node in nodes.indices where nodes[node].flags & DAY07_LOOSE != 0 {
             nodes[node].home = fit.world(positions[node])
+        }
+    }
+
+    private static func isFloating(_ location: UInt32, solved: Solved) -> Bool {
+        location != DAY07_ORIGIN && solved.rounds[Int(location)] == nil
+    }
+
+    private static func buildSpringNetwork(
+        _ rules: [Day07Rule],
+        solved: Solved,
+        nodeOf: [Int]
+    ) -> SpringNetwork {
+        let springs = rules.filter {
+            isFloating($0.target, solved: solved) || isFloating($0.a, solved: solved)
+                || isFloating($0.b, solved: solved)
+        }
+        return SpringNetwork(
+            springs.map { rule in
+                var spring = SpringNetwork.Spring()
+                spring.rest = SIMD2(Double(rule.offset.x), Double(rule.offset.y))
+                for (slot, (location, weight)) in [
+                    (rule.target, 1.0), (rule.a, -0.5), (rule.b, -0.5),
+                ]
+                .enumerated() {
+                    if isFloating(location, solved: solved) {
+                        spring.nodes[slot] = nodeOf[Int(location)]
+                        spring.weights[slot] = weight
+                    } else if location != DAY07_ORIGIN, let at = solved.exact[Int(location)] {
+                        spring.rest -= weight * at
+                    }
+                }
+                return spring
+            }
+        )
+    }
+
+    private func initialPositions(solved: Solved, fit: Fit) -> [SIMD2<Double>] {
+        members.map { location -> SIMD2<Double> in
+            if solved.rounds[location] != nil, let exact = solved.exact[location] {
+                return exact
+            }
+            let unit = SIMD2(Double(random(location, 2)), Double(random(location, 3)))
+            return fit.puzzle((unit - 0.5) * Self.size)
         }
     }
 

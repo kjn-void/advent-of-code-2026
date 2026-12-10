@@ -27,8 +27,8 @@ struct Day10PartPlan: Sendable {
     static let finaleSteps: Float = 3.8
 
     let regions: [Day10VizRegion]
-    let rovers: [Day10VizRover]
-    let roverCells: [UInt16]
+    let robots: [Day10VizRobot]
+    let robotCells: [UInt16]
     let moves: [UInt8]
     let shelters: [Day10VizShelter]
     let firstVisit: [UInt16]
@@ -54,8 +54,8 @@ final class Day10Scene: VisualizationScene {
     private let cellRegionBuffer: GPUBuffer<UInt16>
     private let bfsBuffer: GPUBuffer<UInt16>
     private let regionBuffers: [GPUBuffer<Day10VizRegion>]
-    private let roverBuffers: [GPUBuffer<Day10VizRover>]
-    private let roverCellBuffers: [GPUBuffer<UInt16>]
+    private let robotBuffers: [GPUBuffer<Day10VizRobot>]
+    private let robotCellBuffers: [GPUBuffer<UInt16>]
     private let moveBuffers: [GPUBuffer<UInt8>]
     private let shelterBuffers: [GPUBuffer<Day10VizShelter>]
     private let visitBuffers: [GPUBuffer<UInt16>]
@@ -85,8 +85,8 @@ final class Day10Scene: VisualizationScene {
         cellRegionBuffer = gpu.buffer(Self.buildCellRegions(replay), label: "day10 cellRegion")
         bfsBuffer = gpu.buffer(replay.bfsDist, label: "day10 bfsDist")
         regionBuffers = plans.map { gpu.buffer($0.regions) }
-        roverBuffers = plans.map { gpu.buffer($0.rovers.isEmpty ? [Day10VizRover()] : $0.rovers) }
-        roverCellBuffers = plans.map { gpu.buffer($0.roverCells.isEmpty ? [0] : $0.roverCells) }
+        robotBuffers = plans.map { gpu.buffer($0.robots.isEmpty ? [Day10VizRobot()] : $0.robots) }
+        robotCellBuffers = plans.map { gpu.buffer($0.robotCells.isEmpty ? [0] : $0.robotCells) }
         moveBuffers = plans.map { gpu.buffer($0.moves.isEmpty ? [0] : $0.moves) }
         shelterBuffers = plans.map {
             gpu.buffer($0.shelters.isEmpty ? [Day10VizShelter()] : $0.shelters)
@@ -126,7 +126,7 @@ final class Day10Scene: VisualizationScene {
                 regionCount: UInt32(replay.regions.count),
                 totalCells: UInt32(replay.map.count),
                 shelterCount: UInt32(replay.shelters.count),
-                totalRobots: UInt32(plan.rovers.count),
+                totalRobots: UInt32(plan.robots.count),
                 activeRegion: active.map(UInt32.init) ?? DAY10_UNREACHED,
                 time: time,
                 finale: finale
@@ -141,8 +141,8 @@ final class Day10Scene: VisualizationScene {
                 .buffer(bfsBuffer),
                 .buffer(visitBuffers[partIdx]),
                 .buffer(regionBuffers[partIdx]),
-                .buffer(roverBuffers[partIdx]),
-                .buffer(roverCellBuffers[partIdx]),
+                .buffer(robotBuffers[partIdx]),
+                .buffer(robotCellBuffers[partIdx]),
                 .buffer(moveBuffers[partIdx]),
                 .buffer(shelterBuffers[partIdx]),
                 .buffer(instances),
@@ -226,12 +226,12 @@ final class Day10Scene: VisualizationScene {
         let plan = plans[partIdx]
         let time = Float(step) + 0.5
         if part == 2, replay.part2Answer == nil {
-            return "Broadcast mode requires walled-off compartments for each robot"
+            return "Broadcast mode requires crystal-walled compartments for each robot"
         }
         if time < Day10PartPlan.leadIn {
             let totalRobots = replay.regions.reduce(0) { $0 + $1.robotCount }
-            return "\(replay.regions.count) icy region\(replay.regions.count == 1 ? "" : "s")"
-                + " · \(totalRobots) explorer rovers"
+            return "\(replay.regions.count) frozen region\(replay.regions.count == 1 ? "" : "s")"
+                + " · \(totalRobots) harvesting robots"
         }
         if time >= plan.finaleStart {
             let factors = plan.regions.map { "\($0.chapter.answer)" }.joined(separator: " × ")
@@ -242,22 +242,26 @@ final class Day10Scene: VisualizationScene {
         guard let idx = Self.activeRegionIndex(in: plan, at: time) else {
             return ""
         }
+        return regionCaption(idx: idx, plan: plan, part: part, time: time)
+    }
+
+    private func regionCaption(idx: Int, plan: Day10PartPlan, part: Int, time: Float) -> String {
         let region = replay.regions[idx]
         let chapter = plan.regions[idx].chapter
         let label = "Region \(idx + 1)/\(replay.regions.count)"
         if part == 1 {
             if time < chapter.runStart {
                 return
-                    "\(label): BFS frost wave scanning \(region.robotCount) rovers' shortest paths"
+                    "\(label): BFS frost wave scanning \(region.robotCount) robots' shortest paths"
             }
             if time < chapter.runEnd {
-                return "\(label): \(region.robotCount) rovers racing to warm shelters"
+                return "\(label): \(region.robotCount) robots navigating to shelters"
                     + " · target \(chapter.answer) instructions"
             }
             return "\(label) complete: \(chapter.answer) instructions"
         }
         if time < chapter.runStart {
-            return "\(label): powering radio mast for \(region.robotCount) synchronized rovers"
+            return "\(label): powering radio mast for \(region.robotCount) synchronized robots"
         }
         if time < chapter.runEnd {
             let frac = min(
@@ -269,9 +273,9 @@ final class Day10Scene: VisualizationScene {
             )
             return
                 "\(label): broadcast \(min(shown + 1, Int(chapter.moveCount)))/\(chapter.moveCount)"
-                + " · \(region.robotCount) rovers moving in lockstep"
+                + " · \(region.robotCount) robots moving in lockstep"
         }
-        return "\(label) locked in simultaneously: \(chapter.answer) broadcasts"
+        return "\(label) sheltered simultaneously: \(chapter.answer) broadcasts"
     }
 }
 
@@ -282,10 +286,10 @@ extension Day10Scene {
         let cells = replay.map.count
         let islands = replay.regions.count * Int(DAY10_ISLAND_BOXES)
         let pillars = replay.shelters.count
-        let rovers = replay.regions.reduce(0) { $0 + $1.robotCount } * Int(DAY10_ROVER_BOXES)
+        let robots = replay.regions.reduce(0) { $0 + $1.robotCount } * Int(DAY10_ROBOT_BOXES)
         let counters = replay.regions.count * Int(DAY10_REGION_DIGITS) * 35
         let label = 1 + Int(DAY10_LABEL_CHARS) * 35
-        return cells + islands + pillars + rovers + Int(DAY10_TOWER_BOXES) + Int(DAY10_SPARKS)
+        return cells + islands + pillars + robots + Int(DAY10_TOWER_BOXES) + Int(DAY10_SPARKS)
             + counters + label
     }
 
@@ -359,8 +363,8 @@ extension Day10Scene {
         let part: Int
         let rawShelters: [UInt32]
         var regions: [Day10VizRegion] = []
-        var rovers: [Day10VizRover] = []
-        var roverCells: [UInt16] = []
+        var robots: [Day10VizRobot] = []
+        var robotCells: [UInt16] = []
         var moves: [UInt8] = []
         var shelters: [Day10VizShelter] = []
         var cursor: Float = Day10PartPlan.leadIn
@@ -380,8 +384,8 @@ extension Day10Scene {
             ? Self.grouped(replay.part1Answer) : (replay.part2Answer.map(Self.grouped) ?? "")
         return Day10PartPlan(
             regions: builder.regions,
-            rovers: builder.rovers,
-            roverCells: builder.roverCells,
+            robots: builder.robots,
+            robotCells: builder.robotCells,
             moves: builder.moves,
             shelters: builder.shelters,
             firstVisit: part == 1 ? replay.part1FirstVisit : replay.part2FirstVisit,
@@ -416,7 +420,7 @@ extension Day10Scene {
             width: UInt32(r.width),
             height: UInt32(r.height),
             cellOffset: UInt32(r.cellOffset),
-            robotOffset: UInt32(builder.rovers.count),
+            robotOffset: UInt32(builder.robots.count),
             robotCount: UInt32(paths.count),
             maxBfs: UInt32(r.maxBfs)
         )
@@ -431,7 +435,7 @@ extension Day10Scene {
             viewRadius: Self.islandPose(island, part: builder.part).radius
         )
         builder.regions.append(Day10VizRegion(island: island, chapter: chapter))
-        appendRoversAndShelters(
+        appendRobotsAndShelters(
             idx: idx,
             region: r,
             origin: origin,
@@ -441,7 +445,7 @@ extension Day10Scene {
         builder.cursor = runEnd + (isP1 ? 0.95 : 1.25)
     }
 
-    nonisolated private static func appendRoversAndShelters(
+    nonisolated private static func appendRobotsAndShelters(
         idx: Int,
         region r: Day10Replay.RegionData,
         origin: SIMD2<Float>,
@@ -453,12 +457,12 @@ extension Day10Scene {
         let runDur = window.end - window.start
         var arrivalByCell: [Int: Float] = [:]
         for (k, path) in paths.enumerated() {
-            let pOff = builder.roverCells.count
+            let pOff = builder.robotCells.count
             let steps = max(path.count - 1, 0)
-            builder.roverCells.append(contentsOf: path)
+            builder.robotCells.append(contentsOf: path)
             let endCell = Int(path.last ?? 0)
-            builder.rovers.append(
-                Day10VizRover(
+            builder.robots.append(
+                Day10VizRobot(
                     region: UInt32(idx),
                     colorIndex: UInt32(k),
                     pathOffset: UInt32(pOff),

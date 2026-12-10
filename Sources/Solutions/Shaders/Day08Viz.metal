@@ -79,17 +79,46 @@ float copying(uint position, const device float2* steps, constant Day08VizParams
     return glow;
 }
 
+float3 tilePlateColor(const device Day08Tile& tile, bool isKnown, float traced, float highlight, float dimmed,
+                      uint seedLength) {
+    if (tile.meta.color == DAY08_NO_COLOR) {
+        return kNeighbour;
+    }
+    const float3 known = 0.62f * seedColor(tile.meta.color, seedLength);
+    const float3 blank = kBlank * (0.28f + 0.72f * traced);
+    const float3 base = isKnown ? known : blank;
+    return mix(base, isKnown ? 1.6f * known + 0.25f : kBlank, highlight) * mix(1.0f, 0.10f, dimmed);
+}
+
+AoCInstance tileGlyphBox(const device Day08Tile& tile, uint part, float3 center, float width, bool hasPlate,
+                         bool isKnown, float dimmed) {
+    const bool hasColor = tile.meta.color != DAY08_NO_COLOR;
+    const uint column = (part - 1) % 5;
+    const uint row = (part - 1) / 5;
+    if ((hasPlate && !(isKnown && hasColor)) || !aoc::glyphPixel(uchar(tile.meta.character), column, row)) {
+        return hidden();
+    }
+    const float pixel = width / 9.0f;
+    const float3 offset = float3((float(column) - 2.0f) * pixel, 0.14f * width, (float(row) - 3.0f) * pixel);
+    const float3 ink = hasPlate ? kInk * mix(1.0f, 0.12f, dimmed) : kCaption * mix(1.0f, 0.25f, dimmed);
+    return box(center + offset, float3(pixel, 0.08f * width, pixel), ink);
+}
+
+bool tileHidden(const device Day08Tile& tile, uint part, float age) {
+    const bool hasPlate = (tile.meta.flags & DAY08_PLATE) != 0;
+    const bool absorbed = age >= tile.flight.duration && (tile.meta.flags & DAY08_ABSORBED) != 0;
+    return age < 0.0f || (part == 0 && !hasPlate) || absorbed;
+}
+
 /// One box of a tile: the plate (0) or a pixel of its letter.
 AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2* steps, constant Day08VizParams& p) {
     const float age = p.time - tile.flight.start;
-    const bool hasPlate = (tile.meta.flags & DAY08_PLATE) != 0;
-    const bool isPop = (tile.meta.flags & DAY08_POPS) != 0;
-    const bool hasLanded = age >= tile.flight.duration;
-
-    if (age < 0.0f || (part == 0 && !hasPlate) || (hasLanded && (tile.meta.flags & DAY08_ABSORBED) != 0)) {
+    if (tileHidden(tile, part, age)) {
         return hidden();
     }
 
+    const bool hasPlate = (tile.meta.flags & DAY08_PLATE) != 0;
+    const bool isPop = (tile.meta.flags & DAY08_POPS) != 0;
     const float travelled = saturate(age / tile.flight.duration);
     float3 center = tile.flight.home.xyz;
     float width = tile.flight.home.w;
@@ -101,9 +130,7 @@ AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2
         width = mix(tile.flight.from.w, tile.flight.home.w, smoothstep(0.0f, 1.0f, travelled));
     }
 
-    // How bright the tile is: lit while copied, flashing when it lands or a trace passes.
     const bool isKnown = (tile.meta.flags & DAY08_KNOWN) != 0 || p.time >= tile.meta.revealAt;
-    const bool hasColor = tile.meta.color != DAY08_NO_COLOR;
     const float copied = tile.meta.position > 0 ? copying(tile.meta.position, steps, p) : 0.0f;
     const float landing = isPop ? 0.0f : 0.45f * flash(p.time, tile.flight.start + tile.flight.duration, 5.0f);
     const float traced = flash(p.time, tile.meta.litAt, 2.0f);
@@ -112,36 +139,12 @@ AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2
     const bool isOnTrace = p.time >= tile.meta.litAt || (tile.meta.flags & DAY08_FINAL) != 0;
     const float dimmed = isOnTrace ? 0.0f : aoc::phase(p.time, p.dimAt, p.dimAt + 1.0f);
 
-    float3 plate = kNeighbour;
-
-    if (hasColor) {
-        const float3 known = 0.62f * seedColor(tile.meta.color, p.seedLength);
-        const float3 blank = kBlank * (0.28f + 0.72f * traced);
-
-        plate = isKnown ? known : blank;
-        plate = mix(plate, isKnown ? 1.6f * known + 0.25f : kBlank, highlight) * mix(1.0f, 0.10f, dimmed);
-    }
-
-    const float lifted = 0.35f * width * copied;
-
-    center.y += lifted;
+    center.y += 0.35f * width * copied;
     if (part == 0) {
-        return box(center, float3(0.92f, 0.22f, 0.92f) * width, plate);
+        return box(center, float3(0.92f, 0.22f, 0.92f) * width,
+                   tilePlateColor(tile, isKnown, traced, highlight, dimmed, p.seedLength));
     }
-
-    // The letter itself, as 5x7 pixels lying on the plate.
-    const uint column = (part - 1) % 5;
-    const uint row = (part - 1) / 5;
-
-    if ((hasPlate && !(isKnown && hasColor)) || !aoc::glyphPixel(uchar(tile.meta.character), column, row)) {
-        return hidden();
-    }
-
-    const float pixel = width / 9.0f;
-    const float3 offset = float3((float(column) - 2.0f) * pixel, 0.14f * width, (float(row) - 3.0f) * pixel);
-    const float3 ink = hasPlate ? kInk * mix(1.0f, 0.12f, dimmed) : kCaption * mix(1.0f, 0.25f, dimmed);
-
-    return box(center + offset, float3(pixel, 0.08f * width, pixel), ink);
+    return tileGlyphBox(tile, part, center, width, hasPlate, isKnown, dimmed);
 }
 
 /// One bead of an arc. The trace draws the arc from the copy to the original; the answer then runs
