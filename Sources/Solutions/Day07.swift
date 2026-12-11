@@ -65,7 +65,7 @@ public final class Day07: Solution, Sendable {
     let gpu: GPU
     let rules: GPUBuffer<Day07Rule>
     /// Named locations plus the origin.
-    let locations: Int
+    let locationCount: Int
     let shovel: UInt32
     /// Nil when no instruction mentions X, as in the puzzle's example.
     let barrel: UInt32?
@@ -76,25 +76,25 @@ public final class Day07: Solution, Sendable {
     /// Sparse row headers, entry pool, and fallback first-column table for `day07_eliminate`.
     let rows: GPUBuffer<Day07Row>
     let pool: GPUBuffer<Day07Entry>
-    let firstCols: GPUBuffer<UInt32>
+    let firstColumns: GPUBuffer<UInt32>
     let result: GPUBuffer<Day07Result>
     private let resolve: any MTLComputePipelineState
     private let eliminate: any MTLComputePipelineState
     private let eliminateLarge: any MTLComputePipelineState
 
     public convenience init(input: Input, gpu: GPU) throws {
-        var parser = InstructionParser(text: input.text)
+        var parser = Day07InstructionParser(text: input.text)
         let parsed = try parser.parse()
         try self.init(parsed: parsed, parser: parser, gpu: gpu)
     }
 
-    init(parsed: [Day07Rule], parser: InstructionParser, gpu: GPU) throws {
+    init(parsed: [Day07Rule], parser: Day07InstructionParser, gpu: GPU) throws {
         self.gpu = gpu
         guard let shovel = parser.index(ofExisting: "SHOVEL") else {
             throw SolutionError.malformedInput("no instruction mentions SHOVEL")
         }
         rules = gpu.buffer(parsed, label: "rules")
-        locations = parser.locationCount
+        locationCount = parser.locationCount
         self.shovel = shovel
         barrel = parser.index(ofExisting: "X")
         positions = gpu.buffer(
@@ -110,10 +110,10 @@ public final class Day07: Solution, Sendable {
         rows = gpu.buffer(uninitializedCount: parsed.count, of: Day07Row.self, label: "rows")
         let initialPool = max(parsed.count * 64, 8192)
         pool = gpu.buffer(uninitializedCount: initialPool, of: Day07Entry.self, label: "pool")
-        firstCols = gpu.buffer(
+        firstColumns = gpu.buffer(
             uninitializedCount: parsed.count,
             of: UInt32.self,
-            label: "firstCols"
+            label: "firstColumns"
         )
         result = gpu.buffer(count: 1, of: Day07Result.self, label: "result")
         resolve = try gpu.kernel("day07_resolve")
@@ -131,7 +131,7 @@ public final class Day07: Solution, Sendable {
                 .buffer(positions),
                 .buffer(knownAt),
                 .buffer(result),
-                .value(params(target: shovel, poolCapacity: 0))
+                .value(params(goal: shovel, poolCapacity: 0))
             )
         }
         guard let position = try position() else {
@@ -150,8 +150,8 @@ public final class Day07: Solution, Sendable {
         return "\(position.x),\(position.y)"
     }
 
-    /// Where all the rules together put `target`, or nil if they leave it open.
-    func locate(_ target: UInt32) throws -> SIMD2<Int32>? {
+    /// Where all the rules together put `goal`, or nil if they leave it open.
+    func locate(_ goal: UInt32) throws -> SIMD2<Int32>? {
         try gpu.run("Day07 part 2") { encoder in
             // One threadgroup with 1 thread per rule; falls back if rules exceed a threadgroup.
             encoder.dispatch(
@@ -161,7 +161,7 @@ public final class Day07: Solution, Sendable {
                 .buffer(rows),
                 .buffer(pool),
                 .buffer(result),
-                .value(params(target: target, poolCapacity: pool.count))
+                .value(params(goal: goal, poolCapacity: pool.count))
             )
         }
         if result[0].overflow != 0 {
@@ -172,20 +172,20 @@ public final class Day07: Solution, Sendable {
                     .buffer(rules),
                     .buffer(rows),
                     .buffer(pool),
-                    .buffer(firstCols),
+                    .buffer(firstColumns),
                     .buffer(result),
-                    .value(params(target: target, poolCapacity: pool.count))
+                    .value(params(goal: goal, poolCapacity: pool.count))
                 )
             }
         }
         return try position()
     }
 
-    func params(target: UInt32, poolCapacity: Int) -> Day07Params {
+    func params(goal: UInt32, poolCapacity: Int) -> Day07Params {
         Day07Params(
-            locations: UInt32(locations),
-            rules: UInt32(rules.count),
-            target: target,
+            locationCount: UInt32(locationCount),
+            ruleCount: UInt32(rules.count),
+            goal: goal,
             poolCapacity: UInt32(poolCapacity)
         )
     }
@@ -205,7 +205,7 @@ public final class Day07: Solution, Sendable {
 // MARK: - Parsing
 
 /// Turns the instructions into rules over dense location indices; index 0 is the origin.
-struct InstructionParser {
+struct Day07InstructionParser {
     /// Names are packed 5 bits per letter, so up to 12 letters fit in a `UInt64`.
     private static let maxNameLength = 12
     /// Larger numbers are rejected, which keeps the 32-bit sums on the GPU far from overflowing.
@@ -268,21 +268,22 @@ struct InstructionParser {
         _ line: Range<Int>
     ) throws -> Day07Rule? {
         var cursor = line.lowerBound
-        guard let word0 = Self.nextWord(bytes, &cursor, end: line.upperBound) else {
+        guard let name = Self.nextWord(bytes, &cursor, end: line.upperBound) else {
             return nil
         }
         func malformed() -> SolutionError {
             let text = String(bytes: bytes[line], encoding: .utf8) ?? ""
             return .malformedInput("cannot read '\(text)'")
         }
-        guard let word1 = Self.nextWord(bytes, &cursor, end: line.upperBound),
-            Self.matches(bytes, word1, "is"),
-            let target = index(of: bytes, word0),
-            let word2 = Self.nextWord(bytes, &cursor, end: line.upperBound)
+        guard let verb = Self.nextWord(bytes, &cursor, end: line.upperBound),
+            Self.matches(bytes, verb, "is"),
+            let target = index(of: bytes, name),
+            let keyword = Self.nextWord(bytes, &cursor, end: line.upperBound)
         else {
             throw malformed()
         }
-        if let parsed = parseTail(bytes, word2: word2, target: target, &cursor, line.upperBound) {
+        if let parsed = parseTail(bytes, keyword: keyword, target: target, &cursor, line.upperBound)
+        {
             return parsed
         }
         throw malformed()
@@ -290,15 +291,15 @@ struct InstructionParser {
 
     private mutating func parseTail(
         _ bytes: UnsafeBufferPointer<UInt8>,
-        word2: Range<Int>,
+        keyword: Range<Int>,
         target: UInt32,
         _ cursor: inout Int,
         _ end: Int
     ) -> Day07Rule? {
-        if Self.matches(bytes, word2, "at") {
-            guard let word3 = Self.nextWord(bytes, &cursor, end: end),
+        if Self.matches(bytes, keyword, "at") {
+            guard let coordinates = Self.nextWord(bytes, &cursor, end: end),
                 Self.nextWord(bytes, &cursor, end: end) == nil,
-                let at = Self.pair(bytes, word3)
+                let at = Self.pair(bytes, coordinates)
             else {
                 return nil
             }
@@ -310,24 +311,24 @@ struct InstructionParser {
                 padding: 0
             )
         }
-        if Self.matches(bytes, word2, "between") {
-            guard let word3 = Self.nextWord(bytes, &cursor, end: end),
-                let word4 = Self.nextWord(bytes, &cursor, end: end),
-                Self.matches(bytes, word4, "and"),
-                let word5 = Self.nextWord(bytes, &cursor, end: end),
+        if Self.matches(bytes, keyword, "between") {
+            guard let firstName = Self.nextWord(bytes, &cursor, end: end),
+                let conjunction = Self.nextWord(bytes, &cursor, end: end),
+                Self.matches(bytes, conjunction, "and"),
+                let secondName = Self.nextWord(bytes, &cursor, end: end),
                 Self.nextWord(bytes, &cursor, end: end) == nil,
-                let first = index(of: bytes, word3), let second = index(of: bytes, word5)
+                let first = index(of: bytes, firstName), let second = index(of: bytes, secondName)
             else {
                 return nil
             }
             return Day07Rule(offset: .zero, target: target, a: first, b: second, padding: 0)
         }
-        guard let by = Self.pair(bytes, word2),
-            let word3 = Self.nextWord(bytes, &cursor, end: end),
-            Self.matches(bytes, word3, "from"),
-            let word4 = Self.nextWord(bytes, &cursor, end: end),
+        guard let by = Self.pair(bytes, keyword),
+            let preposition = Self.nextWord(bytes, &cursor, end: end),
+            Self.matches(bytes, preposition, "from"),
+            let sourceName = Self.nextWord(bytes, &cursor, end: end),
             Self.nextWord(bytes, &cursor, end: end) == nil,
-            let source = index(of: bytes, word4)
+            let source = index(of: bytes, sourceName)
         else {
             return nil
         }

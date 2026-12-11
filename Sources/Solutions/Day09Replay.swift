@@ -28,17 +28,17 @@ struct Day09Replay: Sendable {
         let cellA: Int
         let cellB: Int
         let side: Int
-        let compRoot: UInt32
-        let compSize: Int
+        let pathRoot: UInt32
+        let pathLength: Int
     }
 
     struct Loop: Sendable {
         /// What every cell may still be after each round of the loop rules; frame 0 is part 1's end.
         var rounds: [[UInt8]]
         /// Canonical component root (smallest cell index on the path) per cell for each round.
-        var components: [[UInt32]]
+        var pathRoots: [[UInt32]]
         /// Distinct connected-component counts at the start of each round.
-        var componentCounts: [Int]
+        var pathCounts: [Int]
         /// Joins cut in each round (`cuts[0]` is empty).
         var cutEvents: [[CutEvent]]
         /// How many joins each round cut because they would close a loop too early.
@@ -176,16 +176,16 @@ extension Day09Grid {
     /// unless that leaves one closed loop through every trace.
     func loop(from start: [UInt8]) -> Day09Replay.Loop? {
         var rounds = [start]
-        var components: [[UInt32]] = []
-        var componentCounts: [Int] = []
+        var pathRoots: [[UInt32]] = []
+        var pathCounts: [Int] = []
         var cutEvents: [[Day09Replay.CutEvent]] = [[]]
         var cuts = [0]
 
         while true {
             let current = rounds[rounds.count - 1]
             let state = labelComponents(current)
-            components.append(state.roots)
-            componentCounts.append(state.count)
+            pathRoots.append(state.roots)
+            pathCounts.append(state.count)
             guard let (next, events) = round(current, state: state) else {
                 break
             }
@@ -199,8 +199,8 @@ extension Day09Grid {
         }
         let replay = Day09Replay.Loop(
             rounds: rounds,
-            components: components,
-            componentCounts: componentCounts,
+            pathRoots: pathRoots,
+            pathCounts: pathCounts,
             cutEvents: cutEvents,
             cuts: cuts,
             order: order,
@@ -258,8 +258,8 @@ extension Day09Grid {
                             cellA: index,
                             cellB: other,
                             side: side,
-                            compRoot: root,
-                            compSize: state.sizes[Int(root)] ?? 1
+                            pathRoot: root,
+                            pathLength: state.sizes[Int(root)] ?? 1
                         )
                     )
                 }

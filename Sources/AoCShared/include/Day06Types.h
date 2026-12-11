@@ -10,7 +10,7 @@
 #define DAY06_ANCHORS 3  // part 2: lights placed at given coordinates, which fix the orientation
 
 typedef struct Day06Params {
-    uint32_t lights;                 ///< Lights in the grid (dense indices 0..<lights).
+    uint32_t lightCount;             ///< Lights in the grid (dense indices 0..<lightCount).
     uint32_t target;                 ///< Part 2: the ID of the light to locate.
     uint32_t anchor[DAY06_ANCHORS];  ///< Part 2: the anchor lights' IDs...
     int32_t anchorX[DAY06_ANCHORS];  ///< ...and where they go.
@@ -21,20 +21,20 @@ AOC_ASSERT_SIZE(Day06Params, 44);
 /// Part 1 solver output written by `day06_flood`.
 typedef struct Day06Part1Result {
     uint32_t middle;                      ///< ID of the light the same distance from all four corners.
-    uint32_t matches;                     ///< How many lights are (1 for a well-formed square grid).
-    uint32_t corners;                     ///< Lights with exactly two wires (4 for a well-formed square grid).
+    uint32_t middleCount;                 ///< How many lights are (1 for a well-formed square grid).
+    uint32_t cornerCount;                 ///< Lights with exactly two wires (4 for a well-formed square grid).
     uint32_t cornerLight[DAY06_CORNERS];  ///< Dense index of each corner, in search order.
 } Day06Part1Result;
 AOC_ASSERT_SIZE(Day06Part1Result, 28);
 
 /// Part 2 solver output written by `day06_flood` and `day06_orient`.
 typedef struct Day06Part2Result {
-    uint32_t found;                           ///< How many of the anchors and the target are in the grid (4).
+    uint32_t foundCount;                      ///< How many of the anchors and the target are in the grid (4).
     uint32_t anchorLight[DAY06_ANCHORS + 1];  ///< Dense index of each anchor, then the target.
     int32_t x;                                ///< Where the target goes.
     int32_t y;
-    uint32_t fits;      ///< Orientations that put all anchors in place.
-    uint32_t disagree;  ///< Whether two of them put the target in different places.
+    uint32_t fitCount;   ///< Orientations that put all anchors in place.
+    uint32_t ambiguous;  ///< Whether two of them put the target in different places.
 } Day06Part2Result;
 AOC_ASSERT_SIZE(Day06Part2Result, 36);
 

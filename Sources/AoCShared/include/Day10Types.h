@@ -46,7 +46,7 @@ AOC_ASSERT_SIZE(Day10Pair, 16);
 typedef struct Day10Robot {
     uint32_t region;
     uint32_t cell;
-    uint32_t distanceOffset;  ///< First of its region's cells in `distance`, `compIndex`, `queue`.
+    uint32_t distanceOffset;  ///< First of its region's cells in `distance`, `compartmentIndex`, `queue`.
     uint32_t pad;
 } Day10Robot;
 AOC_ASSERT_SIZE(Day10Robot, 16);
@@ -62,11 +62,11 @@ typedef struct Day10Params {
 AOC_ASSERT_SIZE(Day10Params, 24);
 
 /// Day10Result.status after `day10_product`.
-#define DAY10_SOLVED      0u
-#define DAY10_UNREACHABLE 1u  ///< Some region cannot put every robot in its own shelter.
-#define DAY10_OVERFLOW    2u  ///< The product does not fit in 64 bits.
-#define DAY10_SHARED      3u  ///< Part 2: two robots share a compartment, so they could collide.
-#define DAY10_CAPACITY    4u  ///< Part 2: a search layer outgrew `stateCapacity`.
+#define DAY10_SOLVED             0u
+#define DAY10_UNREACHABLE        1u  ///< Some region cannot put every robot in its own shelter.
+#define DAY10_OVERFLOW           2u  ///< The product does not fit in 64 bits.
+#define DAY10_SHARED_COMPARTMENT 3u  ///< Part 2: two robots share a compartment, so they could collide.
+#define DAY10_LAYER_FULL         4u  ///< Part 2: a search layer outgrew `stateCapacity`.
 
 typedef struct Day10Result {
     uint64_t product;
@@ -79,14 +79,14 @@ AOC_ASSERT_SIZE(Day10Result, 16);
 //
 // Instances, in order:
 //   cells          1 per cell of every region (time crystal, icy path, or shielded shelter)
-//   islands        DAY10_ISLAND_BOXES per region (glacier slab + glowing frost rim)
+//   slabs          DAY10_SLAB_BOXES per region (glacier slab + glowing frost rim)
 //   pillars        1 per shelter (rising golden aurora / hearth beam once occupied)
 //   robots         DAY10_ROBOT_BOXES per robot (chassis, cabin, visor, beacon stem, beacon marker)
 //   tower          DAY10_TOWER_BOXES (Part 2 radio mast + 3D directional arrow + pulse ring)
 //   sparks         DAY10_SPARKS (Part 2 crystal-stall ice shards)
-//   regionCounters regionCount * DAY10_REGION_DIGITS * 35 pixels (live step count per island)
+//   regionCounters regionCount * DAY10_REGION_DIGITS * 35 pixels (live step count per region)
 //   label          1 plate + DAY10_LABEL_CHARS * 35 pixels (finale 3D product banner)
-#define DAY10_ISLAND_BOXES  2u
+#define DAY10_SLAB_BOXES    2u
 #define DAY10_ROBOT_BOXES   5u
 #define DAY10_TOWER_MAST    4u
 #define DAY10_PULSE_CUBES   16u
@@ -96,34 +96,34 @@ AOC_ASSERT_SIZE(Day10Result, 16);
 #define DAY10_REGION_DIGITS 4u
 #define DAY10_LABEL_CHARS   16u
 
-/// World placement and grid bounds of one glacial island.
-typedef struct Day10VizIsland {
+/// World placement and grid bounds of one region.
+typedef struct Day10VizGrid {
     simd_float2 origin;  ///< World (x, z) of cell (0, 0).
     uint32_t width;
     uint32_t height;
     uint32_t cellOffset;
     uint32_t robotOffset;
     uint32_t robotCount;
-    uint32_t maxBfs;  ///< Furthest reachable cell distance in this region (for Part 1 frost wave).
-} Day10VizIsland;
-AOC_ASSERT_SIZE(Day10VizIsland, 32);
+    uint32_t maxDistance;  ///< Furthest reachable cell distance in this region (for Part 1 frost wave).
+} Day10VizGrid;
+AOC_ASSERT_SIZE(Day10VizGrid, 32);
 
-/// Playback chapter timing and move range for one island.
+/// Playback chapter timing and move range for one region.
 typedef struct Day10VizChapter {
     float enterTime;      ///< When the camera arrives and Part 1's BFS frost wave begins.
-    float runStart;       ///< When rovers begin moving along their paths.
-    float runEnd;         ///< When all rovers finish and shelters ignite.
+    float runStart;       ///< When robots begin moving along their paths.
+    float runEnd;         ///< When all robots finish and shelters ignite.
     uint32_t moveOffset;  ///< Offset into `moves` (Part 2 broadcast directions).
     uint32_t moveCount;   ///< Total broadcast moves (Part 2) or total instructions (Part 1).
-    uint32_t maxPath;     ///< Longest rover path length in this region.
+    uint32_t maxPath;     ///< Longest robot path length in this region.
     uint32_t answer;      ///< Region's optimal step count for this part.
-    float viewRadius;     ///< Camera radius while this island is in focus (sizes screen-constant marks).
+    float viewRadius;     ///< Camera radius while this region is in focus (sizes screen-constant marks).
 } Day10VizChapter;
 AOC_ASSERT_SIZE(Day10VizChapter, 32);
 
-/// Combined island geometry and playback chapter for one region.
+/// Combined region geometry and playback chapter for one region.
 typedef struct Day10VizRegion {
-    Day10VizIsland island;
+    Day10VizGrid grid;
     Day10VizChapter chapter;
 } Day10VizRegion;
 AOC_ASSERT_SIZE(Day10VizRegion, 64);

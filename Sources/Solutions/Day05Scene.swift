@@ -34,7 +34,7 @@ struct Day05Story {
 
     var maxPresses: Int { items.map(\.presses.count).max() ?? 0 }
 
-    /// Part 1: every sequence of up to three presses, played by `day05_press`; each distinct
+    /// Part 1: every sequence of up to three presses, played by `day05_play`; each distinct
     /// number with the first (so shortest) sequence that reaches it. A prefix of a sequence is a
     /// sequence too, so its index gives the display after each press.
     static func part1(values: [UInt64], buttons: Int) -> Self {
@@ -72,16 +72,16 @@ struct Day05Story {
 
     /// Part 2: every display `day05_flood` reached, round by round (then by value), each with the
     /// path the search first reached it by.
-    static func part2(level: [UInt32], parents: [SIMD2<UInt32>]) -> Self {
-        let reached = level.indices.filter { level[$0] != 0 }
-            .sorted { (level[$0], $0) < (level[$1], $1) }
+    static func part2(reachedRound: [UInt32], reachedFrom: [SIMD2<UInt32>]) -> Self {
+        let reached = reachedRound.indices.filter { reachedRound[$0] != 0 }
+            .sorted { (reachedRound[$0], $0) < (reachedRound[$1], $1) }
         let items = reached.map { screen in
-            // Round r is r - 1 presses from 0: walk the parents back that far.
+            // Round r is r - 1 presses from 0: walk `reachedFrom` back that far.
             var presses: [(button: Int, value: UInt64)] = []
             var at = screen
-            for _ in 1..<Int(level[screen]) {
-                presses.append((Int(parents[at].y), UInt64(at)))
-                at = Int(parents[at].x)
+            for _ in 1..<Int(reachedRound[screen]) {
+                presses.append((Int(reachedFrom[at].y), UInt64(at)))
+                at = Int(reachedFrom[at].x)
             }
             return Item(value: UInt64(screen), presses: presses.reversed())
         }
@@ -220,19 +220,19 @@ final class Day05Scene: VisualizationScene {
         let gpu = solution.gpu
         let buttonCount = solution.buttons.count
         // Part 1: every sequence's display, unsorted (part1() sorts its own copy).
-        let values = gpu.buffer(count: solution.padded, of: UInt64.self, label: "scene values")
+        let values = gpu.buffer(count: solution.paddedCount, of: UInt64.self, label: "scene values")
         let scratch = gpu.buffer(count: MemoryLayout<Day05Result>.stride / 4, of: UInt32.self)
         let params = Day05Params(
-            buttons: UInt32(buttonCount),
-            sequences: UInt32(solution.sequences),
-            padded: UInt32(solution.padded),
-            k: 0,
-            j: 0
+            buttonCount: UInt32(buttonCount),
+            sequenceCount: UInt32(solution.sequenceCount),
+            paddedCount: UInt32(solution.paddedCount),
+            runLength: 0,
+            swapDistance: 0
         )
         try gpu.run("Day05 scene presses") { encoder in
             encoder.dispatch(
-                solution.pressPipeline,
-                count: solution.padded,
+                solution.playPipeline,
+                count: solution.paddedCount,
                 .buffer(solution.buttons),
                 .buffer(values),
                 .buffer(scratch),
@@ -243,10 +243,13 @@ final class Day05Scene: VisualizationScene {
         _ = try solution.part2()
         return [
             Day05Story.part1(
-                values: Array(values.array.prefix(solution.sequences)),
+                values: Array(values.array.prefix(solution.sequenceCount)),
                 buttons: buttonCount
             ),
-            Day05Story.part2(level: solution.level.array, parents: solution.parents.array),
+            Day05Story.part2(
+                reachedRound: solution.reachedRound.array,
+                reachedFrom: solution.reachedFrom.array
+            ),
         ]
     }
 
@@ -359,7 +362,7 @@ final class Day05Scene: VisualizationScene {
         return Day05VizParams(
             panel: Day05VizPanel(
                 bounds: layout.panel,
-                buttons: UInt32(solution.buttons.count),
+                buttonCount: UInt32(solution.buttons.count),
                 columns: UInt32(layout.columns),
                 digits: UInt32(layout.digits),
                 mainCount: UInt32(mainCount),

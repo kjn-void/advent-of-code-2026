@@ -1,8 +1,8 @@
 // Day 11 — Sprawling Warehouse (compute kernels)
 //
-//   * `day11_run`    part 1: one thread runs the program on one item
-//   * `day11_count`  part 2: one thread counts the starting values that end at one item, by carrying
-//                    "how many starting values are at accumulator y now" through the program
+//   * `day11_run`              part 1: one thread runs the program on one item
+//   * `day11_count_locations`  part 2: one thread counts the location IDs that end at one item, by
+//                             carrying "how many location IDs are at accumulator y now" through it
 #include "AoCKernels.h"
 #include "Day11Types.h"
 
@@ -23,14 +23,14 @@ static bool applies(const device Day11Instruction& instruction, long acc) {
 /// Runs the program on one item.
 ///
 /// Inputs (from `Day11.part1`):
-///   program  [buffer(0)]  The `params.count` instructions, top to bottom (`Day11.init`).
-///   location [buffer(1)]  One 64-bit result.
-///   params   [buffer(2)]  `Day11Params { item, count }`.
+///   program    [buffer(0)]  The `params.instructionCount` instructions, top to bottom (`Day11.init`).
+///   locationID [buffer(1)]  One 64-bit result.
+///   params     [buffer(2)]  `Day11Params { item, instructionCount }`.
 ///
 /// GPU computation (one thread): executes the instructions in order; each depends on the last.
 ///
-/// Output -> Final answer (`Day11.part1`): `location`, the accumulator after the last instruction.
-[[kernel]] void day11_run(const device Day11Instruction* program [[buffer(0)]], device long& location [[buffer(1)]],
+/// Output -> Final answer (`Day11.part1`): `locationID`, the accumulator after the last instruction.
+[[kernel]] void day11_run(const device Day11Instruction* program [[buffer(0)]], device long& locationID [[buffer(1)]],
                           constant Day11Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     if (i != 0) {
         return;
@@ -38,14 +38,14 @@ static bool applies(const device Day11Instruction& instruction, long acc) {
 
     long acc = params.item;
 
-    for (uint line = 0; line < params.count; line++) {
+    for (uint line = 0; line < params.instructionCount; line++) {
         const device Day11Instruction& instruction = program[line];
 
         if (applies(instruction, acc)) {
             acc = instruction.sign * acc + instruction.operand;
         }
     }
-    location = acc;
+    locationID = acc;
 }
 
 /// Where `instruction` takes one step of the count. Mirroring the axis turns a rise into a fall,
@@ -114,25 +114,25 @@ static long leftmostAfter(const device Day11Instruction& instruction, long leftm
     }
 }
 
-/// Counts the starting values from which the program ends at `params.item`.
+/// Counts the location IDs from which the program ends at `params.item`.
 ///
 /// Inputs (from `Day11.part2`):
-///   program [buffer(0)]  The `params.count` instructions, top to bottom (`Day11.init`).
-///   steps   [buffer(1)]  Scratch: room for `2 * params.count` steps.
+///   program [buffer(0)]  The `params.instructionCount` instructions, top to bottom (`Day11.init`).
+///   steps   [buffer(1)]  Scratch: room for `2 * params.instructionCount` steps.
 ///   answer  [buffer(2)]  One 64-bit result.
-///   params  [buffer(3)]  `Day11Params { item, count }`.
+///   params  [buffer(3)]  `Day11Params { item, instructionCount }`.
 ///
 /// GPU computation (one thread):
-///   count(y) = how many starting values have the accumulator at y. It is 1 everywhere at first, and
+///   count(y) = how many location IDs have the accumulator at y. It is 1 everywhere at first, and
 ///   always a step function: `leftmost` towards minus infinity, plus the steps at or before y.
 ///   A condition cuts it in two at `cut`; the half that meets the condition is shifted or mirrored,
 ///   and the halves are added up again. So an instruction adds at most two steps, however many
 ///   values it folds onto each other.
 ///
 /// Output -> Final answer (`Day11.part2`): `answer` = count(params.item) after the last instruction.
-[[kernel]] void day11_count(const device Day11Instruction* program [[buffer(0)]], device Day11Step* steps [[buffer(1)]],
-                            device long& answer [[buffer(2)]], constant Day11Params& params [[buffer(3)]],
-                            uint i [[thread_position_in_grid]]) {
+[[kernel]] void day11_count_locations(const device Day11Instruction* program [[buffer(0)]],
+                                      device Day11Step* steps [[buffer(1)]], device long& answer [[buffer(2)]],
+                                      constant Day11Params& params [[buffer(3)]], uint i [[thread_position_in_grid]]) {
     if (i != 0) {
         return;
     }
@@ -140,7 +140,7 @@ static long leftmostAfter(const device Day11Instruction& instruction, long leftm
     long leftmost = 1;
     uint stepCount = 0;
 
-    for (uint line = 0; line < params.count; line++) {
+    for (uint line = 0; line < params.instructionCount; line++) {
         const device Day11Instruction& instruction = program[line];
         const bool lowerMoves = instruction.condition == DAY11_IF_LESS;
         const long cut = lowerMoves ? instruction.limit : instruction.limit + 1;  // First value of the upper half.

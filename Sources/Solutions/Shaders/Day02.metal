@@ -1,9 +1,9 @@
 // Day 2 — Fulminating Farmland (compute kernels)
 //
 // GPU compute kernels:
-//   * `day02_travel`     (Part 1) — sums the distance of every move in parallel
-//   * `day02_counts`     (Part 2) — counts instructions per color
-//   * `day02_rearranged` (Part 2) — turns those counts into the rearranged greedy total in O(1)
+//   * `day02_sum_distances`      (Part 1) — sums the distance of every move in parallel
+//   * `day02_count_colors`       (Part 2) — counts instructions per color
+//   * `day02_rearranged_distance` (Part 2) — turns those counts into the rearranged greedy total in O(1)
 #include "AoCKernels.h"
 #include "Day02Types.h"
 
@@ -25,8 +25,8 @@ using namespace metal;
 ///
 /// Output -> Final answer (`Day02.part1`):
 ///   CPU reads `total.uint64()` (`lo | (hi << 32)`) directly as the Part 1 answer.
-[[kernel]] void day02_travel(const device uchar* program [[buffer(0)]], device atomic_uint* total [[buffer(1)]],
-                             constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+[[kernel]] void day02_sum_distances(const device uchar* program [[buffer(0)]], device atomic_uint* total [[buffer(1)]],
+                                    constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     uint distance = 0;
 
     if (i < params.count) {
@@ -52,9 +52,9 @@ using namespace metal;
 ///   out-of-range lanes contributing 0) so `aoc::reduceAdd` executes in uniform control flow and accumulates each
 ///   color's frequency into `counts[c]`.
 ///
-/// Output -> `day02_rearranged`, dispatched right after in the same encoder (`Day02.part2`).
-[[kernel]] void day02_counts(const device uchar* program [[buffer(0)]], device atomic_uint* counts [[buffer(1)]],
-                             constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+/// Output -> `day02_rearranged_distance`, dispatched right after in the same encoder (`Day02.part2`).
+[[kernel]] void day02_count_colors(const device uchar* program [[buffer(0)]], device atomic_uint* counts [[buffer(1)]],
+                                   constant Day02Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     constexpr uint kNoColor = DAY02_COLORS;  // out-of-range lanes count toward no color
     const uint color = i < params.count ? uint(program[i]) : kNoColor;
 
@@ -65,7 +65,7 @@ using namespace metal;
 
 /// Part 2: the rearranged program's total distance, from the color counts alone.
 ///
-/// Inputs (from `Day02.part2`, after `day02_counts` in the same serial encoder):
+/// Inputs (from `Day02.part2`, after `day02_count_colors` in the same serial encoder):
 ///   counts [buffer(0)]  `DAY02_COLORS` instruction counts, one per color (`r, o, y, g, b, v`).
 ///   total  [buffer(1)]  2-element `{lo, hi}` 64-bit result.
 ///
@@ -79,8 +79,8 @@ using namespace metal;
 ///
 /// Output -> Final answer (`Day02.part2`):
 ///   CPU reads `total.uint64()` (`lo | (hi << 32)`) directly as the Part 2 answer.
-[[kernel]] void day02_rearranged(const device uint* counts [[buffer(0)]], device uint* total [[buffer(1)]],
-                                 uint i [[thread_position_in_grid]]) {
+[[kernel]] void day02_rearranged_distance(const device uint* counts [[buffer(0)]], device uint* total [[buffer(1)]],
+                                          uint i [[thread_position_in_grid]]) {
     if (i != 0) {
         return;
     }

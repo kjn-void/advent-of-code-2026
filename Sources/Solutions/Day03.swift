@@ -8,8 +8,8 @@ import Metal
 /// Count squares with a tree on all four corners: grid-aligned ones in part 1, at any rotation in
 /// part 2. Two trees fix a square once you say which edge they are, so the GPU tries every pair of
 /// trees as the one edge that points right and not up, and looks the other two corners up in a
-/// byte grid (`day03_squares`). Part 1 only needs horizontal edges, so one thread per tree walks the
-/// later trees on its row and checks the two corners straight above (`day03_axis_squares`).
+/// byte grid (`day03_all_squares`). Part 1 only needs horizontal edges, so one thread per tree walks the
+/// later trees on its row and checks the two corners straight above (`day03_aligned_squares`).
 public final class Day03: Solution {
     public static let id = PuzzleID.day(3)
     public static let title = "Foggy Forest"
@@ -32,7 +32,7 @@ public final class Day03: Solution {
 
             • **Parse** the map into a byte grid (1 for a tree) and a list of tree positions, \
             both shared GPU buffers.
-            • **One GPU thread per tree** (`day03_axis_squares`): scan later trees on the same \
+            • **One GPU thread per tree** (`day03_aligned_squares`): scan later trees on the same \
             row, left to right, and check the two cells straight above.
             • **Reduce:** `simd_sum` adds up the squares in each SIMD-group, and one 64-bit \
             atomic add per group gives the total.
@@ -46,7 +46,7 @@ public final class Day03: Solution {
             turning it a quarter gives `w = (dy, −dx)`, and the other corners are `q + w` and \
             `p + w`.
 
-            • **One GPU thread per pair of trees** (`day03_squares`) checks the two corners in \
+            • **One GPU thread per pair of trees** (`day03_all_squares`) checks the two corners in \
             the byte grid, and a SIMD-group sum plus one 64-bit atomic add per group counts the \
             squares.
 
@@ -63,8 +63,8 @@ public final class Day03: Solution {
     let width: Int
     let height: Int
     private let total: GPUBuffer<UInt32>
-    private let axisSquares: any MTLComputePipelineState
-    private let squares: any MTLComputePipelineState
+    private let alignedSquares: any MTLComputePipelineState
+    private let allSquares: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
@@ -73,8 +73,8 @@ public final class Day03: Solution {
         grid = parsed.grid
         trees = parsed.trees
         total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
-        axisSquares = try gpu.kernel("day03_axis_squares")
-        squares = try gpu.kernel("day03_squares")
+        alignedSquares = try gpu.kernel("day03_aligned_squares")
+        allSquares = try gpu.kernel("day03_all_squares")
     }
 
     private static func parseMap(
@@ -160,15 +160,15 @@ public final class Day03: Solution {
     }
 
     public func part1() throws -> String {
-        "\(try countSquares(rotated: false))"
+        "\(try countSquares(anyRotation: false))"
     }
 
     public func part2() throws -> String {
-        "\(try countSquares(rotated: true))"
+        "\(try countSquares(anyRotation: true))"
     }
 
     /// Squares with a tree on every corner, grid-aligned only or at any rotation.
-    func countSquares(rotated: Bool) throws -> UInt64 {
+    func countSquares(anyRotation: Bool) throws -> UInt64 {
         guard trees.count >= 4 else {
             return 0
         }
@@ -178,10 +178,10 @@ public final class Day03: Solution {
             width: Int32(width),
             height: Int32(height)
         )
-        try gpu.run("Day03 part \(rotated ? 2 : 1)") { encoder in
-            if rotated {
+        try gpu.run("Day03 part \(anyRotation ? 2 : 1)") { encoder in
+            if anyRotation {
                 encoder.dispatch(
-                    squares,
+                    allSquares,
                     width: trees.count,
                     height: trees.count,
                     .buffer(trees),
@@ -191,7 +191,7 @@ public final class Day03: Solution {
                 )
             } else {
                 encoder.dispatch(
-                    axisSquares,
+                    alignedSquares,
                     count: trees.count,
                     .buffer(trees),
                     .buffer(grid),
@@ -293,7 +293,7 @@ struct Day03Sweep {
     }
 
     /// Every square on the map (any rotation), by trying each pair of trees as its edge that points
-    /// right and not up, as `day03_squares` does.
+    /// right and not up, as `day03_all_squares` does.
     static func allSquares(
         trees: [SIMD2<Int32>],
         grid: [UInt8],
@@ -323,8 +323,8 @@ struct Day03Sweep {
 /// and the running count sits on top.
 @MainActor
 final class Day03Scene: VisualizationScene {
-    /// Progress within a step at which the squares are complete and count (`kDone` in Day03Viz.metal).
-    nonisolated static let done: Float = 0.6
+    /// Progress within a step at which the squares are complete and count (`kCountAt` in Day03Viz.metal).
+    nonisolated static let countAt: Float = 0.6
     nonisolated static let popSeconds = 0.6
 
     let instances: GPUBuffer<AoCInstance>
@@ -498,7 +498,7 @@ final class Day03Scene: VisualizationScene {
         let (from, to, blend): (Int, Int, Float)
         if step < groups {
             (from, to, blend) = (
-                step, min(step + 1, groups - 1), Self.smooth(progress, from: Self.done, to: 1)
+                step, min(step + 1, groups - 1), Self.smooth(progress, from: Self.countAt, to: 1)
             )
         } else {
             let finale = (Float(step - groups) + progress) / Float(finaleSteps(part: part))
@@ -537,9 +537,9 @@ final class Day03Scene: VisualizationScene {
         guard score > 0 else {
             return 2
         }
-        let counted = step < groups && progress >= Self.done
+        let counted = step < groups && progress >= Self.countAt
         let lastCount = counted ? Double(step) : Double(min(step - 1, groups - 1))
-        let sinceCount = Double(step) + Double(progress) - (lastCount + Double(Self.done))
+        let sinceCount = Double(step) + Double(progress) - (lastCount + Double(Self.countAt))
         return Float(sinceCount / (Self.popSeconds * speed))
     }
 
@@ -566,7 +566,7 @@ final class Day03Scene: VisualizationScene {
         let (step, progress) = (frame.step, frame.progress)
         let drawing = step < groups
         let group = min(step, groups)
-        let counted = drawing && progress >= Self.done
+        let counted = drawing && progress >= Self.countAt
         let score = drawing ? sweep.groupStarts[group + (counted ? 1 : 0)] : sweep.squares.count
 
         // The pop lasts a fixed time whatever the speed, and softens when sizes come faster than that.

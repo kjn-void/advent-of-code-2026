@@ -66,17 +66,17 @@ public final class Day10: Solution, Sendable {
     let params: Day10Params
     let distance: GPUBuffer<UInt32>
     let queue: GPUBuffer<UInt32>
-    let compIndex: GPUBuffer<UInt32>
-    let compSize: GPUBuffer<UInt32>
-    let minShelterDist: GPUBuffer<UInt32>
-    private let table: GPUBuffer<UInt32>
-    let regionBest: GPUBuffer<UInt32>
+    let compartmentIndex: GPUBuffer<UInt32>
+    let compartmentSize: GPUBuffer<UInt32>
+    let nearestShelterDistance: GPUBuffer<UInt32>
+    private let subsetCosts: GPUBuffer<UInt32>
+    let fewestInstructions: GPUBuffer<UInt32>
     private let result: GPUBuffer<Day10Result>
     private let failure: GPUBuffer<UInt32>
     let pairTable: GPUBuffer<UInt32>
     private let pairFrontier: GPUBuffer<UInt32>
     private let layers: GPUBuffer<UInt16>
-    private let owner: GPUBuffer<UInt32>
+    private let slotOwner: GPUBuffer<UInt32>
     private let distances: any MTLComputePipelineState
     private let assign: any MTLComputePipelineState
     private let product: any MTLComputePipelineState
@@ -112,20 +112,23 @@ public final class Day10: Solution, Sendable {
         params = Self.params(for: layout)
         distance = gpu.buffer(uninitializedCount: layout.distanceCount, of: UInt32.self)
         queue = gpu.buffer(uninitializedCount: layout.distanceCount, of: UInt32.self)
-        compIndex = gpu.buffer(uninitializedCount: layout.distanceCount, of: UInt32.self)
-        compSize = gpu.buffer(uninitializedCount: layout.robots.count, of: UInt32.self)
-        minShelterDist = gpu.buffer(uninitializedCount: layout.robots.count, of: UInt32.self)
-        table = gpu.buffer(uninitializedCount: layout.subsetCount, of: UInt32.self)
-        regionBest = gpu.buffer(count: layout.regions.count, of: UInt32.self)
+        compartmentIndex = gpu.buffer(uninitializedCount: layout.distanceCount, of: UInt32.self)
+        compartmentSize = gpu.buffer(uninitializedCount: layout.robots.count, of: UInt32.self)
+        nearestShelterDistance = gpu.buffer(
+            uninitializedCount: layout.robots.count,
+            of: UInt32.self
+        )
+        subsetCosts = gpu.buffer(uninitializedCount: layout.subsetCount, of: UInt32.self)
+        fewestInstructions = gpu.buffer(count: layout.regions.count, of: UInt32.self)
         result = gpu.buffer(count: 1, of: Day10Result.self)
         failure = gpu.buffer(count: 1, of: UInt32.self)
-        pairTable = gpu.buffer(uninitializedCount: layout.tableSize, of: UInt32.self)
+        pairTable = gpu.buffer(uninitializedCount: layout.pairTableSize, of: UInt32.self)
         pairFrontier = gpu.buffer(uninitializedCount: 2 * layout.largestPairStates, of: UInt32.self)
         layers = gpu.buffer(
             uninitializedCount: 3 * Self.stateCapacity * max(layout.mostRobots, 1),
             of: UInt16.self
         )
-        owner = gpu.buffer(uninitializedCount: Self.ownerSlots, of: UInt32.self)
+        slotOwner = gpu.buffer(uninitializedCount: Self.ownerSlots, of: UInt32.self)
         distances = try gpu.kernel("day10_distances")
         assign = try gpu.kernel("day10_assign")
         product = try gpu.kernel("day10_product")
@@ -145,8 +148,8 @@ public final class Day10: Solution, Sendable {
                 .buffer(robots),
                 .buffer(shelters),
                 .buffer(distance),
-                .buffer(table),
-                .buffer(regionBest),
+                .buffer(subsetCosts),
+                .buffer(fewestInstructions),
                 .value(params)
             )
             multiply(encoder)
@@ -166,13 +169,13 @@ public final class Day10: Solution, Sendable {
                 .buffer(stepTo),
                 .buffer(regions),
                 .buffer(robots),
-                .buffer(compIndex),
-                .buffer(compSize),
-                .buffer(minShelterDist),
+                .buffer(compartmentIndex),
+                .buffer(compartmentSize),
+                .buffer(nearestShelterDistance),
                 .buffer(pairTable),
                 .buffer(layers),
-                .buffer(owner),
-                .buffer(regionBest),
+                .buffer(slotOwner),
+                .buffer(fewestInstructions),
                 .buffer(failure),
                 .value(params)
             )
@@ -195,8 +198,8 @@ public final class Day10: Solution, Sendable {
             .buffer(pairs),
             .buffer(distance),
             .buffer(queue),
-            .buffer(compIndex),
-            .buffer(compSize),
+            .buffer(compartmentIndex),
+            .buffer(compartmentSize),
             .buffer(pairTable),
             .buffer(failure),
             .value(params)
@@ -211,8 +214,8 @@ public final class Day10: Solution, Sendable {
             .buffer(pairs),
             .buffer(distance),
             .buffer(queue),
-            .buffer(compIndex),
-            .buffer(compSize),
+            .buffer(compartmentIndex),
+            .buffer(compartmentSize),
             .buffer(pairTable),
             .buffer(pairFrontier),
             .buffer(failure),
@@ -233,9 +236,9 @@ public final class Day10: Solution, Sendable {
             .buffer(robots),
             .buffer(distance),
             .buffer(queue),
-            .buffer(compIndex),
-            .buffer(compSize),
-            .buffer(minShelterDist),
+            .buffer(compartmentIndex),
+            .buffer(compartmentSize),
+            .buffer(nearestShelterDistance),
             .value(params)
         )
     }
@@ -245,7 +248,7 @@ public final class Day10: Solution, Sendable {
             product,
             count: 1,
             .buffer(regions),
-            .buffer(regionBest),
+            .buffer(fewestInstructions),
             .buffer(failure),
             .buffer(result),
             .value(params)
@@ -261,10 +264,10 @@ public final class Day10: Solution, Sendable {
         case DAY10_OVERFLOW:
             throw SolutionError.malformedInput("the product does not fit in 64 bits")
 
-        case DAY10_SHARED:
+        case DAY10_SHARED_COMPARTMENT:
             throw SolutionError.malformedInput("two robots share a compartment in broadcast mode")
 
-        case DAY10_CAPACITY:
+        case DAY10_LAYER_FULL:
             throw SolutionError.malformedInput("a broadcast search layer outgrew its buffers")
 
         default:

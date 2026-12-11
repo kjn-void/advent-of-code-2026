@@ -6,11 +6,11 @@ import simd
 
 // Day 11's visualization (Day11Viz.metal): the warehouse's endless aisle, seen from the front, with
 // the line of the program being run above it. The view zooms to whatever size matters right now,
-// from 10^14 locations across to a handful.
+// from 10^14 values across to a handful.
 //
 // Part 1: a crate slides along the aisle (acc + X) or swings over a hinge at X / 2 (X - acc), and
 // stays put if it isn't on the lit side of the condition.
-// Part 2: the aisle is a strip of paper, as high as the number of starting values on each location
+// Part 2: the aisle is a strip of paper, as high as the number of location IDs with each value
 // (on a log scale). Conditional lines fold or cut it; the colored stretch is all that can still end
 // at the item number.
 
@@ -48,7 +48,7 @@ final class Day11Scene: VisualizationScene {
         item = Day11.item
         replay = Day11Replay(program: solution.program.array, item: Day11.item)
         paper = Day11Paper(replay: replay)
-        crateViews = Self.crateViews(replay.locations)
+        crateViews = Self.crateViews(replay.accumulators)
         answers = [try solution.part1(), try solution.part2()]
         pieces = gpu.buffer(paper.pieces, label: "pieces")
         boxCapacity = replay.program.count + 600
@@ -63,10 +63,10 @@ final class Day11Scene: VisualizationScene {
         drawLabels = try gpu.kernel("day11_labels")
     }
 
-    /// Wide enough to see where the crate is and where it goes next, always around location 0. The
+    /// Wide enough to see where the crate is and where it goes next, always around 0. The
     /// view starts widening a few lines ahead of a long way, and narrows slowly.
-    nonisolated static func crateViews(_ locations: [Int64]) -> [Day11View] {
-        var reach = locations.map { Double($0.magnitude) }
+    nonisolated static func crateViews(_ accumulators: [Int64]) -> [Day11View] {
+        var reach = accumulators.map { Double($0.magnitude) }
         reach = zip(reach, reach.dropFirst() + [0]).map { max($0, $1, 4) }
         for state in reach.indices.dropFirst() {
             reach[state] = max(reach[state], reach[state - 1] / 3)
@@ -148,13 +148,13 @@ final class Day11Scene: VisualizationScene {
         guard moment.ended > 0 else {
             return view
         }
-        let shelf = Day11View(center: Double(replay.locations[line + 1]), scale: 2.2)
-        return .between(view, shelf, simd_smoothstep(0.3, 3, moment.ended))
+        let destination = Day11View(center: Double(replay.accumulators[line + 1]), scale: 2.2)
+        return .between(view, destination, simd_smoothstep(0.3, 3, moment.ended))
     }
 
     private func crateStage(_ stage: inout Day11Stage, _ moment: Day11Moment, _ view: Day11View) {
         let instruction = replay.program[moment.line]
-        let start = replay.locations[moment.line]
+        let start = replay.accumulators[moment.line]
         let runs = instruction.applies(to: start)
         let color = runs ? Day11Stage.runs : Day11Stage.skips
         var base = SIMD3<Float>(view.x(Double(start)), 0, 0)
@@ -187,15 +187,15 @@ final class Day11Scene: VisualizationScene {
         let place = SIMD3<Float>(0, -2.25, 3)
         if moment.ended > 0 {
             let place = SIMD3<Float>(0, 7.6, -2)
-            let text = "shelf " + Day11Replay.grouped(replay.locations[moment.line + 1])
+            let text = "location " + Day11Replay.grouped(replay.accumulators[moment.line + 1])
             stage.text(text, at: place, pixel: 0.15, color: Day11Stage.runs)
         }
-        let location = replay.locations[moment.hasLanded ? moment.line + 1 : moment.line]
-        stage.text("acc " + Day11Replay.grouped(location), at: place, pixel: 0.10)
+        let acc = replay.accumulators[moment.hasLanded ? moment.line + 1 : moment.line]
+        stage.text("acc " + Day11Replay.grouped(acc), at: place, pixel: 0.10)
         stage.progressBar(
             replay.program.indices.map { line in
                 let instruction = replay.program[line]
-                let runs = instruction.applies(to: replay.locations[line])
+                let runs = instruction.applies(to: replay.accumulators[line])
                 return lineColor(
                     runs
                         ? (instruction.mirrors ? Day11Stage.folds : Day11Stage.runs)
@@ -267,13 +267,13 @@ final class Day11Scene: VisualizationScene {
         let line = moment.line
         if step < Day11Moment.leadIn {
             return part == 2
-                ? "one starting value on every location, as far as you can see"
+                ? "one location ID at every value, as far as you can see"
                 : "item \(Day11Replay.grouped(item)) arrives"
         }
         if moment.ended > 0 {
             return part == 2
-                ? "\(answers[1]) starting values all end at \(Day11Replay.grouped(item))"
-                : "item \(Day11Replay.grouped(item)) belongs on shelf \(answers[0])"
+                ? "\(answers[1]) location IDs all end at \(Day11Replay.grouped(item))"
+                : "item \(Day11Replay.grouped(item)) belongs at location \(answers[0])"
         }
         let text = part == 2 ? paperCaption(line) : crateCaption(line)
         return "line \(line + 1) of \(replay.program.count): \(text)"
@@ -281,11 +281,11 @@ final class Day11Scene: VisualizationScene {
 
     private func crateCaption(_ line: Int) -> String {
         let instruction = replay.program[line]
-        let location = replay.locations[line]
-        guard instruction.applies(to: location) else {
-            return "\(instruction.guardText)? No, it is at \(Day11Replay.grouped(location))"
+        let acc = replay.accumulators[line]
+        guard instruction.applies(to: acc) else {
+            return "\(instruction.guardText)? No, it is at \(Day11Replay.grouped(acc))"
         }
-        let goal = Day11Replay.grouped(replay.locations[line + 1])
+        let goal = Day11Replay.grouped(replay.accumulators[line + 1])
         return instruction.mirrors ? "swings over to \(goal)" : "slides to \(goal)"
     }
 

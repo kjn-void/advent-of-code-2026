@@ -303,9 +303,9 @@ AoCInstance rowElementInst(uint i, uint e, Day01Row row, RowFrame rf, constant D
 namespace {
 
 /// Place of `slot` after `line`; before its first draw, the place it enters at.
-float placeAfter(int line, uint slot, uint firstDraw, const device uint* places, const device uint* placeStart,
+float placeAfter(int line, uint slot, uint firstOccurrence, const device uint* places, const device uint* placeStart,
                  const device uint* field) {
-    const uint at = uint(max(line, int(firstDraw)));
+    const uint at = uint(max(line, int(firstOccurrence)));
     return slot < field[at] ? float(places[placeStart[at] + slot]) : 0.0f;
 }
 
@@ -330,12 +330,12 @@ AoCInstance minimapBracket(uint slot, float rowHeight, constant Day01MinimapPara
     return inst;
 }
 
-uint drawsUpToLine(uint begin, uint end, uint line, const device uint* draws) {
+uint occurrencesUpToLine(uint begin, uint end, uint line, const device uint* occurrenceLines) {
     uint lo = begin;
     uint hi = end;
     while (lo < hi) {
         const uint mid = (lo + hi) / 2;
-        if (draws[mid] <= line) {
+        if (occurrenceLines[mid] <= line) {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -344,14 +344,14 @@ uint drawsUpToLine(uint begin, uint end, uint line, const device uint* draws) {
     return lo;
 }
 
-float easedMinimapPlace(uint slot, uint firstDraw, const device uint* places, const device uint* placeStart,
+float easedMinimapPlace(uint slot, uint firstOccurrence, const device uint* places, const device uint* placeStart,
                         const device uint* field, constant Day01MinimapParams& p) {
     const int window = int(ceil(p.motion.overtakeSteps));
     const int first = int(p.state.line) - window;
-    float place = placeAfter(first - 1, slot, firstDraw, places, placeStart, field);
+    float place = placeAfter(first - 1, slot, firstOccurrence, places, placeStart, field);
     float previous = place;
     for (int j = max(first, 0); j <= int(p.state.line); ++j) {
-        const float next = placeAfter(j, slot, firstDraw, places, placeStart, field);
+        const float next = placeAfter(j, slot, firstOccurrence, places, placeStart, field);
         place += (next - previous) * smoothstep(0.0f, 1.0f, (p.state.time - float(j)) / p.motion.overtakeSteps);
         previous = next;
     }
@@ -370,8 +370,8 @@ float3 minimapBarColor(float place, constant Day01MinimapParams& p) {
 }  // namespace
 
 [[kernel]] void day01_minimap(const device uint* places [[buffer(0)]], const device uint* placeStart [[buffer(1)]],
-                              const device uint* field [[buffer(2)]], const device uint* draws [[buffer(3)]],
-                              const device uint* drawStart [[buffer(4)]], device AoCInstance* out [[buffer(5)]],
+                              const device uint* field [[buffer(2)]], const device uint* occurrenceLines [[buffer(3)]],
+                              const device uint* occurrenceStart [[buffer(4)]], device AoCInstance* out [[buffer(5)]],
                               constant Day01MinimapParams& p [[buffer(6)]], uint slot [[thread_position_in_grid]]) {
     if (slot > p.state.maxField + 1) {
         return;
@@ -386,12 +386,12 @@ float3 minimapBarColor(float place, constant Day01MinimapParams& p) {
         return;
     }
 
-    const uint begin = drawStart[slot];
-    const uint lo = drawsUpToLine(begin, drawStart[slot + 1], p.state.line, draws);
+    const uint begin = occurrenceStart[slot];
+    const uint lo = occurrencesUpToLine(begin, occurrenceStart[slot + 1], p.state.line, occurrenceLines);
     const uint count = lo - begin;
-    const float x = (p.state.time - float(draws[lo - 1])) / p.motion.popSteps;
+    const float x = (p.state.time - float(occurrenceLines[lo - 1])) / p.motion.popSteps;
     const bool flashing = x >= 0.0f && x < 1.0f;
-    const float place = easedMinimapPlace(slot, draws[begin], places, placeStart, field, p);
+    const float place = easedMinimapPlace(slot, occurrenceLines[begin], places, placeStart, field, p);
 
     const float unit = p.bounds.size.x / float(max(p.state.maxCount, 1u));
     const float grow = flashing ? aoc::easeOutBack(aoc::linear(x, 0.0f, 0.5f)) : 1.0f;

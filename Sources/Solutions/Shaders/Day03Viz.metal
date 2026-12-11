@@ -8,9 +8,9 @@
 //
 // The sweep marks every square, one size per step, smallest first (side in part 1, area in part
 // 2); all squares of the size draw at once. Per step (`progress`):
-//   0    -> kDone  their four edges draw on, one after another
-//   kDone          they count: the score jumps and their corner trees pop
-//   kDone -> 1     the close-up flies on to a square of the next size (Swift side)
+//   0    -> kCountAt  their four edges draw on, one after another
+//   kCountAt          they count: the score jumps and their corner trees pop
+//   kCountAt -> 1     the close-up flies on to a square of the next size (Swift side)
 // The previous size fades out meanwhile. A tree's canopy warms from green to gold with the number
 // of squares found on it so far. After the last size, the finale zooms out over the whole map and
 // the found trees shimmer.
@@ -19,7 +19,7 @@
 
 using namespace metal;
 
-constant float kDone = 0.6f;         // must match Day03Scene.done
+constant float kCountAt = 0.6f;      // must match Day03Scene.countAt
 constant float kBeadHeight = 1.05f;  // through the middle of the canopies, so corner trees show
 constant float kMiniBeadHeight = 0.6f;
 constant float kScoreX = 12.0f;  // right of center, clear of the size label on the left
@@ -61,10 +61,10 @@ static float2 corner(int4 s, uint c) {
     return float2(corners[c & 3u]);
 }
 
-/// Squares among the first `done` that tree `t` is a corner of (its squares are listed in order).
-static uint foundOn(uint t, uint done, const device uint* offsets, const device uint* corners) {
+/// Squares among the first `counted` that tree `t` is a corner of (its squares are listed in order).
+static uint foundOn(uint t, uint counted, const device uint* offsets, const device uint* corners) {
     uint count = 0;
-    for (uint k = offsets[t]; k < offsets[t + 1] && corners[k] < done; ++k) {
+    for (uint k = offsets[t]; k < offsets[t + 1] && corners[k] < counted; ++k) {
         ++count;
     }
     return count;
@@ -81,7 +81,7 @@ static float3 canopyColor(uint found, float finale, float time, uint t) {
 
 /// How much a corner tree of a square of the current size pops (0 when it isn't one or isn't popping).
 static float cornerPop(uint t, const device uint* offsets, const device uint* corners, constant Day03VizParams& p) {
-    if ((p.sweep.flags & DAY03_SWEEP_DRAWING) == 0 || p.sweep.progress < kDone) {
+    if ((p.sweep.flags & DAY03_SWEEP_DRAWING) == 0 || p.sweep.progress < kCountAt) {
         return 0.0f;
     }
     bool corner = false;
@@ -91,7 +91,7 @@ static float cornerPop(uint t, const device uint* offsets, const device uint* co
     if (!corner) {
         return 0.0f;
     }
-    const float a = aoc::linear(p.sweep.progress, kDone, 1.0f);
+    const float a = aoc::linear(p.sweep.progress, kCountAt, 1.0f);
     return sin(a * M_PI_F) * (1.0f - 0.5f * a);
 }
 
@@ -110,12 +110,12 @@ static AoCInstance bead(uint b, bool minimap, const device int4* squares, consta
     float3 color = squareColor(s, p.hud.part);
     const bool drawing = (p.sweep.flags & DAY03_SWEEP_DRAWING) != 0;
     if (index >= p.sweep.groupStart && drawing) {
-        // Edges draw on one after another until kDone, then the squares glow as they count.
-        if (float(edge) + along > aoc::linear(p.sweep.progress, 0.0f, kDone) * 4.0f) {
+        // Edges draw on one after another until kCountAt, then the squares glow as they count.
+        if (float(edge) + along > aoc::linear(p.sweep.progress, 0.0f, kCountAt) * 4.0f) {
             return hidden();
         }
-        const float glow =
-            aoc::phase(p.sweep.progress, kDone, kDone + 0.1f) * (1.0f - aoc::linear(p.sweep.progress, kDone, 1.0f));
+        const float glow = aoc::phase(p.sweep.progress, kCountAt, kCountAt + 0.1f) *
+                           (1.0f - aoc::linear(p.sweep.progress, kCountAt, 1.0f));
         color = mix(color, float3(1.0f), 0.5f * glow);
         size *= 1.0f + 0.35f * glow;
     } else {

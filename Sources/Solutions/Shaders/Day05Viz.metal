@@ -168,7 +168,7 @@ AoCInstance panelBox(uint k, constant Day05VizParams& p) {
         }
         default:  // keypad well
         {
-            const uint rows = (p.panel.buttons + p.panel.columns - 1u) / p.panel.columns;
+            const uint rows = (p.panel.buttonCount + p.panel.columns - 1u) / p.panel.columns;
             const float width = float(p.panel.columns) * (p.panel.keyWidth + kKeyGap) + 0.5f;
             const float height = float(rows) * kKeyPitchY + 0.5f;
             return box(float3(p.panel.centerX, p.metrics.keyTop - height * 0.5f + 0.5f, 0.01f),
@@ -196,7 +196,7 @@ AoCInstance key(uint k, const device uchar* labels, const device Day05Item* item
     const uint part = k % DAY05_KEY;
     const uint row = button / p.panel.columns;
     const uint column = button % p.panel.columns;
-    const uint inRow = min(p.panel.columns, p.panel.buttons - row * p.panel.columns);
+    const uint inRow = min(p.panel.columns, p.panel.buttonCount - row * p.panel.columns);
     const float x = p.panel.centerX + (float(column) - float(inRow - 1u) * 0.5f) * (p.panel.keyWidth + kKeyGap);
     const float y = p.metrics.keyTop - kKeyHeight * 0.5f - float(row) * kKeyPitchY;
     const float depth = keyDepth(button, items, steps, p);
@@ -331,7 +331,7 @@ AoCInstance hudOrMiniBox(uint i, uint sum, uint count, uint text, const device D
                                 constant Day05VizParams& p [[buffer(5)]], uint i [[thread_position_in_grid]]) {
     const uint led = DAY05_PANEL;
     const uint keys = led + p.panel.digits * 7u;
-    const uint tape = keys + p.panel.buttons * DAY05_KEY;
+    const uint tape = keys + p.panel.buttonCount * DAY05_KEY;
     const uint sum = tape + DAY05_TAPE * DAY05_TAPE_ROW;
     const uint count = sum + DAY05_SUM_DIGITS * 7u;
     const uint text = count + DAY05_COUNT_DIGITS * 7u;

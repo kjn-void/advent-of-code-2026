@@ -2,10 +2,10 @@
 //
 // Every number reachable in at most three button presses, summed once each. Up to 1,024 padded
 // sequences (up to 9 buttons) fit one threadgroup, so one dispatch does all of it:
-//   * `day05_part1_local`  one thread per sequence plays it, a bitonic sort in threadgroup memory,
+//   * `day05_play_sort_sum`  one thread per sequence plays it, a bitonic sort in threadgroup memory,
 //                          then each thread adds its value if it differs from its neighbor
 // More buttons than that take three stages, in the same encoder:
-//   * `day05_press`        one thread per press sequence plays it from 0
+//   * `day05_play`        one thread per press sequence plays it from 0
 //   * `day05_sort`         bitonic sort of the results, one dispatch per compare-exchange step
 //   * `day05_sum_distinct` one thread per sorted value adds it if it differs from its neighbor
 // Part 2 (any number of presses, four digits at most) floods the 10,000 screens instead:
@@ -326,7 +326,7 @@ ulong playSequence(uint tid, const device Day05Button* buttons, constant Day05Pa
 
     while (tid >= firstOfLength + sequencesOfLength) {
         firstOfLength += sequencesOfLength;
-        sequencesOfLength *= params.buttons;
+        sequencesOfLength *= params.buttonCount;
         ++length;
     }
 
@@ -334,25 +334,25 @@ ulong playSequence(uint tid, const device Day05Button* buttons, constant Day05Pa
     ulong display = 0;
 
     for (uint p = 0; p < length; ++p) {
-        if (!press(display, buttons[buttonDigits % params.buttons])) {
+        if (!press(display, buttons[buttonDigits % params.buttonCount])) {
             atomic_store_explicit(result + kOverflowFlagWord, 1u, memory_order_relaxed);
             return kOverflow;
         }
-        buttonDigits /= params.buttons;
+        buttonDigits /= params.buttonCount;
     }
     return display;
 }
 
-void bitonicSortShared(threadgroup ulong* shared, uint padded, uint tid) {
-    for (uint k = 2; k <= padded; k <<= 1) {
-        for (uint j = k >> 1; j > 0; j >>= 1) {
-            const uint partner = tid ^ j;
-            if (tid < padded && partner > tid) {
-                const ulong mine = shared[tid];
-                const ulong theirs = shared[partner];
-                if ((mine > theirs) == ((tid & k) == 0)) {
-                    shared[tid] = theirs;
-                    shared[partner] = mine;
+void bitonicSort(threadgroup ulong* values, uint paddedCount, uint tid) {
+    for (uint runLength = 2; runLength <= paddedCount; runLength <<= 1) {
+        for (uint swapDistance = runLength >> 1; swapDistance > 0; swapDistance >>= 1) {
+            const uint partner = tid ^ swapDistance;
+            if (tid < paddedCount && partner > tid) {
+                const ulong mine = values[tid];
+                const ulong theirs = values[partner];
+                if ((mine > theirs) == ((tid & runLength) == 0)) {
+                    values[tid] = theirs;
+                    values[partner] = mine;
                 }
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -362,7 +362,7 @@ void bitonicSortShared(threadgroup ulong* shared, uint padded, uint tid) {
 
 void expandScreen(uint screen, uint round, const device Day05Button* buttons, uint buttonCount,
                   threadgroup atomic_uint* visited, threadgroup atomic_uint* nextFrontier,
-                  threadgroup atomic_uint* grew, device uint* level, device uint2* parents) {
+                  threadgroup atomic_uint* grew, device uint* reachedRound, device uint2* reachedFrom) {
     for (uint button = 0; button < buttonCount; ++button) {
         const uint next = pressScreen(screen, buttons[button]);
         if (next >= DAY05_SCREEN) {
@@ -375,8 +375,8 @@ void expandScreen(uint screen, uint round, const device Day05Button* buttons, ui
         }
         if ((atomic_fetch_or_explicit(&visited[word], bit, memory_order_relaxed) & bit) == 0u) {
             atomic_fetch_or_explicit(&nextFrontier[word], bit, memory_order_relaxed);
-            level[next] = round + 1;
-            parents[next] = uint2(screen, button);
+            reachedRound[next] = round + 1;
+            reachedFrom[next] = uint2(screen, button);
             atomic_store_explicit(grew, 1u, memory_order_relaxed);
         }
     }
@@ -394,11 +394,11 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 
 }  // namespace
 
-/// Plays every press sequence in `0..<params.sequences`.
+/// Plays every press sequence in `0..<params.sequenceCount`.
 ///
 /// Inputs (from `Day05.part1` / `Day05Scene`):
-///   buttons [buffer(0)]  `params.buttons` buttons parsed in `Day05.init`.
-///   values  [buffer(1)]  `params.padded` slots for the displayed values.
+///   buttons [buffer(0)]  `params.buttonCount` buttons parsed in `Day05.init`.
+///   values  [buffer(1)]  `params.paddedCount` slots for the displayed values.
 ///   result  [buffer(2)]  `Day05Result` as atomic words; word 4 is the overflow flag.
 ///   params  [buffer(3)]  `Day05Params`.
 ///
@@ -408,15 +408,15 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 ///   `buttons`), then plays it from 0. Threads past `sequences` pad the sort with kOverflow.
 ///
 /// Output -> `day05_sort`: `values[sequence]`, kOverflow (and the flag) when a value left 64 bits.
-[[kernel]] void day05_press(const device Day05Button* buttons [[buffer(0)]], device ulong* values [[buffer(1)]],
-                            device atomic_uint* result [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
-                            uint sequence [[thread_position_in_grid]]) {
+[[kernel]] void day05_play(const device Day05Button* buttons [[buffer(0)]], device ulong* values [[buffer(1)]],
+                           device atomic_uint* result [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
+                           uint sequence [[thread_position_in_grid]]) {
     constexpr uint kOverflowFlagWord = 4;  // Day05Result.overflow
 
-    if (sequence >= params.padded) {
+    if (sequence >= params.paddedCount) {
         return;
     }
-    if (sequence >= params.sequences) {
+    if (sequence >= params.sequenceCount) {
         values[sequence] = kOverflow;  // padding: sorts last, never summed
         return;
     }
@@ -428,7 +428,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 
     while (sequence >= firstOfLength + sequencesOfLength) {
         firstOfLength += sequencesOfLength;
-        sequencesOfLength *= params.buttons;
+        sequencesOfLength *= params.buttonCount;
         ++length;
     }
 
@@ -437,14 +437,14 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
     ulong display = 0;
 
     for (uint p = 0; p < length; ++p) {
-        const uint button = buttonDigits % params.buttons;
+        const uint button = buttonDigits % params.buttonCount;
 
         if (!press(display, buttons[button])) {
             atomic_store_explicit(result + kOverflowFlagWord, 1u, memory_order_relaxed);
             display = kOverflow;
             break;
         }
-        buttonDigits /= params.buttons;
+        buttonDigits /= params.buttonCount;
     }
 
     values[sequence] = display;
@@ -452,25 +452,25 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 
 /// One compare-exchange step of a bitonic sort (ascending).
 ///
-/// Inputs: `values [buffer(0)]` (`params.padded` slots, a power of two), `params [buffer(1)]`
-/// with the stage `k` and step `j` set by `Day05.part1`'s dispatch loop.
+/// Inputs: `values [buffer(0)]` (`params.paddedCount` slots, a power of two), `params [buffer(1)]`
+/// with `runLength` and `swapDistance` set by `Day05.part1`'s dispatch loop.
 ///
 /// GPU computation:
-///   Thread i swaps with `i ^ j` when the pair is out of order for its run's direction.
+///   Thread i swaps with `i ^ swapDistance` when the pair is out of order for its run's direction.
 ///
 /// Output -> next step, and after the last one `day05_sum_distinct`.
 [[kernel]] void day05_sort(device ulong* values [[buffer(0)]], constant Day05Params& params [[buffer(1)]],
                            uint i [[thread_position_in_grid]]) {
-    const uint partner = i ^ params.j;
+    const uint partner = i ^ params.swapDistance;
     const bool lowerOfPair = partner > i;  // each pair is handled once, by its lower index
 
-    if (i >= params.padded || !lowerOfPair) {
+    if (i >= params.paddedCount || !lowerOfPair) {
         return;
     }
 
     const ulong mine = values[i];
     const ulong theirs = values[partner];
-    const bool ascendingRun = (i & params.k) == 0;
+    const bool ascendingRun = (i & params.runLength) == 0;
     const bool outOfOrder = (mine > theirs) == ascendingRun;
 
     if (outOfOrder) {
@@ -494,7 +494,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
     constexpr uint kLowSumWord = 0;   // Day05Result.low
     constexpr uint kHighSumWord = 2;  // Day05Result.high
 
-    if (i >= params.sequences) {
+    if (i >= params.sequenceCount) {
         return;
     }
 
@@ -510,37 +510,38 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
     aoc::atomicAdd64(result + kHighSumWord, value >> 32);
 }
 
-/// Single-dispatch Part 1 when `params.padded <= 1024`: plays, bitonic-sorts in threadgroup memory,
+/// Single-dispatch Part 1 when `params.paddedCount <= 1024`: plays, bitonic-sorts in threadgroup memory,
 /// and sums distinct values in one threadgroup.
 ///
 /// Inputs (from `Day05.part1`):
-///   buttons [buffer(0)]  `params.buttons` buttons parsed in `Day05.init`.
+///   buttons [buffer(0)]  `params.buttonCount` buttons parsed in `Day05.init`.
 ///   result  [buffer(1)]  Zeroed `Day05Result` as atomic words.
 ///   params  [buffer(2)]  `Day05Params`.
 ///
 /// Output -> Final answer: CPU reads `low + high << 32` (and throws on the overflow flag).
-[[kernel]] void day05_part1_local(const device Day05Button* buttons [[buffer(0)]],
-                                  device atomic_uint* result [[buffer(1)]], constant Day05Params& params [[buffer(2)]],
-                                  uint tid [[thread_index_in_threadgroup]]) {
+[[kernel]] void day05_play_sort_sum(const device Day05Button* buttons [[buffer(0)]],
+                                    device atomic_uint* result [[buffer(1)]],
+                                    constant Day05Params& params [[buffer(2)]],
+                                    uint tid [[thread_index_in_threadgroup]]) {
     constexpr uint kLowSumWord = 0;   // Day05Result.low
     constexpr uint kHighSumWord = 2;  // Day05Result.high
-    threadgroup ulong shared[1024];
+    threadgroup ulong values[1024];
 
-    if (tid < params.sequences) {
-        shared[tid] = playSequence(tid, buttons, params, result);
-    } else if (tid < params.padded) {
-        shared[tid] = kOverflow;
+    if (tid < params.sequenceCount) {
+        values[tid] = playSequence(tid, buttons, params, result);
+    } else if (tid < params.paddedCount) {
+        values[tid] = kOverflow;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    bitonicSortShared(shared, params.padded, tid);
+    bitonicSort(values, params.paddedCount, tid);
 
-    if (tid >= params.sequences) {
+    if (tid >= params.sequenceCount) {
         return;
     }
 
-    const ulong value = shared[tid];
-    const bool skip = value == kOverflow || (tid > 0 && shared[tid - 1] == value);
+    const ulong value = values[tid];
+    const bool skip = value == kOverflow || (tid > 0 && values[tid - 1] == value);
     if (skip) {
         return;
     }
@@ -552,22 +553,22 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 /// Part 2: every screen reachable in any number of presses, summed.
 ///
 /// Inputs (from `Day05.part2`):
-///   buttons [buffer(0)]  `params.buttons` buttons parsed in `Day05.init`.
-///   level   [buffer(1)]  DAY05_SCREEN zeroed words: 0 = not reached, else the round it was reached.
-///   total   [buffer(2)]  Zeroed `{lo, hi}` 64-bit accumulator.
-///   params  [buffer(3)]  `Day05Params` (only `buttons`).
-///   parents [buffer(4)]  DAY05_SCREEN slots: (screen, button) each reached screen was first reached
-///                        from (for the visualization's press sequences; not read for the answer).
+///   buttons      [buffer(0)]  `params.buttonCount` buttons parsed in `Day05.init`.
+///   reachedRound [buffer(1)]  DAY05_SCREEN zeroed words: 0 = not reached, else the round it was reached.
+///   total        [buffer(2)]  Zeroed `{lo, hi}` 64-bit accumulator.
+///   params       [buffer(3)]  `Day05Params` (only `buttons`).
+///   reachedFrom  [buffer(4)]  DAY05_SCREEN slots: (screen, button) each reached screen was first reached
+///                             from (for the visualization's press sequences; not read for the answer).
 ///
 /// GPU computation:
 ///   One threadgroup keeps `visited`, `frontier`, and `nextFrontier` bitsets in threadgroup memory
 ///   (3.75 KB total) and expands every screen in the current frontier using 32-bit `pressScreen`,
-///   writing `level` and `parents` to device memory only once when a screen is first claimed.
+///   writing `reachedRound` and `reachedFrom` to device memory only once when a screen is first claimed.
 ///
 /// Output -> Final answer: the CPU reads `total.uint64()`.
-[[kernel]] void day05_flood(const device Day05Button* buttons [[buffer(0)]], device uint* level [[buffer(1)]],
+[[kernel]] void day05_flood(const device Day05Button* buttons [[buffer(0)]], device uint* reachedRound [[buffer(1)]],
                             device atomic_uint* total [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
-                            device uint2* parents [[buffer(4)]], uint tid [[thread_index_in_threadgroup]],
+                            device uint2* reachedFrom [[buffer(4)]], uint tid [[thread_index_in_threadgroup]],
                             uint threads [[threads_per_threadgroup]]) {
     constexpr uint kFirstRound = 1;  // the screen starts on 0
     constexpr uint kWords = (DAY05_SCREEN + 31u) / 32u;
@@ -587,14 +588,15 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         frontier[0] = 1u;
         atomic_store_explicit(&visited[0], 1u, memory_order_relaxed);
         atomic_store_explicit(&grew, 0u, memory_order_relaxed);
-        level[0] = kFirstRound;
+        reachedRound[0] = kFirstRound;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint round = kFirstRound;; ++round) {
         for (uint screen = tid; screen < DAY05_SCREEN; screen += threads) {
             if ((frontier[screen >> 5] & (1u << (screen & 31u))) != 0u) {
-                expandScreen(screen, round, buttons, params.buttons, visited, nextFrontier, &grew, level, parents);
+                expandScreen(screen, round, buttons, params.buttonCount, visited, nextFrontier, &grew, reachedRound,
+                             reachedFrom);
             }
         }
 

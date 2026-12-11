@@ -5,11 +5,11 @@ import Metal
 /// Day 11 — Sprawling Warehouse (https://adventofcode.com/2026/day/11)
 ///
 /// A program of `acc = acc + X` and `acc = X - acc` lines, each optionally guarded by
-/// `if acc < Y` or `if acc > Y`. Part 1 runs it on 2026; part 2 counts the starting values from which
+/// `if acc < Y` or `if acc > Y`. Part 1 runs it on 2026; part 2 counts the location IDs from which
 /// it ends at 2026.
 ///
-/// Part 2 folds about 10^14 values onto a few thousand, so it neither tries starting values nor runs
-/// the program backwards. `day11_count` carries the number of starting values per accumulator value
+/// Part 2 folds about 10^14 values onto a few thousand, so it neither tries location IDs nor runs
+/// the program backwards. `day11_count_locations` carries the number of location IDs per accumulator value
 /// through the program: a step function that gains at most two steps per instruction.
 public final class Day11: Solution, Sendable {
     public static let id = PuzzleID.day(11)
@@ -37,17 +37,17 @@ public final class Day11: Solution, Sendable {
                 """
         }
         return """
-            **Count starting values by where they are, all at once.**
+            **Count location IDs by where the program has taken them, all at once.**
 
-            • **count(y)** is how many starting values have the accumulator at y. Before the first \
+            • **count(y)** is how many location IDs have the accumulator at y. Before the first \
             instruction it is 1 everywhere.
             • **It stays a step function.** A condition cuts it in two; the half that meets the \
             condition is shifted (`acc + X`) or mirrored (`X - acc`), and the halves are added up. \
             That makes at most two new steps per instruction.
-            • **One GPU thread** (`day11_count`) keeps only the steps, and reads off count(2026) \
+            • **One GPU thread** (`day11_count_locations`) keeps only the steps, and reads off count(2026) \
             at the end.
 
-            Cost: about (number of instructions)² operations, however many locations there are.
+            Cost: about (number of instructions)² operations, however many location IDs there are.
             """
     }
 
@@ -56,7 +56,7 @@ public final class Day11: Solution, Sendable {
     private let steps: GPUBuffer<Day11Step>
     private let answer: GPUBuffer<Int64>
     private let run: any MTLComputePipelineState
-    private let countStarts: any MTLComputePipelineState
+    private let countLocations: any MTLComputePipelineState
 
     /// The item number of the official North Pole hard copy of pi.
     static let item: Int64 = 2026
@@ -73,7 +73,7 @@ public final class Day11: Solution, Sendable {
         )
         answer = gpu.buffer(count: 1, of: Int64.self, label: "answer")
         run = try gpu.kernel("day11_run")
-        countStarts = try gpu.kernel("day11_count")
+        countLocations = try gpu.kernel("day11_count_locations")
     }
 
     private static func instruction(_ line: Substring) throws -> Day11Instruction {
@@ -106,7 +106,7 @@ public final class Day11: Solution, Sendable {
     }
 
     private var params: Day11Params {
-        Day11Params(item: Self.item, count: UInt32(program.count), pad: 0)
+        Day11Params(item: Self.item, instructionCount: UInt32(program.count), pad: 0)
     }
 
     public func part1() throws -> String {
@@ -125,7 +125,7 @@ public final class Day11: Solution, Sendable {
     public func part2() throws -> String {
         try gpu.run("Day11 part 2") { encoder in
             encoder.dispatch(
-                countStarts,
+                countLocations,
                 count: 1,
                 .buffer(program),
                 .buffer(steps),

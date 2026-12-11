@@ -217,7 +217,7 @@ struct Day04Tests {
             )
             let race = scene.race
             #expect(
-                race.fails
+                race.clashes
                     == (1..<colors.count)
                     .map { Self.firstClash(colors, period: $0) ?? colors.count }
             )
@@ -230,7 +230,7 @@ struct Day04Tests {
                 let state = race.state(at: Double(k) / 10)
                 if phases.last != state.phase { phases.append(state.phase) }
                 if let last, last.thread == state.thread { #expect(state.head >= last.head) }
-                #expect(state.head <= Double(state.threadFail) + 0.8)
+                #expect(state.head <= Double(state.clashesAt) + 0.8)
                 last = (state.thread, state.head)
             }
             #expect(

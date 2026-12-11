@@ -6,7 +6,7 @@
 
 #include "AoCShared.h"
 
-/// Constants for `day04_periods` and `day04_giant`.
+/// Constants for `day04_periods` and `day04_giant_period`.
 typedef struct Day04Params {
     uint32_t count;  ///< Number of barcodes (part 1) or colors in the joined barcode (part 2).
 } Day04Params;
@@ -81,12 +81,12 @@ AOC_ASSERT_SIZE(Day04VizPier, 24);
 /// Part 2: one thread's tape over its raster (main view): the joined barcode `period` colors per
 /// row, so each color sits under the instruction it must match.
 typedef struct Day04VizTape {
-    uint32_t period;      ///< The period (thread) shown, or 0.
-    uint32_t threadFail;  ///< Its first clashing color, or colorCount when it fits.
-    float head;           ///< Its read head: color floor(head) is being checked, the fraction animates it.
-    uint32_t flags;       ///< DAY04_TAPE_* bitmask.
-    uint32_t closeCols;   ///< Columns shown: min(period, DAY04_CLOSE_COLS).
-    uint32_t rowStart;    ///< Raster rows shown: rowStart ..< rowStart + rowCount.
+    uint32_t period;     ///< The period (thread) shown, or 0.
+    uint32_t clashesAt;  ///< Its first clashing color, or colorCount when it fits.
+    float head;          ///< Its read head: color floor(head) is being checked, the fraction animates it.
+    uint32_t flags;      ///< DAY04_TAPE_* bitmask.
+    uint32_t closeCols;  ///< Columns shown: min(period, DAY04_CLOSE_COLS).
+    uint32_t rowStart;   ///< Raster rows shown: rowStart ..< rowStart + rowCount.
     uint32_t rowCount;
     uint32_t pad;
 } Day04VizTape;

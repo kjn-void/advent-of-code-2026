@@ -56,8 +56,8 @@ typedef struct Day03VizSweep {
     uint32_t groupEnd;
     /// DAY03_SWEEP_* bitmask.
     uint32_t flags;
-    /// Progress through the step: the edges draw on until `kDone` (0.6, Day03Viz.metal and
-    /// `Day03Scene.done`), when the squares count and their corner trees pop.
+    /// Progress through the step: the edges draw on until `kCountAt` (0.6, Day03Viz.metal and
+    /// `Day03Scene.countAt`), when the squares count and their corner trees pop.
     float progress;
     /// Age of the current size, in label-flash durations.
     float sizeAge;

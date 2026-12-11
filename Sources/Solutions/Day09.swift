@@ -62,7 +62,7 @@ public final class Day09: Solution, Sendable {
     private let cells: GPUBuffer<UInt8>
     private let result: GPUBuffer<UInt32>
     private let deduce: any MTLComputePipelineState
-    private let label: GPUBuffer<UInt32>
+    private let pathLabel: GPUBuffer<UInt32>
     private let loopResult: GPUBuffer<UInt32>
     private let loop: any MTLComputePipelineState
 
@@ -127,7 +127,7 @@ public final class Day09: Solution, Sendable {
         cells = gpu.buffer(uninitializedCount: cellCount, of: UInt8.self, label: "cells")
         result = gpu.buffer(count: 3, of: UInt32.self, label: "result")
         deduce = try gpu.kernel("day09_deduce")
-        label = gpu.buffer(uninitializedCount: cellCount, of: UInt32.self, label: "label")
+        pathLabel = gpu.buffer(uninitializedCount: cellCount, of: UInt32.self, label: "pathLabel")
         loopResult = gpu.buffer(count: 3, of: UInt32.self, label: "loopResult")
         loop = try gpu.kernel("day09_loop")
     }
@@ -160,7 +160,7 @@ public final class Day09: Solution, Sendable {
                 count: loop.maxTotalThreadsPerThreadgroup,
                 .buffer(board),
                 .buffer(cells),
-                .buffer(label),
+                .buffer(pathLabel),
                 .buffer(loopResult),
                 .value(params)
             )

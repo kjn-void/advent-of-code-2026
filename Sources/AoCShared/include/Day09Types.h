@@ -53,7 +53,7 @@ AOC_ASSERT_SIZE(Day09LoopResult, 12);
 typedef struct Day09Cut {
     uint32_t cellA;
     uint32_t cellB;
-    uint32_t compRoot;
+    uint32_t pathRoot;
     float cutTime;
 } Day09Cut;
 AOC_ASSERT_SIZE(Day09Cut, 16);
@@ -83,8 +83,8 @@ AOC_ASSERT_SIZE(Day09VizBoard, 32);
 
 /// Part 2 hero-cut spotlight, 3D danger arc, and snip burst state.
 typedef struct Day09VizHero {
-    uint32_t comp;   ///< Component root lifted during an active hero cut, or UINT_MAX.
-    uint32_t cellA;  ///< Endpoints of active hero cut, or UINT_MAX when none.
+    uint32_t pathRoot;  ///< Root of the path lifted during an active hero cut, or UINT_MAX.
+    uint32_t cellA;     ///< Endpoints of active hero cut, or UINT_MAX when none.
     uint32_t cellB;
     float focus;    ///< [0, 1] strength of hero-cut spotlight dimming and 3D lift.
     float arc;      ///< [0, 1] pulsing crimson danger arc intensity before snip.

@@ -11,7 +11,7 @@ import Metal
 
 extension Day07: Visualizable {
     public static func makeScene(input: Input, gpu: GPU) throws -> any VisualizationScene {
-        var parser = InstructionParser(text: input.text)
+        var parser = Day07InstructionParser(text: input.text)
         let parsed = try parser.parse()
         let solution = try Day07(parsed: parsed, parser: parser, gpu: gpu)
         return try Day07Scene(solution: solution, names: parser.names)
@@ -146,7 +146,7 @@ final class Day07Scene: VisualizationScene {
     nonisolated private static func solveAll(_ solution: Day07) throws -> [SIMD2<Double>?] {
         let gpu = solution.gpu
         let kernel = try gpu.kernel("day07_solve_all")
-        let locations = solution.locations
+        let locations = solution.locationCount
         let allPositions = gpu.buffer(uninitializedCount: 2 * locations, of: Int32.self)
         let allPinned = gpu.buffer(uninitializedCount: locations, of: UInt32.self)
         let pivotRows = gpu.buffer(uninitializedCount: solution.rules.count, of: UInt32.self)
@@ -160,13 +160,13 @@ final class Day07Scene: VisualizationScene {
                     .buffer(solution.rules),
                     .buffer(solution.rows),
                     .buffer(activePool),
-                    .buffer(solution.firstCols),
+                    .buffer(solution.firstColumns),
                     .buffer(pivotRows),
                     .buffer(pivotOfCol),
                     .buffer(allPositions),
                     .buffer(allPinned),
                     .buffer(solution.result),
-                    .value(solution.params(target: 0, poolCapacity: activePool.count))
+                    .value(solution.params(goal: 0, poolCapacity: activePool.count))
                 )
             }
             if solution.result[0].overflow == 0 { break }

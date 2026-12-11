@@ -2,27 +2,27 @@ import AoCKit
 import AoCShared
 
 extension Day11Instruction {
-    /// Whether the condition lets the instruction run on `location`.
-    func applies(to location: Int64) -> Bool {
+    /// Whether the condition lets the instruction run on `acc`.
+    func applies(to acc: Int64) -> Bool {
         switch condition {
-        case DAY11_IF_LESS: location < limit
-        case DAY11_IF_MORE: location > limit
+        case DAY11_IF_LESS: acc < limit
+        case DAY11_IF_MORE: acc > limit
         default: true
         }
     }
 
-    /// Where `location` goes, if the instruction runs.
-    func moved(_ location: Int64) -> Int64 { Int64(sign) * location + operand }
+    /// Where `acc` goes, if the instruction runs.
+    func moved(_ acc: Int64) -> Int64 { Int64(sign) * acc + operand }
 
-    /// The location `moved` takes to `location`.
-    func origin(of location: Int64) -> Int64 {
-        sign > 0 ? location - operand : operand - location
+    /// The accumulator value `moved` takes to `acc`.
+    func origin(of acc: Int64) -> Int64 {
+        sign > 0 ? acc - operand : operand - acc
     }
 
     var isConditional: Bool { condition != DAY11_ALWAYS }
     var mirrors: Bool { sign < 0 }
 
-    /// The first location of the upper half, if the condition cuts the warehouse in two.
+    /// The first accumulator value of the upper half, if the condition cuts the axis in two.
     var cut: Int64? {
         isConditional ? (condition == DAY11_IF_LESS ? limit : limit + 1) : nil
     }
@@ -46,7 +46,7 @@ extension Day11Instruction {
     }
 }
 
-/// How many starting values are at each location: the step function of `day11_count`.
+/// How many location IDs have each accumulator value: the step function of `day11_count_locations`.
 struct Day11Stacks {
     struct Step: Equatable {
         var position: Int64
@@ -70,12 +70,12 @@ struct Day11Stacks {
     var rightmost: Int64 { levels.last ?? leftmost }
     var tallest: Int64 { max(leftmost, levels.max() ?? 0) }
 
-    /// The count at each of `locations`, which are in order.
-    func counts(at locations: [Int64]) -> [Int64] {
+    /// The count at each of `accumulators`, which are in order.
+    func counts(at accumulators: [Int64]) -> [Int64] {
         var next = 0
         var level = leftmost
-        return locations.map { location in
-            while next < steps.count, steps[next].position <= location {
+        return accumulators.map { acc in
+            while next < steps.count, steps[next].position <= acc {
                 level += steps[next].delta
                 next += 1
             }
@@ -127,24 +127,24 @@ struct Day11Stacks {
 struct Day11Replay {
     let program: [Day11Instruction]
     /// Part 1: where the item is in each state.
-    let locations: [Int64]
-    /// Part 2: how many starting values are where, in each state.
+    let accumulators: [Int64]
+    /// Part 2: how many location IDs have which accumulator value, in each state.
     let stacks: [Day11Stacks]
     /// Part 2: nothing outside this range can end up at the item number any more.
     let live: [ClosedRange<Int64>]
 
     init(program: [Day11Instruction], item: Int64) {
         self.program = program
-        var locations = [item]
+        var accumulators = [item]
         var stacks = [Day11Stacks()]
         for instruction in program {
-            let location = locations[locations.count - 1]
-            locations.append(
-                instruction.applies(to: location) ? instruction.moved(location) : location
+            let acc = accumulators[accumulators.count - 1]
+            accumulators.append(
+                instruction.applies(to: acc) ? instruction.moved(acc) : acc
             )
             stacks.append(stacks[stacks.count - 1].after(instruction))
         }
-        self.locations = locations
+        self.accumulators = accumulators
         self.stacks = stacks
 
         var live = [item...item]

@@ -52,7 +52,7 @@ struct Day02Tests {
                 at = next
             }
             #expect(Day02.rearrangedDistance(counts) == total)
-            #expect(Day02Route(program: Day02.rearranged(counts)).total == total)
+            #expect(Day02Route(program: Day02.rearrangedProgram(counts)).total == total)
         }
     }
 

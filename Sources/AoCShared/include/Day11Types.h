@@ -29,8 +29,8 @@ typedef struct Day11Step {
 AOC_ASSERT_SIZE(Day11Step, 16);
 
 typedef struct Day11Params {
-    int64_t item;    ///< The item number, 2026: what part 1 starts from and part 2 looks for.
-    uint32_t count;  ///< Instructions in the program.
+    int64_t item;               ///< The item number, 2026: what part 1 starts from and part 2 looks for.
+    uint32_t instructionCount;  ///< Instructions in the program.
     uint32_t pad;
 } Day11Params;
 AOC_ASSERT_SIZE(Day11Params, 16);
@@ -47,18 +47,18 @@ AOC_ASSERT_SIZE(Day11Params, 16);
 #define DAY11_FOLD  1u  ///< They turn over the pivot like a page.
 #define DAY11_SPIN  2u  ///< The whole strip turns round like a turntable.
 
-/// A stretch of part 2's paper strip with the same number of starting values on every location.
+/// A stretch of part 2's paper strip with the same number of location IDs at every accumulator value.
 typedef struct Day11Piece {
-    int64_t first;   ///< First location.
-    int64_t end;     ///< One past the last location.
+    int64_t first;   ///< First accumulator value.
+    int64_t end;     ///< One past the last.
     float height;    ///< World units.
-    float heat;      ///< 0 for one starting value, 1 for as many as the answer.
+    float heat;      ///< 0 for one location ID, 1 for as many as the answer.
     uint32_t moves;  ///< 1 if the next instruction moves it.
     uint32_t live;   ///< 1 if it may still end up at the item number.
 } Day11Piece;
 AOC_ASSERT_SIZE(Day11Piece, 32);
 
-/// How to draw one state's pieces. World x = (location - anchor) * scale - viewX, plus the motion.
+/// How to draw one state's pieces. World x = (accumulator - anchor) * scale - viewX, plus the motion.
 typedef struct Day11StripParams {
     int64_t anchor;
     float scale;

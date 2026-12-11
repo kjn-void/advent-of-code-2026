@@ -116,7 +116,7 @@ struct Day09Timeline: Sendable {
         if let first = roundsWithCuts.first,
             let event = loop.cutEvents[first]
                 .min(by: {
-                    abs($0.compSize - 42) < abs($1.compSize - 42)
+                    abs($0.pathLength - 42) < abs($1.pathLength - 42)
                 })
         {
             picked[first] = event
@@ -126,7 +126,7 @@ struct Day09Timeline: Sendable {
             let mid = roundsWithCuts[min(2, roundsWithCuts.count - 2)]
             if let event = loop.cutEvents[mid]
                 .min(by: {
-                    abs($0.compSize - 320) < abs($1.compSize - 320)
+                    abs($0.pathLength - 320) < abs($1.pathLength - 320)
                 })
             {
                 picked[mid] = event
@@ -135,7 +135,7 @@ struct Day09Timeline: Sendable {
         // Hero 3: a later round with a dramatic large-component cut.
         if roundsWithCuts.count >= 5 {
             let late = roundsWithCuts[min(5, roundsWithCuts.count - 1)]
-            if let event = loop.cutEvents[late].max(by: { $0.compSize < $1.compSize }) {
+            if let event = loop.cutEvents[late].max(by: { $0.pathLength < $1.pathLength }) {
                 picked[late] = event
             }
         }
@@ -234,7 +234,7 @@ final class Day09Scene: VisualizationScene {
     private let board: GPUBuffer<UInt8>
     private let frames: GPUBuffer<UInt8>
     private let settledTimes: GPUBuffer<Float>
-    private let compIds: GPUBuffer<UInt32>
+    private let pathRoots: GPUBuffer<UInt32>
     private let order: GPUBuffer<UInt32>
     private let cuts: GPUBuffer<Day09Cut>
     private let pipeline: any MTLComputePipelineState
@@ -250,15 +250,15 @@ final class Day09Scene: VisualizationScene {
 
         let cellCount = width * height
         let rounds = replay.loop?.rounds ?? [replay.sweeps[replay.sweeps.count - 1]]
-        let components =
-            replay.loop?.components ?? [[UInt32](repeating: .max, count: cellCount)]
+        let rootsByRound =
+            replay.loop?.pathRoots ?? [[UInt32](repeating: .max, count: cellCount)]
         board = solution.board
         frames = gpu.buffer((replay.sweeps + rounds).flatMap(\.self), label: "frames")
         settledTimes = gpu.buffer(
             Self.buildSettledTimes(replay: replay, timeline: timeline),
             label: "settledTimes"
         )
-        compIds = gpu.buffer(components.flatMap(\.self), label: "compIds")
+        pathRoots = gpu.buffer(rootsByRound.flatMap(\.self), label: "pathRoots")
         order = gpu.buffer(
             replay.loop?.order ?? [UInt32](repeating: .max, count: cellCount),
             label: "order"
@@ -266,7 +266,7 @@ final class Day09Scene: VisualizationScene {
         let packedCuts = Self.buildCutBuffer(replay: replay, timeline: timeline)
         cuts = gpu.buffer(
             packedCuts.isEmpty
-                ? [Day09Cut(cellA: 0, cellB: 0, compRoot: 0, cutTime: .infinity)]
+                ? [Day09Cut(cellA: 0, cellB: 0, pathRoot: 0, cutTime: .infinity)]
                 : packedCuts,
             label: "cuts"
         )
@@ -325,7 +325,7 @@ final class Day09Scene: VisualizationScene {
                     Day09Cut(
                         cellA: UInt32(event.cellA),
                         cellB: UInt32(event.cellB),
-                        compRoot: event.compRoot,
+                        pathRoot: event.pathRoot,
                         cutTime: baseTime + jitter
                     )
                 )
@@ -350,7 +350,7 @@ final class Day09Scene: VisualizationScene {
         p1.board.firstFrame = 0
         p1.board.lastFrame = UInt32(max(replay.sweeps.count - 1, 0))
         p1.board.part = 1
-        p1.hero.comp = .max
+        p1.hero.pathRoot = .max
         p1.hero.cellA = .max
         p1.hero.cellB = .max
         p1.playback.pulseStart = .infinity
@@ -453,7 +453,7 @@ final class Day09Scene: VisualizationScene {
                 .buffer(board),
                 .buffer(frames),
                 .buffer(settledTimes),
-                .buffer(compIds),
+                .buffer(pathRoots),
                 .buffer(order),
                 .buffer(cuts),
                 .buffer(instances),
@@ -469,7 +469,7 @@ final class Day09Scene: VisualizationScene {
         let local = time - hero.start
         let focusIn = simd_smoothstep(0.0, 0.65, local)
         let focusOut = 1.0 - simd_smoothstep(hero.duration - 0.75, hero.duration, local)
-        params.hero.comp = hero.event.compRoot
+        params.hero.pathRoot = hero.event.pathRoot
         params.hero.cellA = UInt32(hero.event.cellA)
         params.hero.cellB = UInt32(hero.event.cellB)
         params.hero.focus = min(focusIn, focusOut)
@@ -526,7 +526,7 @@ final class Day09Scene: VisualizationScene {
             if weight > 0.001 {
                 let mid = (worldPoint(hero.event.cellA) + worldPoint(hero.event.cellB)) * 0.5
                 let targetRadius = min(
-                    max(nearRadius, Float(hero.event.compSize).squareRoot() * 1.15),
+                    max(nearRadius, Float(hero.event.pathLength).squareRoot() * 1.15),
                     farRadius * 0.55
                 )
                 let focus = simd_mix(overviewFocus, mid, SIMD3(repeating: weight))
@@ -613,14 +613,15 @@ final class Day09Scene: VisualizationScene {
             return "the loop rules can't close one loop through every trace here"
         }
         if time < Day09Timeline.leadIn {
-            let comps = loop.componentCounts.first ?? 0
+            let paths = loop.pathCounts.first ?? 0
             let undecided = traces - Day09Replay.settled(loop.rounds[0])
             return
-                "\(Self.grouped(comps)) separate colored paths, \(Self.grouped(undecided)) traces undecided"
+                "\(Self.grouped(paths)) separate colored paths, \(Self.grouped(undecided)) traces undecided"
         }
         if let hero = timeline.activeHero(at: time) {
             if time < hero.snipTime {
-                return "round \(hero.round): this \(Self.grouped(hero.event.compSize))-trace path "
+                return
+                    "round \(hero.round): this \(Self.grouped(hero.event.pathLength))-trace path "
                     + "would close a mini-loop early — snipping the forbidden join!"
             }
             return
@@ -628,11 +629,11 @@ final class Day09Scene: VisualizationScene {
         }
         if time < timeline.pulseStart {
             let frame = min(Int(timeline.part2Frame(at: time).rounded(.up)), loop.rounds.count - 1)
-            let comps = loop.componentCounts[frame]
+            let paths = loop.pathCounts[frame]
             let cuts = loop.cuts[frame]
             let cutText = cuts > 0 ? "\(Self.grouped(cuts)) early joins snipped · " : ""
             return
-                "round \(frame): \(cutText)\(Self.grouped(comps)) colored path\(comps == 1 ? "" : "s") remaining"
+                "round \(frame): \(cutText)\(Self.grouped(paths)) colored path\(paths == 1 ? "" : "s") remaining"
         }
         let share = min(max((time - timeline.pulseStart) / timeline.pulseSteps, 0), 1)
         let passed = Int(share * Float(traces))

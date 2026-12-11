@@ -11,8 +11,8 @@ import Metal
 ///
 /// Every press sequence is independent, so one GPU thread plays each one from 0. A bitonic sort
 /// lines up equal results, and each thread adds its value only when it differs from the one before
-/// it. Up to 1,024 padded sequences that all happens in one threadgroup (`day05_part1_local`);
-/// beyond that it takes `day05_press`, one `day05_sort` dispatch per step and `day05_sum_distinct`.
+/// it. Up to 1,024 padded sequences that all happens in one threadgroup (`day05_play_sort_sum`);
+/// beyond that it takes `day05_play`, one `day05_sort` dispatch per step and `day05_sum_distinct`.
 /// Part 2 has only 10,000 screens, so one threadgroup floods them breadth first (`day05_flood`),
 /// with `visited` and frontier bitsets in threadgroup memory and barriers between the rounds.
 public final class Day05: Solution, Sendable {
@@ -28,8 +28,8 @@ public final class Day05: Solution, Sendable {
 
             • **Parse** the buttons into a GPU buffer: kind, A and B (with their digit counts, \
             so leading zeros survive).
-            • **One GPU thread per press sequence** (`day05_part1_local` for ≤ 1,024 padded \
-            sequences, or `day05_press` + `day05_sort` + `day05_sum_distinct` for larger inputs): \
+            • **One GPU thread per press sequence** (`day05_play_sort_sum` for ≤ 1,024 padded \
+            sequences, or `day05_play` + `day05_sort` + `day05_sum_distinct` for larger inputs): \
             1 + n + n² + n³ sequences for n buttons, each played from 0 in 64 bits, flagging any \
             value that would overflow.
             • **Bitonic sort** (in threadgroup memory in one dispatch when it fits, else one \
@@ -64,17 +64,17 @@ public final class Day05: Solution, Sendable {
     /// The buttons' labels, as written in the input (for the visualization).
     let labels: [String]
     /// Press sequences of length 0...3, and that rounded up to a power of two.
-    let sequences: Int
-    let padded: Int
+    let sequenceCount: Int
+    let paddedCount: Int
     private let values: GPUBuffer<UInt64>
     private let result: GPUBuffer<UInt32>
-    let pressPipeline: any MTLComputePipelineState
-    private let part1LocalPipeline: any MTLComputePipelineState
+    let playPipeline: any MTLComputePipelineState
+    private let playSortSumPipeline: any MTLComputePipelineState
     private let sortPipeline: any MTLComputePipelineState
     private let sumPipeline: any MTLComputePipelineState
     /// Part 2: the round each screen was first reached in (0: never), and what it was reached from.
-    let level: GPUBuffer<UInt32>
-    let parents: GPUBuffer<SIMD2<UInt32>>
+    let reachedRound: GPUBuffer<UInt32>
+    let reachedFrom: GPUBuffer<SIMD2<UInt32>>
     private let floodPipeline: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
@@ -82,27 +82,31 @@ public final class Day05: Solution, Sendable {
         let parsed = try Self.parse(input.text)
         buttons = gpu.buffer(parsed.map(\.button), label: "buttons")
         labels = parsed.map(\.label)
-        let n = parsed.count
-        sequences = 1 + n + n * n + n * n * n
-        guard sequences <= 1 << 30 else {
-            throw SolutionError.malformedInput("\(n) buttons is too many")
+        let buttonCount = parsed.count
+        sequenceCount = 1 + buttonCount * (1 + buttonCount * (1 + buttonCount))
+        guard sequenceCount <= 1 << 30 else {
+            throw SolutionError.malformedInput("\(buttonCount) buttons is too many")
         }
-        padded = 1 << (Int.bitWidth - (sequences - 1).leadingZeroBitCount)
-        values = gpu.buffer(uninitializedCount: padded, of: UInt64.self, label: "values")
+        paddedCount = 1 << (Int.bitWidth - (sequenceCount - 1).leadingZeroBitCount)
+        values = gpu.buffer(uninitializedCount: paddedCount, of: UInt64.self, label: "values")
         result = gpu.buffer(
             count: MemoryLayout<Day05Result>.stride / 4,
             of: UInt32.self,
             label: "result"
         )
-        pressPipeline = try gpu.kernel("day05_press")
-        part1LocalPipeline = try gpu.kernel("day05_part1_local")
+        playPipeline = try gpu.kernel("day05_play")
+        playSortSumPipeline = try gpu.kernel("day05_play_sort_sum")
         sortPipeline = try gpu.kernel("day05_sort")
         sumPipeline = try gpu.kernel("day05_sum_distinct")
-        level = gpu.buffer(uninitializedCount: Int(DAY05_SCREEN), of: UInt32.self, label: "level")
-        parents = gpu.buffer(
+        reachedRound = gpu.buffer(
+            uninitializedCount: Int(DAY05_SCREEN),
+            of: UInt32.self,
+            label: "reachedRound"
+        )
+        reachedFrom = gpu.buffer(
             uninitializedCount: Int(DAY05_SCREEN),
             of: SIMD2<UInt32>.self,
-            label: "parents"
+            label: "reachedFrom"
         )
         floodPipeline = try gpu.kernel("day05_flood")
     }
@@ -164,23 +168,23 @@ public final class Day05: Solution, Sendable {
     public func part1() throws -> String {
         result.clear()
         let params = Day05Params(
-            buttons: UInt32(buttons.count),
-            sequences: UInt32(sequences),
-            padded: UInt32(padded),
-            k: 0,
-            j: 0
+            buttonCount: UInt32(buttons.count),
+            sequenceCount: UInt32(sequenceCount),
+            paddedCount: UInt32(paddedCount),
+            runLength: 0,
+            swapDistance: 0
         )
         try gpu.run("Day05 part 1") { encoder in
-            if padded <= min(1024, part1LocalPipeline.maxTotalThreadsPerThreadgroup) {
+            if paddedCount <= min(1024, playSortSumPipeline.maxTotalThreadsPerThreadgroup) {
                 encoder.dispatch(
-                    part1LocalPipeline,
-                    count: padded,
+                    playSortSumPipeline,
+                    count: paddedCount,
                     .buffer(buttons),
                     .buffer(result),
                     .value(params)
                 )
             } else {
-                encodeMultiPassPart1(into: encoder, params: params)
+                encodePlaySortSum(into: encoder, params: params)
             }
         }
         guard result[4] == 0 else {
@@ -189,28 +193,28 @@ public final class Day05: Solution, Sendable {
         return "\(UInt128(result.uint64(at: 0)) + UInt128(result.uint64(at: 2)) << 32)"
     }
 
-    private func encodeMultiPassPart1(into encoder: ComputeEncoder, params: Day05Params) {
+    private func encodePlaySortSum(into encoder: ComputeEncoder, params: Day05Params) {
         encoder.dispatch(
-            pressPipeline,
-            count: padded,
+            playPipeline,
+            count: paddedCount,
             .buffer(buttons),
             .buffer(values),
             .buffer(result),
             .value(params)
         )
         var stage = params
-        stage.k = 2
-        while stage.k <= stage.padded {
-            stage.j = stage.k / 2
-            while stage.j > 0 {
-                encoder.dispatch(sortPipeline, count: padded, .buffer(values), .value(stage))
-                stage.j /= 2
+        stage.runLength = 2
+        while stage.runLength <= stage.paddedCount {
+            stage.swapDistance = stage.runLength / 2
+            while stage.swapDistance > 0 {
+                encoder.dispatch(sortPipeline, count: paddedCount, .buffer(values), .value(stage))
+                stage.swapDistance /= 2
             }
-            stage.k *= 2
+            stage.runLength *= 2
         }
         encoder.dispatch(
             sumPipeline,
-            count: sequences,
+            count: sequenceCount,
             .buffer(values),
             .buffer(result),
             .value(params)
@@ -218,14 +222,14 @@ public final class Day05: Solution, Sendable {
     }
 
     public func part2() throws -> String {
-        level.clear()
+        reachedRound.clear()
         result.clear()
         let params = Day05Params(
-            buttons: UInt32(buttons.count),
-            sequences: 0,
-            padded: 0,
-            k: 0,
-            j: 0
+            buttonCount: UInt32(buttons.count),
+            sequenceCount: 0,
+            paddedCount: 0,
+            runLength: 0,
+            swapDistance: 0
         )
         try gpu.run("Day05 part 2") { encoder in
             // Exactly one threadgroup: the search's rounds are separated by threadgroup barriers.
@@ -233,10 +237,10 @@ public final class Day05: Solution, Sendable {
                 floodPipeline,
                 count: floodPipeline.maxTotalThreadsPerThreadgroup,
                 .buffer(buttons),
-                .buffer(level),
+                .buffer(reachedRound),
                 .buffer(result),
                 .value(params),
-                .buffer(parents)
+                .buffer(reachedFrom)
             )
         }
         return "\(result.uint64())"

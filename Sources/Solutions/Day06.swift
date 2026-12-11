@@ -90,7 +90,7 @@ public final class Day06: Solution, Sendable {
             return graph.ids.count + 1
         }
         neighbors = gpu.buffer(
-            capacity: max(graph.edgeCount, 1),
+            capacity: max(graph.wireEndCount, 1),
             of: UInt32.self,
             label: "neighbors"
         ) { dst in
@@ -118,7 +118,7 @@ public final class Day06: Solution, Sendable {
         var ids: [UInt32] = []
         var adjacent: [SIMD4<UInt32>] = []
         var degrees: [UInt8] = []
-        var edgeCount = 0
+        var wireEndCount = 0
 
         /// Direct lookup for typical AoC light IDs (< 4096) avoids dictionary hashing.
         private static let directLimit = 4096
@@ -178,7 +178,7 @@ public final class Day06: Solution, Sendable {
             }
             adjacent[light][count] = neighbor
             degrees[light] = UInt8(count + 1)
-            edgeCount += 1
+            wireEndCount += 1
         }
     }
 
@@ -201,7 +201,7 @@ public final class Day06: Solution, Sendable {
             try parseLine(&cursor, end: end, in: utf8, into: &graph)
         }
 
-        guard graph.edgeCount > 0 else {
+        guard graph.wireEndCount > 0 else {
             throw SolutionError.malformedInput("no wires")
         }
         guard graph.ids.count >= 4 else {
@@ -283,7 +283,7 @@ public final class Day06: Solution, Sendable {
     public func part1() throws -> String {
         result.clear()
         var params = Day06Params()
-        params.lights = UInt32(ids.count)
+        params.lightCount = UInt32(ids.count)
         try gpu.run("Day06 part 1") { encoder in
             // Exactly one threadgroup: the search's rounds are separated by threadgroup barriers.
             encoder.dispatch(
@@ -297,7 +297,8 @@ public final class Day06: Solution, Sendable {
                 .value(params)
             )
         }
-        guard result[0].part1.corners == UInt32(DAY06_CORNERS), result[0].part1.matches == 1 else {
+        guard result[0].part1.cornerCount == UInt32(DAY06_CORNERS), result[0].part1.middleCount == 1
+        else {
             throw SolutionError.malformedInput("not a square grid with one middle light")
         }
         return "\(result[0].part1.middle)"
@@ -325,7 +326,7 @@ public final class Day06: Solution, Sendable {
         }
         result.clear()
         let params = Day06Params(
-            lights: UInt32(ids.count),
+            lightCount: UInt32(ids.count),
             target: target,
             anchor: (anchors[0].id, anchors[1].id, anchors[2].id),
             anchorX: (anchors[0].x, anchors[1].x, anchors[2].x),
@@ -351,13 +352,13 @@ public final class Day06: Solution, Sendable {
             )
         }
         let decoded = result[0]
-        guard decoded.part1.corners == UInt32(DAY06_CORNERS) else {
+        guard decoded.part1.cornerCount == UInt32(DAY06_CORNERS) else {
             throw SolutionError.malformedInput("not a square grid")
         }
-        guard decoded.part2.found == UInt32(DAY06_ANCHORS) + 1 else {
+        guard decoded.part2.foundCount == UInt32(DAY06_ANCHORS) + 1 else {
             throw SolutionError.malformedInput("an anchor or light \(target) is missing")
         }
-        guard decoded.part2.fits > 0, decoded.part2.disagree == 0 else {
+        guard decoded.part2.fitCount > 0, decoded.part2.ambiguous == 0 else {
             throw SolutionError.malformedInput("no single way to place the grid on the anchors")
         }
         return "\(decoded.part2.x),\(decoded.part2.y)"

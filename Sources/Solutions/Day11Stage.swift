@@ -5,12 +5,12 @@ import simd
 
 /// The stretch of the warehouse on screen. World x 0 is in the middle.
 struct Day11View {
-    /// Location in the middle.
+    /// Accumulator value in the middle.
     var center: Double
-    /// World units per location.
+    /// World units per accumulator value.
     var scale: Double
 
-    func x(_ location: Double) -> Float { Float((location - center) * scale) }
+    func x(_ acc: Double) -> Float { Float((acc - center) * scale) }
 
     /// Between two views, zooming evenly and straight at the goal.
     static func between(_ from: Self, _ to: Self, _ amount: Float) -> Self {
@@ -121,8 +121,8 @@ struct Day11Stage {
         }
     }
 
-    /// The locations marked on the ruler; the major ones have their number on it.
-    private static func ticks(_ view: Day11View) -> [(location: Int64, isMajor: Bool)] {
+    /// The values marked on the ruler; the major ones have their number on it.
+    private static func ticks(_ view: Day11View) -> [(acc: Int64, isMajor: Bool)] {
         let spacing = tickSpacing(for: 3.8 / view.scale)
         let minor = max(spacing / (spacing.description.first == "2" ? 4 : 5), 1)
         let edge = Double(reach) / view.scale
@@ -145,13 +145,13 @@ struct Day11Stage {
         for level in levels {
             box(SIMD3(0, level, -2.3), SIMD3(2 * Self.reach, 0.1, 1.2), steel)
         }
-        for (location, isMajor) in Self.ticks(view) {
-            let x = view.x(Double(location))
+        for (acc, isMajor) in Self.ticks(view) {
+            let x = view.x(Double(acc))
             if isMajor {
                 box(SIMD3(x, 2.1, -2.3), SIMD3(0.16, 4.2, 1.3), steel)
             }
             for (index, level) in levels.dropLast().enumerated() {
-                parcel(Int(truncatingIfNeeded: location) &+ index, at: SIMD3(x + 0.45, level, -2.3))
+                parcel(Int(truncatingIfNeeded: acc) &+ index, at: SIMD3(x + 0.45, level, -2.3))
             }
         }
     }

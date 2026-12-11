@@ -29,11 +29,11 @@ typedef struct Day05Button {
 AOC_ASSERT_SIZE(Day05Button, 40);
 
 typedef struct Day05Params {
-    uint32_t buttons;    ///< Buttons on the microwave.
-    uint32_t sequences;  ///< Press sequences to play, shortest first: sum of buttons^k.
-    uint32_t padded;     ///< `sequences` rounded up to a power of two (the bitonic sort's size).
-    uint32_t k;          ///< Bitonic stage: size of the sequences being merged.
-    uint32_t j;          ///< Bitonic step: compare-exchange distance.
+    uint32_t buttonCount;    ///< Buttons on the microwave.
+    uint32_t sequenceCount;  ///< Press sequences to play, shortest first: sum of buttonCount^length.
+    uint32_t paddedCount;    ///< `sequenceCount` rounded up to a power of two (the bitonic sort's size).
+    uint32_t runLength;      ///< Bitonic stage: length of the runs being merged.
+    uint32_t swapDistance;   ///< Bitonic step: compare-exchange distance.
 } Day05Params;
 AOC_ASSERT_SIZE(Day05Params, 20);
 
@@ -91,15 +91,15 @@ AOC_ASSERT_SIZE(Day05Step, 16);
 
 /// Front-panel geometry, keypad counts, and horizontal anchors.
 typedef struct Day05VizPanel {
-    simd_float4 bounds;  ///< minX, minY, maxX, maxY of the body.
-    uint32_t buttons;    ///< Keys on the keypad.
-    uint32_t columns;    ///< Keys per keypad row.
-    uint32_t digits;     ///< LED digits.
-    uint32_t mainCount;  ///< Instances in the main view (the minimap follows).
-    uint32_t sumDigits;  ///< Digits the sum is shown in (up to DAY05_SUM_DIGITS).
-    float keyWidth;      ///< Key cap width (fits the longest label).
-    float centerX;       ///< Center of the LED, keypad and sum column.
-    float rightX;        ///< Right edge of the sum and count digits.
+    simd_float4 bounds;    ///< minX, minY, maxX, maxY of the body.
+    uint32_t buttonCount;  ///< Keys on the keypad.
+    uint32_t columns;      ///< Keys per keypad row.
+    uint32_t digits;       ///< LED digits.
+    uint32_t mainCount;    ///< Instances in the main view (the minimap follows).
+    uint32_t sumDigits;    ///< Digits the sum is shown in (up to DAY05_SUM_DIGITS).
+    float keyWidth;        ///< Key cap width (fits the longest label).
+    float centerX;         ///< Center of the LED, keypad and sum column.
+    float rightX;          ///< Right edge of the sum and count digits.
 } Day05VizPanel;
 AOC_ASSERT_SIZE(Day05VizPanel, 48);
 

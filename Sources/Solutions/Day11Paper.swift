@@ -5,7 +5,7 @@ import Foundation
 struct Day11Paper {
     /// World x where the part that can still end at the item ends, on either side.
     static let liveReach = 7.0
-    /// The fewest locations shown on either side of the middle.
+    /// The fewest accumulator values shown on either side of the middle.
     static let closest = 3.5
 
     let replay: Day11Replay
@@ -38,7 +38,7 @@ struct Day11Paper {
         self.ranges = ranges
     }
 
-    /// The locations where one state's pieces meet: a fine grid over what is on screen, a coarse
+    /// The accumulator values where one state's pieces meet: a fine grid over what is on screen, a coarse
     /// one over what may come into it as the view zooms, and wherever the count changes.
     private static func edges(
         _ replay: Day11Replay,
@@ -126,7 +126,7 @@ struct Day11Paper {
         var params = Day11StripParams()
         params.anchor = Int64(anchor)
         params.scale = Float(view.scale)
-        // A location's piece is centered on its tick, but starts at `first`.
+        // A value's piece is centered on its tick, but starts at `first`.
         params.viewX = Float((view.center + 0.5 - anchor) * view.scale)
         params.grown = min(moment.time / 1.2, 1)
         params.flash = moment.flash
@@ -150,10 +150,10 @@ struct Day11Paper {
 }
 
 extension Day11Instruction {
-    /// Where something at `location` is when the instruction is `amount` done.
-    func partway(_ location: Double, _ amount: Float) -> Double {
+    /// Where something at `acc` is when the instruction is `amount` done.
+    func partway(_ acc: Double, _ amount: Float) -> Double {
         mirrors
-            ? pivot + (location - pivot) * cos(.pi * Double(amount))
-            : location + Double(operand) * Double(amount)
+            ? pivot + (acc - pivot) * cos(.pi * Double(amount))
+            : acc + Double(operand) * Double(amount)
     }
 }

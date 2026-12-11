@@ -76,7 +76,7 @@ float3 hueColor(float hue, float sat = 0.88f, float brightness = 0.85f) {
 }
 
 /// Stable, well-separated rainbow hue for a connected component root.
-float3 componentColor(uint root) {
+float3 pathColor(uint root) {
     if (root == 0xFFFFFFFFu) {
         return kGhost;
     }
@@ -167,7 +167,7 @@ AoCInstance boardBox(uint k, constant Day09VizParams& p) {
 
 /// Part 2 finale: leading comet illuminates the Hamiltonian rainbow ribbon; 5 extra comets orbit.
 /// Returns (illuminated [0 or 1], cometHeat [0..1]).
-float2 hamiltonianState(uint place, constant Day09VizParams& p) {
+float2 loopRunState(uint place, constant Day09VizParams& p) {
     if (p.board.loopLength == 0u || p.playback.time < p.playback.pulseStart) {
         return float2(0.0f);
     }
@@ -345,11 +345,11 @@ TraceStyle stylePart1Trace(uint cell, uchar printed, uchar after, float uncertai
     return s;
 }
 
-void applyHeroSpotlight(uint cell, uint prevComp, uint nextComp, constant Day09VizParams& p, thread TraceStyle& s) {
-    if (p.hero.focus <= 0.001f || p.hero.comp == 0xFFFFFFFFu) {
+void applyHeroSpotlight(uint cell, uint previousPath, uint nextPath, constant Day09VizParams& p, thread TraceStyle& s) {
+    if (p.hero.focus <= 0.001f || p.hero.pathRoot == 0xFFFFFFFFu) {
         return;
     }
-    if (prevComp == p.hero.comp || nextComp == p.hero.comp) {
+    if (previousPath == p.hero.pathRoot || nextPath == p.hero.pathRoot) {
         s.lift += 0.55f * p.hero.focus;
         s.widthBoost = 1.0f + 0.28f * p.hero.focus;
         const bool isEndpoint = cell == p.hero.cellA || cell == p.hero.cellB;
@@ -362,12 +362,12 @@ void applyHeroSpotlight(uint cell, uint prevComp, uint nextComp, constant Day09V
     }
 }
 
-void applyHamiltonianFinale(uint cell, const device uint* order, constant Day09VizParams& p, thread TraceStyle& s) {
+void applyLoopFinale(uint cell, const device uint* order, constant Day09VizParams& p, thread TraceStyle& s) {
     if (p.board.loopLength == 0u || p.playback.time < p.playback.pulseStart) {
         return;
     }
     const uint place = order[cell];
-    const float2 ham = hamiltonianState(place, p);
+    const float2 ham = loopRunState(place, p);
     const float loopHue = fract(float(place) / float(p.board.loopLength));
     const float3 ribbon = hueColor(loopHue, 0.92f, 1.05f);
     const float wave = 0.16f * sin(loopHue * 18.8495f - p.playback.time * 3.0f);
@@ -382,19 +382,19 @@ void applyHamiltonianFinale(uint cell, const device uint* order, constant Day09V
 }
 
 TraceStyle stylePart2Trace(uint cell, uint cellCount, uint prevIdx, uint nextIdx, float blend, float solid,
-                           float uncertainty, const device uint* compIds, const device uint* order,
+                           float uncertainty, const device uint* pathRoots, const device uint* order,
                            constant Day09VizParams& p) {
-    const uint prevComp = compIds[prevIdx * cellCount + cell];
-    const uint nextComp = compIds[nextIdx * cellCount + cell];
-    TraceStyle s = {mix(componentColor(prevComp), componentColor(nextComp), blend),
-                    0.55f * uncertainty * (1.0f - solid), 1.0f, 1.0f};
-    if (prevComp != nextComp && blend > 0.0f) {
+    const uint previousPath = pathRoots[prevIdx * cellCount + cell];
+    const uint nextPath = pathRoots[nextIdx * cellCount + cell];
+    TraceStyle s = {mix(pathColor(previousPath), pathColor(nextPath), blend), 0.55f * uncertainty * (1.0f - solid),
+                    1.0f, 1.0f};
+    if (previousPath != nextPath && blend > 0.0f) {
         const float mergeFlash = sin(M_PI_F * blend);
         s.color = mix(s.color, kHot, 0.55f * mergeFlash);
         s.lift += 0.25f * mergeFlash;
     }
-    applyHeroSpotlight(cell, prevComp, nextComp, p, s);
-    applyHamiltonianFinale(cell, order, p, s);
+    applyHeroSpotlight(cell, previousPath, nextPath, p, s);
+    applyLoopFinale(cell, order, p, s);
     return s;
 }
 
@@ -435,7 +435,7 @@ AoCInstance traceGeometry(uint piece, uint side, float2 tile, float share, float
 
 [[kernel]] void day09_instances(const device uchar* board [[buffer(0)]], const device uchar* frames [[buffer(1)]],
                                 const device float* settledTimes [[buffer(2)]],
-                                const device uint* compIds [[buffer(3)]], const device uint* order [[buffer(4)]],
+                                const device uint* pathRoots [[buffer(3)]], const device uint* order [[buffer(4)]],
                                 const device Day09Cut* cuts [[buffer(5)]], device AoCInstance* out [[buffer(6)]],
                                 constant Day09VizParams& params [[buffer(7)]], uint i [[thread_position_in_grid]]) {
     const uint cellCount = params.board.width * params.board.height;
@@ -481,6 +481,6 @@ AoCInstance traceGeometry(uint piece, uint side, float2 tile, float share, float
     const TraceStyle style =
         params.board.part == 1u
             ? stylePart1Trace(cell, printed, after, uncertainty, settledTimes, params)
-            : stylePart2Trace(cell, cellCount, prevIdx, nextIdx, blend, solid, uncertainty, compIds, order, params);
+            : stylePart2Trace(cell, cellCount, prevIdx, nextIdx, blend, solid, uncertainty, pathRoots, order, params);
     out[i] = traceGeometry(piece, side, tile, share, solid, style, params);
 }

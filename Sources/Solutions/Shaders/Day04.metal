@@ -1,7 +1,7 @@
 // Day 4 — Perilous Pier (compute kernels)
 //
 //   * `day04_periods` (Part 1) — one thread per barcode finds its shortest period; SIMD sums
-//   * `day04_giant`   (Part 2) — one SIMD-group per candidate period of the joined barcode, its
+//   * `day04_giant_period`   (Part 2) — one SIMD-group per candidate period of the joined barcode, its
 //                               lanes checking consecutive positions together; atomic min
 //
 // The kernels solve the WHOLE puzzle: Swift only parses the input into buffers, dispatches these
@@ -91,19 +91,19 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
 /// Part 2: the shortest period of all barcodes joined into one.
 ///
 /// Inputs (from `Day04.part2`):
-///   colors [buffer(0)]  The same color codes as part 1. Parsing skipped the newlines, so the first
-///                       `params.count` codes are exactly the giant barcode.
-///   best   [buffer(1)]  1-element atomic minimum, preset to `params.count` (always a valid period).
-///   params [buffer(2)]  `Day04Params { count }` = length of the giant barcode.
+///   colors         [buffer(0)]  The same color codes as part 1. Parsing skipped the newlines, so the first
+///                               `params.count` codes are exactly the giant barcode.
+///   shortestPeriod [buffer(1)]  1-element atomic minimum, preset to `params.count` (always a valid period).
+///   params         [buffer(2)]  `Day04Params { count }` = length of the giant barcode.
 ///
 /// GPU computation:
-///   One SIMD-group tests each candidate period `p = gid / simdWidth + 1` in coalesced 32-byte
-///   waves over the whole barcode. All lanes share `best` via `simd_broadcast_first` so exits stay
-///   uniform, bail together via `simd_any` on the first clash, and lane 0 lowers `best` with
+///   One SIMD-group tests each candidate period `p = threadIndex / simdWidth + 1` in coalesced 32-byte
+///   waves over the whole barcode. All lanes share `shortestPeriod` via `simd_broadcast_first` so exits stay
+///   uniform, bail together via `simd_any` on the first clash, and lane 0 lowers `shortestPeriod` with
 ///   `atomic_fetch_min` when every position agrees.
 ///
 /// Output -> Final answer (`Day04.part2`):
-///   CPU reads `best[0]` directly as the Part 2 answer.
+///   CPU reads `shortestPeriod[0]` directly as the Part 2 answer.
 namespace {
 
 bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
@@ -128,11 +128,13 @@ bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
 
 }  // namespace
 
-[[kernel]] void day04_giant(const device uchar* colors [[buffer(0)]], device atomic_uint* best [[buffer(1)]],
-                            constant Day04Params& params [[buffer(2)]], uint gid [[thread_position_in_grid]],
-                            uint lane [[thread_index_in_simdgroup]], uint simdWidth [[threads_per_simdgroup]]) {
-    const uint period = gid / simdWidth + 1;
-    const uint initialBest = simd_broadcast_first(atomic_load_explicit(best, memory_order_relaxed));
+[[kernel]] void day04_giant_period(const device uchar* colors [[buffer(0)]],
+                                   device atomic_uint* shortestPeriod [[buffer(1)]],
+                                   constant Day04Params& params [[buffer(2)]],
+                                   uint threadIndex [[thread_position_in_grid]],
+                                   uint lane [[thread_index_in_simdgroup]], uint simdWidth [[threads_per_simdgroup]]) {
+    const uint period = threadIndex / simdWidth + 1;
+    const uint initialBest = simd_broadcast_first(atomic_load_explicit(shortestPeriod, memory_order_relaxed));
 
     if (period >= params.count || period >= initialBest) {
         return;
@@ -144,7 +146,7 @@ bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
         }
 
         if (((base - period) & 255u) == 0u) {
-            const uint bestSoFar = simd_broadcast_first(atomic_load_explicit(best, memory_order_relaxed));
+            const uint bestSoFar = simd_broadcast_first(atomic_load_explicit(shortestPeriod, memory_order_relaxed));
 
             if (period >= bestSoFar) {
                 return;
@@ -153,6 +155,6 @@ bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
     }
 
     if (lane == 0) {
-        atomic_fetch_min_explicit(best, period, memory_order_relaxed);
+        atomic_fetch_min_explicit(shortestPeriod, period, memory_order_relaxed);
     }
 }

@@ -37,7 +37,7 @@ summing results. If it computes part of the answer, it belongs in a kernel.
   repeated pass after pass into ping-pong buffers, then a one-thread finisher kernel. Example:
   `day01_rank` / `day01_answer`.
 - **Closed forms over a histogram:** count on the GPU, then a one-thread kernel applies the
-  formula. Example: `day02_counts` → `day02_rearranged`.
+  formula. Example: `day02_count_colors` → `day02_rearranged_distance`.
 - **Hash tables, cycle detection, memo tables:** in device memory, written by the kernel.
   Example 3 keeps an open-addressing table and contour store for exact cycle detection.
 - **64-bit answers:** `aoc::reduceAdd64` / `aoc::atomicAdd64` into a `{lo, hi}` pair, read with

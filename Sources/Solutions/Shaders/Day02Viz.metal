@@ -263,7 +263,7 @@ Box robotPart(uint i, constant Day02VizParams& p) {
     const float driving = p.robot.target >= 0 ? abs(sin(p.robot.position * 2.0f * M_PI_F)) : 0.0f;
     const float hop =
         p.hud.finale > 0.0f ? 2.2f * abs(sin(p.hud.finale * 3.0f * M_PI_F)) * (1.0f - p.hud.finale) : 0.0f;
-    const float popped = p.robot.arrived >= 0 ? p.robot.carPop * pop(p.robot.arrivedAge) : 0.0f;
+    const float popped = p.robot.arrived >= 0 ? p.robot.robotPop * pop(p.robot.arrivedAge) : 0.0f;
     const float3 stretch = float3(1.0f + 0.25f * popped, 1.0f + 0.45f * popped, 1.0f + 0.25f * popped);
     b.position = b.position * stretch + float3(0.0f, 0.14f * driving + hop + 0.6f * max(popped, 0.0f), 0.0f);
     b.scale *= stretch;

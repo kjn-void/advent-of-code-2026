@@ -12,7 +12,7 @@ typedef struct Day01Params {
 AOC_ASSERT_SIZE(Day01Params, 4);
 
 /// `Day01RankParams.flags` bits.
-#define DAY01_RANK_MOST_OFTEN  (1u << 0)  ///< Set: most occurrences (part 1); clear: fewest > 0 (part 2).
+#define DAY01_RANK_MOST_COMMON (1u << 0)  ///< Set: most occurrences (part 1); clear: fewest > 0 (part 2).
 #define DAY01_RANK_FROM_COUNTS (1u << 1)  ///< Set: read histogram (first pass); clear: read kept keys.
 
 /// One pass of the top-k reduction (`day01_rank`): `count` entries in, the best 4 of every
@@ -85,8 +85,8 @@ AOC_ASSERT_SIZE(Day01MinimapBounds, 16);
 /// Race snapshot drawn by the mini-map.
 typedef struct Day01MinimapState {
     uint32_t line;      ///< Latest line counted.
-    uint32_t racers;    ///< IDs drawn so far.
-    uint32_t maxField;  ///< IDs drawn by the end (fixes the row height, so the map fills up).
+    uint32_t racers;    ///< IDs seen so far.
+    uint32_t maxField;  ///< IDs seen by the end (fixes the row height, so the map fills up).
     uint32_t maxCount;  ///< Final top count: the longest bar.
     uint32_t boardSize;
     uint32_t part;

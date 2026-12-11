@@ -38,7 +38,7 @@ public final class Day02: Solution {
             depends on the ones before it.
 
             • **Parse** the colors into a shared GPU buffer of indices 0...5.
-            • **One GPU thread per instruction** (`day02_travel`) reads its own color and its \
+            • **One GPU thread per instruction** (`day02_sum_distances`) reads its own color and its \
             neighbor's, and works out its distance.
             • **Reduce:** `simd_sum` adds up the distances in each SIMD-group, and one 64-bit \
             atomic add per group gives the total.
@@ -55,9 +55,9 @@ public final class Day02: Solution {
             then blue, green, yellow and orange. It never comes back to a color it has used \
             up.
 
-            • **Count the colors on the GPU** (`day02_counts`): each thread adds its \
+            • **Count the colors on the GPU** (`day02_count_colors`): each thread adds its \
             instruction to six SIMD-group sums, one per color.
-            • **Closed form on the GPU** (`day02_rearranged`, one thread, right after the \
+            • **Closed form on the GPU** (`day02_rearranged_distance`, one thread, right after the \
             count in the same encoder): for each color present, in the order r, v, b, g, y, o, \
             add the move onto it plus 6 for each further instruction of that color.
 
@@ -70,12 +70,12 @@ public final class Day02: Solution {
     /// Color index (0 = red ... 5 = violet) of each instruction.
     let program: GPUBuffer<UInt8>
     private let total: GPUBuffer<UInt32>
-    private let travel: any MTLComputePipelineState
+    private let sumDistances: any MTLComputePipelineState
     /// Instructions of each color (part 2).
     private let counts: GPUBuffer<UInt32>
-    private let histogram: any MTLComputePipelineState
+    private let countColors: any MTLComputePipelineState
     /// Turns the counts into part 2's total.
-    private let rearrange: any MTLComputePipelineState
+    private let rearrangedTotal: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
@@ -107,10 +107,10 @@ public final class Day02: Solution {
             return count
         }
         total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
-        travel = try gpu.kernel("day02_travel")
+        sumDistances = try gpu.kernel("day02_sum_distances")
         counts = gpu.buffer(count: Int(DAY02_COLORS), of: UInt32.self, label: "counts")
-        histogram = try gpu.kernel("day02_counts")
-        rearrange = try gpu.kernel("day02_rearranged")
+        countColors = try gpu.kernel("day02_count_colors")
+        rearrangedTotal = try gpu.kernel("day02_rearranged_distance")
     }
 
     /// Distance from a waypoint of color `from` to the next one of color `to` (6 for the same color).
@@ -126,7 +126,7 @@ public final class Day02: Solution {
         let params = Day02Params(count: UInt32(program.count))
         try gpu.run("Day02 part 1") { encoder in
             encoder.dispatch(
-                travel,
+                sumDistances,
                 count: program.count,
                 .buffer(program),
                 .buffer(total),
@@ -137,7 +137,7 @@ public final class Day02: Solution {
     }
 
     /// Counts the colors and turns the counts into the rearranged total, both on the GPU
-    /// (`day02_counts`, then `day02_rearranged` in the same encoder).
+    /// (`day02_count_colors`, then `day02_rearranged_distance` in the same encoder).
     public func part2() throws -> String {
         guard !program.isEmpty else {
             return "0"
@@ -147,26 +147,26 @@ public final class Day02: Solution {
         let params = Day02Params(count: UInt32(program.count))
         try gpu.run("Day02 part 2") { encoder in
             encoder.dispatch(
-                histogram,
+                countColors,
                 count: program.count,
                 .buffer(program),
                 .buffer(counts),
                 .value(params)
             )
-            encoder.dispatch(rearrange, count: 1, .buffer(counts), .buffer(total))
+            encoder.dispatch(rearrangedTotal, count: 1, .buffer(counts), .buffer(total))
         }
         return "\(total.uint64())"
     }
 
-    /// CPU reference for `day02_rearranged` (tests, and the visualizer's route): the distance the
-    /// rearranged program travels. Each color present, in the order of `rearranged`, costs the move
+    /// CPU reference for `day02_rearranged_distance` (tests, and the visualizer's route): the distance the
+    /// rearranged program travels. Each color present, in the order of `rearrangedProgram`, costs the move
     /// onto it plus 6 for each further instruction of that color.
     static func rearrangedDistance(_ counts: [Int]) -> Int {
-        var at = 0
+        var standingOn = 0
         var total = 0
         for color in [0, 5, 4, 3, 2, 1] where counts[color] > 0 {
-            total += distance(from: at, to: color) + 6 * (counts[color] - 1)
-            at = color
+            total += distance(from: standingOn, to: color) + 6 * (counts[color] - 1)
+            standingOn = color
         }
         return total
     }
@@ -178,7 +178,7 @@ public final class Day02: Solution {
             let params = Day02Params(count: UInt32(program.count))
             try gpu.run("Day02 color counts") { encoder in
                 encoder.dispatch(
-                    histogram,
+                    countColors,
                     count: program.count,
                     .buffer(program),
                     .buffer(counts),
@@ -191,7 +191,7 @@ public final class Day02: Solution {
 
     /// The program rearranged so every move goes as far as possible: all reds (from the red
     /// start), then the colors backward around the cycle, violet, blue, green, yellow, orange.
-    static func rearranged(_ counts: [Int]) -> [Int] {
+    static func rearrangedProgram(_ counts: [Int]) -> [Int] {
         [0, 5, 4, 3, 2, 1].flatMap { Array(repeating: $0, count: counts[$0]) }
     }
 }
@@ -315,7 +315,7 @@ final class Day02Scene: VisualizationScene {
     nonisolated init(solution: Day02) throws {
         drives = [
             Day02Drive(program: solution.program.array.map(Int.init)),
-            Day02Drive(program: Day02.rearranged(try solution.colorCounts())),
+            Day02Drive(program: Day02.rearrangedProgram(try solution.colorCounts())),
         ]
         pipeline = try solution.gpu.kernel("day02_instances")
         instances = solution.gpu.buffer(
@@ -356,7 +356,7 @@ final class Day02Scene: VisualizationScene {
                     reached > 0 ? route.stops[reached] - route.stops[reached - 1] : 0
                 ),
                 arrivedAge: arrived < 0 ? 99 : age(since: arrived, lasting: Self.popSeconds),
-                carPop: min(1, 3 * leg / max(0.75, Self.popSeconds * speed))
+                robotPop: min(1, 3 * leg / max(0.75, Self.popSeconds * speed))
             ),
             hud: Day02VizHud(
                 score: UInt32(score),

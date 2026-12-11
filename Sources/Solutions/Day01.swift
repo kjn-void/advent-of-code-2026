@@ -39,7 +39,7 @@ public final class Day01: Solution, Sendable {
     public static func algorithm(part: Int) -> String? {
         let pick = part == 1 ? "most" : "least"
         return """
-            **Find the three IDs drawn \(pick) often and multiply them.**
+            **Find the three \(pick) common IDs and multiply them.**
 
             • **Parse** the IDs straight into a shared GPU buffer (no intermediate Swift array).
             • **Histogram on the GPU:** `day01_histogram` runs one thread per ID, and each does a \
@@ -63,7 +63,7 @@ public final class Day01: Solution, Sendable {
     static let maxID = 1 << 21
 
     let gpu: GPU
-    let values: GPUBuffer<UInt32>
+    let ids: GPUBuffer<UInt32>
     /// `counts[id]` = occurrences of `id`; filled once in `init`, read by both parts.
     let counts: GPUBuffer<UInt32>
     /// Ping-pong buffers for the top-k passes: the first pass's output, and the second's.
@@ -71,19 +71,19 @@ public final class Day01: Solution, Sendable {
     /// `day01_answer` output, overwritten whole by every part.
     private let answer: GPUBuffer<Day01Answer>
     private let rank: any MTLComputePipelineState
-    private let finish: any MTLComputePipelineState
+    private let computeAnswer: any MTLComputePipelineState
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
-        let (values, largest) = try Self.parseIDs(from: input.text, gpu: gpu)
-        self.values = values
+        let (ids, largestID) = try Self.parseIDs(from: input.text, gpu: gpu)
+        self.ids = ids
         counts = gpu.buffer(
-            count: values.isEmpty ? 0 : largest + 1,
+            count: ids.isEmpty ? 0 : largestID + 1,
             of: UInt32.self,
             label: "counts"
         )
         rank = try gpu.kernel("day01_rank")
-        finish = try gpu.kernel("day01_answer")
+        computeAnswer = try gpu.kernel("day01_answer")
         // Each pass keeps 4 keys per SIMD-group: size the two buffers for the first two passes.
         let width = rank.threadExecutionWidth
         let firstPass = max((counts.count + width - 1) / width * 4, 4)
@@ -96,16 +96,16 @@ public final class Day01: Solution, Sendable {
             )
         )
         answer = gpu.buffer(count: 1, of: Day01Answer.self, label: "answer")
-        guard !values.isEmpty else {
+        guard !ids.isEmpty else {
             return
         }
         let histogram = try gpu.kernel("day01_histogram")
-        let params = Day01Params(count: UInt32(values.count))
+        let params = Day01Params(count: UInt32(ids.count))
         try gpu.run("Day01 histogram") { encoder in
             encoder.dispatch(
                 histogram,
-                count: values.count,
-                .buffer(values),
+                count: ids.count,
+                .buffer(ids),
                 .buffer(counts),
                 .value(params)
             )
@@ -120,10 +120,10 @@ public final class Day01: Solution, Sendable {
     private static func parseIDs(
         from text: String,
         gpu: GPU
-    ) throws -> (values: GPUBuffer<UInt32>, largest: Int) {
-        var largest = 0
+    ) throws -> (ids: GPUBuffer<UInt32>, largestID: Int) {
+        var largestID = 0
         // Parse directly into a .storageModeShared GPU buffer (no intermediate Swift array copy).
-        let values = try gpu.buffer(
+        let ids = try gpu.buffer(
             capacity: text.utf8.count / 2 + 1,
             of: UInt32.self,
             label: "ids"
@@ -140,7 +140,7 @@ public final class Day01: Solution, Sendable {
                     }
                 } else if Self.isWhitespace(byte) {
                     if inNumber {
-                        largest = max(largest, value)
+                        largestID = max(largestID, value)
                         dst[count] = UInt32(value)
                         count += 1
                         inNumber = false
@@ -152,31 +152,29 @@ public final class Day01: Solution, Sendable {
                 }
             }
             if inNumber {
-                largest = max(largest, value)
+                largestID = max(largestID, value)
                 dst[count] = UInt32(value)
                 count += 1
             }
             return count
         }
-        return (values, largest)
+        return (ids, largestID)
     }
 
-    /// The `n` IDs ranked first when present IDs are ordered by count (`ascending` = rarest
-    /// first). Throws if a tie at the cut-off makes the choice ambiguous.
-    /// The three IDs drawn most (or fewest) often, best first, and their product: all on the GPU.
+    /// The three most (or least) common IDs, best first, and their product: all on the GPU.
     /// `day01_rank` passes shrink the histogram to its best 4 (count, ID) pairs, eightfold per
     /// pass, then `day01_answer` checks for a tie for third place and multiplies.
-    func topThree(mostOften: Bool) throws -> (ids: [Int], product: UInt64) {
+    func topThree(mostCommon: Bool) throws -> (ids: [Int], product: UInt64) {
         guard !counts.isEmpty else {
             throw SolutionError.malformedInput("fewer than 3 distinct IDs")
         }
         let width = rank.threadExecutionWidth
-        try gpu.run("Day01 part \(mostOften ? 1 : 2)") { encoder in
+        try gpu.run("Day01 part \(mostCommon ? 1 : 2)") { encoder in
             // Pass k writes keys.0 (even k) or keys.1 (odd k) and reads the other one.
             var count = counts.count
             var pass = 0
             repeat {
-                var flags: UInt32 = mostOften ? DAY01_RANK_MOST_OFTEN : 0
+                var flags: UInt32 = mostCommon ? DAY01_RANK_MOST_COMMON : 0
                 if pass == 0 {
                     flags |= DAY01_RANK_FROM_COUNTS
                 }
@@ -194,7 +192,7 @@ public final class Day01: Solution, Sendable {
                 pass += 1
             } while count > 4
             encoder.dispatch(
-                finish,
+                computeAnswer,
                 count: 1,
                 .buffer(pass.isMultiple(of: 2) ? keys.1 : keys.0),
                 .buffer(answer)
@@ -213,10 +211,10 @@ public final class Day01: Solution, Sendable {
     }
 
     public func part1() throws -> String {
-        "\(try topThree(mostOften: true).product)"
+        "\(try topThree(mostCommon: true).product)"
     }
 
     public func part2() throws -> String {
-        "\(try topThree(mostOften: false).product)"
+        "\(try topThree(mostCommon: false).product)"
     }
 }

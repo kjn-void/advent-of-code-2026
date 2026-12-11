@@ -30,7 +30,7 @@ struct Day11Tests {
         #expect(try solution.part2() == "133540831879376")
     }
 
-    /// Short random programs that stay within a few hundred of 2026, so every starting value that
+    /// Short random programs that stay within a few hundred of 2026, so every location ID that
     /// can end there can be tried.
     @Test(arguments: 0..<60)
     func matchesBruteForce(seed: Int) throws {
@@ -74,11 +74,11 @@ struct Day11Tests {
         let solution = try Day11(input: input, gpu: .shared)
         let replay = Day11Replay(program: solution.program.array, item: Day11.item)
         let stacks = try #require(replay.stacks.last)
-        #expect("\(replay.locations.last ?? 0)" == (try solution.part1()))
+        #expect("\(replay.accumulators.last ?? 0)" == (try solution.part1()))
         #expect("\(stacks.counts(at: [Day11.item])[0])" == (try solution.part2()))
     }
 
-    /// Every starting value that ends at 2026 stays on the colored part of the strip, and is counted
+    /// Every location ID that ends at 2026 stays on the colored part of the strip, and is counted
     /// on the pieces drawn under it.
     @Test func replayKeepsEveryStart() throws {
         let solution = try Day11(input: Input(Day11.exampleInput!), gpu: .shared)
@@ -89,12 +89,12 @@ struct Day11Tests {
         for (state, live) in replay.live.enumerated() {
             var here: [Int64: Int64] = [:]
             for start in starts {
-                let location = Self.run(Array(program.prefix(state)), on: start)
-                here[location, default: 0] += 1
-                #expect(live.contains(location), "start \(start) before line \(state + 1)")
+                let acc = Self.run(Array(program.prefix(state)), on: start)
+                here[acc, default: 0] += 1
+                #expect(live.contains(acc), "start \(start) before line \(state + 1)")
             }
-            for (location, count) in here {
-                #expect(replay.stacks[state].counts(at: [location])[0] >= count)
+            for (acc, count) in here {
+                #expect(replay.stacks[state].counts(at: [acc])[0] >= count)
             }
         }
     }

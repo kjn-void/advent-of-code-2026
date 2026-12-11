@@ -69,7 +69,7 @@ constant uint kFlip = 0xFFFFFFFFu;
             const uint count = counts[id];
 
             if (count > 0) {
-                const uint rank = (params.flags & DAY01_RANK_MOST_OFTEN) != 0 ? count : kFlip - count;
+                const uint rank = (params.flags & DAY01_RANK_MOST_COMMON) != 0 ? count : kFlip - count;
                 const uint tiebreak = kFlip - id;  // equal counts: the smaller ID ranks higher
 
                 key = uint2(rank, tiebreak);

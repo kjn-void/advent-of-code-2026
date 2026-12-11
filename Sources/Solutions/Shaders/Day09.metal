@@ -237,32 +237,32 @@ inline bool isOpen(uchar cell, uchar neighbor, uint side) {
 }
 
 /// Follows parent pointers to the component root (with path halving on `cell`).
-inline uint rootOf(device atomic_uint* label, uint cell) {
-    uint root = atomic_load_explicit(&label[cell], memory_order_relaxed);
-    uint next = atomic_load_explicit(&label[root], memory_order_relaxed);
+inline uint rootOf(device atomic_uint* pathLabel, uint cell) {
+    uint root = atomic_load_explicit(&pathLabel[cell], memory_order_relaxed);
+    uint next = atomic_load_explicit(&pathLabel[root], memory_order_relaxed);
 
     while (next != root) {
         root = next;
-        next = atomic_load_explicit(&label[root], memory_order_relaxed);
+        next = atomic_load_explicit(&pathLabel[root], memory_order_relaxed);
     }
     return root;
 }
 
-inline bool hookCellSides(uint i, uchar cell, uint firstSide, uint endSide, bool updateSelf, device atomic_uint* label,
-                          uint width, uint height) {
+inline bool hookCellSides(uint i, uchar cell, uint firstSide, uint endSide, bool updateSelf,
+                          device atomic_uint* pathLabel, uint width, uint height) {
     bool hooked = false;
     for (uint side = firstSide; side < endSide; ++side) {
         const uint neighbor = across(i, side, width, height);
         if (neighbor == i || !isJoined(cell, side)) {
             continue;
         }
-        const uint mine = rootOf(label, i);
-        const uint theirs = rootOf(label, neighbor);
+        const uint mine = rootOf(pathLabel, i);
+        const uint theirs = rootOf(pathLabel, neighbor);
         if (mine != theirs) {
             const uint low = min(mine, theirs);
-            atomic_fetch_min_explicit(&label[max(mine, theirs)], low, memory_order_relaxed);
+            atomic_fetch_min_explicit(&pathLabel[max(mine, theirs)], low, memory_order_relaxed);
             if (updateSelf) {
-                atomic_fetch_min_explicit(&label[i], low, memory_order_relaxed);
+                atomic_fetch_min_explicit(&pathLabel[i], low, memory_order_relaxed);
             }
             hooked = true;
         }
@@ -270,20 +270,20 @@ inline bool hookCellSides(uint i, uchar cell, uint firstSide, uint endSide, bool
     return hooked;
 }
 
-inline void flattenLabels(device atomic_uint* label, uint count, uint tid, uint threads) {
+inline void flattenLabels(device atomic_uint* pathLabel, uint count, uint tid, uint threads) {
     for (uint i = tid; i < count; i += threads) {
-        const uint cur = atomic_load_explicit(&label[i], memory_order_relaxed);
-        const uint root = rootOf(label, cur);
+        const uint cur = atomic_load_explicit(&pathLabel[i], memory_order_relaxed);
+        const uint root = rootOf(pathLabel, cur);
         if (root != cur) {
-            atomic_store_explicit(&label[i], root, memory_order_relaxed);
+            atomic_store_explicit(&pathLabel[i], root, memory_order_relaxed);
         }
     }
 }
 
 /// Full-board parallel path labeling with per-iteration flattening so `rootOf` stays O(1).
 template <typename CellPtr>
-inline void labelBoardPaths(CellPtr cells, device atomic_uint* label, uint width, uint height, uint tid, uint threads,
-                            threadgroup atomic_uint* changed) {
+inline void labelBoardPaths(CellPtr cells, device atomic_uint* pathLabel, uint width, uint height, uint tid,
+                            uint threads, threadgroup atomic_uint* changed) {
     const uint count = width * height;
     if (tid == 0) {
         atomic_store_explicit(&changed[0], 0u, memory_order_relaxed);
@@ -300,7 +300,7 @@ inline void labelBoardPaths(CellPtr cells, device atomic_uint* label, uint width
         bool hookedHere = false;
         for (uint i = tid; i < count; i += threads) {
             const uchar cell = cells[i];
-            if (isTrace(cell) && hookCellSides(i, cell, 1u, 3u, false, label, width, height)) {
+            if (isTrace(cell) && hookCellSides(i, cell, 1u, 3u, false, pathLabel, width, height)) {
                 hookedHere = true;
             }
         }
@@ -311,14 +311,14 @@ inline void labelBoardPaths(CellPtr cells, device atomic_uint* label, uint width
         if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
             break;
         }
-        flattenLabels(label, count, tid, threads);
+        flattenLabels(pathLabel, count, tid, threads);
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     }
 }
 
 /// Incremental path labeling restricted to joins incident to `active[0..<activeCount]`.
 inline void labelActivePaths(const threadgroup uchar* tgCells, const threadgroup ushort* active, uint activeCount,
-                             device atomic_uint* label, uint width, uint height, uint tid, uint threads,
+                             device atomic_uint* pathLabel, uint width, uint height, uint tid, uint threads,
                              threadgroup atomic_uint* changed) {
     if (tid == 0) {
         atomic_store_explicit(&changed[0], 0u, memory_order_relaxed);
@@ -335,7 +335,7 @@ inline void labelActivePaths(const threadgroup uchar* tgCells, const threadgroup
         bool hookedHere = false;
         for (uint a = tid; a < activeCount; a += threads) {
             const uint i = uint(active[a]);
-            if (hookCellSides(i, tgCells[i], 0u, 4u, true, label, width, height)) {
+            if (hookCellSides(i, tgCells[i], 0u, 4u, true, pathLabel, width, height)) {
                 hookedHere = true;
             }
         }
@@ -372,10 +372,10 @@ inline uint countBoardJoins(CellPtr cells, uint width, uint height, uint tid, ui
         }
     }
 
-    const uint sgJoins = simd_sum(joinsHere);
+    const uint simdJoins = simd_sum(joinsHere);
 
-    if (sgJoins != 0u && simd_is_first()) {
-        atomic_fetch_add_explicit(joins, sgJoins, memory_order_relaxed);
+    if (simdJoins != 0u && simd_is_first()) {
+        atomic_fetch_add_explicit(joins, simdJoins, memory_order_relaxed);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return atomic_load_explicit(joins, memory_order_relaxed);
@@ -399,7 +399,7 @@ inline uint loopStatus(threadgroup atomic_uint* empty, threadgroup atomic_uint* 
 }
 
 template <typename CellPtr>
-inline void finalizeLoop(CellPtr cells, device atomic_uint* label, device atomic_uint* result,
+inline void finalizeLoop(CellPtr cells, device atomic_uint* pathLabel, device atomic_uint* result,
                          constant Day09Params& params, uint tid, uint threads, threadgroup atomic_uint* empty,
                          threadgroup atomic_uint* undecided, threadgroup atomic_uint* paths) {
     const uint width = params.width;
@@ -424,19 +424,19 @@ inline void finalizeLoop(CellPtr cells, device atomic_uint* label, device atomic
         }
         emptyHere += uint(cell == 0);
         undecidedHere += uint(popcount(cell) > 1);
-        pathsHere += uint(rootOf(label, i) == i);
+        pathsHere += uint(rootOf(pathLabel, i) == i);
         printTime += printTimeOf(cell, i, width);
     }
 
     aoc::atomicAdd64(result, printTime);
 
-    const uint sgEmpty = simd_sum(emptyHere);
-    const uint sgUndecided = simd_sum(undecidedHere);
-    const uint sgPaths = simd_sum(pathsHere);
+    const uint simdEmpty = simd_sum(emptyHere);
+    const uint simdUndecided = simd_sum(undecidedHere);
+    const uint simdPaths = simd_sum(pathsHere);
     if (simd_is_first()) {
-        addNonZero(empty, sgEmpty);
-        addNonZero(undecided, sgUndecided);
-        addNonZero(paths, sgPaths);
+        addNonZero(empty, simdEmpty);
+        addNonZero(undecided, simdUndecided);
+        addNonZero(paths, simdPaths);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
@@ -446,15 +446,16 @@ inline void finalizeLoop(CellPtr cells, device atomic_uint* label, device atomic
 }
 
 template <typename CellPtr>
-inline uchar cutSamePathSides(uint i, uchar cell, CellPtr cells, device atomic_uint* label, uint width, uint height) {
-    const uint mine = rootOf(label, i);
+inline uchar cutSamePathSides(uint i, uchar cell, CellPtr cells, device atomic_uint* pathLabel, uint width,
+                              uint height) {
+    const uint mine = rootOf(pathLabel, i);
     uchar kept = cell;
     for (uint side = 0u; side < 4u; ++side) {
         const uint neighbor = across(i, side, width, height);
         if (neighbor == i || !isOpen(cell, cells[neighbor], side)) {
             continue;
         }
-        if (rootOf(label, neighbor) == mine) {
+        if (rootOf(pathLabel, neighbor) == mine) {
             kept &= ~sideShapes[side];
         }
     }
@@ -462,25 +463,25 @@ inline uchar cutSamePathSides(uint i, uchar cell, CellPtr cells, device atomic_u
 }
 
 template <typename CellPtr>
-inline uint initLoopBoard(const device uchar* board, CellPtr dstCells, device atomic_uint* label, uint count, uint tid,
-                          uint threads, threadgroup atomic_uint* traces) {
+inline uint initLoopBoard(const device uchar* board, CellPtr dstCells, device atomic_uint* pathLabel, uint count,
+                          uint tid, uint threads, threadgroup atomic_uint* traces) {
     uint tracesHere = 0u;
     for (uint i = tid; i < count; i += threads) {
         const uchar b = board[i];
         dstCells[i] = b;
-        atomic_store_explicit(&label[i], i, memory_order_relaxed);
+        atomic_store_explicit(&pathLabel[i], i, memory_order_relaxed);
         tracesHere += uint(isTrace(b));
     }
-    const uint sgTraces = simd_sum(tracesHere);
-    if (sgTraces != 0u && simd_is_first()) {
-        atomic_fetch_add_explicit(traces, sgTraces, memory_order_relaxed);
+    const uint simdTraces = simd_sum(tracesHere);
+    if (simdTraces != 0u && simd_is_first()) {
+        atomic_fetch_add_explicit(traces, simdTraces, memory_order_relaxed);
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     return atomic_load_explicit(traces, memory_order_relaxed);
 }
 
 inline bool cutSramActiveRound(threadgroup uchar* tgCells, device uchar* scratch, const threadgroup ushort* active,
-                               uint curActive, device atomic_uint* label, uint width, uint height, uint tid,
+                               uint curActive, device atomic_uint* pathLabel, uint width, uint height, uint tid,
                                uint threads, threadgroup atomic_uint* cut) {
     if (tid == 0) {
         atomic_store_explicit(cut, 0u, memory_order_relaxed);
@@ -491,7 +492,7 @@ inline bool cutSramActiveRound(threadgroup uchar* tgCells, device uchar* scratch
     for (uint a = tid; a < curActive; a += threads) {
         const uint i = uint(active[a]);
         const uchar cell = tgCells[i];
-        const uchar kept = popcount(cell) > 1 ? cutSamePathSides(i, cell, tgCells, label, width, height) : cell;
+        const uchar kept = popcount(cell) > 1 ? cutSamePathSides(i, cell, tgCells, pathLabel, width, height) : cell;
         scratch[i] = kept;
         cutHere = cutHere || kept != cell;
     }
@@ -511,25 +512,26 @@ inline bool cutSramActiveRound(threadgroup uchar* tgCells, device uchar* scratch
 }
 
 inline void runSramActiveLoop(threadgroup uchar* tgCells, device uchar* scratch, const threadgroup ushort* active,
-                              uint curActive, device atomic_uint* label, uint width, uint height, uint traceCount,
+                              uint curActive, device atomic_uint* pathLabel, uint width, uint height, uint traceCount,
                               uint tid, uint threads, threadgroup atomic_uint* changed, threadgroup atomic_uint* joins,
                               threadgroup atomic_uint* cut) {
     for (uint round = 0u; curActive > 0u; ++round) {
         if (round > 0u) {
             narrowActive(tgCells, active, curActive, width, height, tid, threads, changed);
-            labelActivePaths(tgCells, active, curActive, label, width, height, tid, threads, changed);
+            labelActivePaths(tgCells, active, curActive, pathLabel, width, height, tid, threads, changed);
         }
         if (countBoardJoins(tgCells, width, height, tid, threads, joins) + 1u >= traceCount) {
             break;
         }
-        if (!cutSramActiveRound(tgCells, scratch, active, curActive, label, width, height, tid, threads, cut)) {
+        if (!cutSramActiveRound(tgCells, scratch, active, curActive, pathLabel, width, height, tid, threads, cut)) {
             break;
         }
     }
 }
 
-inline bool cutSramFullRound(threadgroup uchar* tgCells, device uchar* scratch, device atomic_uint* label, uint width,
-                             uint height, uint count, uint tid, uint threads, threadgroup atomic_uint* cut) {
+inline bool cutSramFullRound(threadgroup uchar* tgCells, device uchar* scratch, device atomic_uint* pathLabel,
+                             uint width, uint height, uint count, uint tid, uint threads,
+                             threadgroup atomic_uint* cut) {
     if (tid == 0) {
         atomic_store_explicit(cut, 0u, memory_order_relaxed);
     }
@@ -539,7 +541,7 @@ inline bool cutSramFullRound(threadgroup uchar* tgCells, device uchar* scratch, 
     for (uint i = tid; i < count; i += threads) {
         const uchar cell = tgCells[i];
         const bool undecided = isTrace(cell) && popcount(cell) > 1;
-        const uchar kept = undecided ? cutSamePathSides(i, cell, tgCells, label, width, height) : cell;
+        const uchar kept = undecided ? cutSamePathSides(i, cell, tgCells, pathLabel, width, height) : cell;
         scratch[i] = kept;
         cutHere = cutHere || kept != cell;
     }
@@ -557,23 +559,23 @@ inline bool cutSramFullRound(threadgroup uchar* tgCells, device uchar* scratch, 
     return true;
 }
 
-inline void runSramFullLoop(threadgroup uchar* tgCells, device uchar* scratch, device atomic_uint* label, uint width,
-                            uint height, uint count, uint traceCount, uint tid, uint threads,
+inline void runSramFullLoop(threadgroup uchar* tgCells, device uchar* scratch, device atomic_uint* pathLabel,
+                            uint width, uint height, uint count, uint traceCount, uint tid, uint threads,
                             threadgroup atomic_uint* changed, threadgroup atomic_uint* joins,
                             threadgroup atomic_uint* cut) {
     for (;;) {
         if (countBoardJoins(tgCells, width, height, tid, threads, joins) + 1u >= traceCount) {
             break;
         }
-        if (!cutSramFullRound(tgCells, scratch, label, width, height, count, tid, threads, cut)) {
+        if (!cutSramFullRound(tgCells, scratch, pathLabel, width, height, count, tid, threads, cut)) {
             break;
         }
         narrowBoard(tgCells, width, height, tid, threads, mem_flags::mem_threadgroup, changed);
-        labelBoardPaths(tgCells, label, width, height, tid, threads, changed);
+        labelBoardPaths(tgCells, pathLabel, width, height, tid, threads, changed);
     }
 }
 
-inline bool cutDeviceParity(device uchar* cells, device atomic_uint* label, uint width, uint height, uint count,
+inline bool cutDeviceParity(device uchar* cells, device atomic_uint* pathLabel, uint width, uint height, uint count,
                             uint parity, uint tid, uint threads) {
     bool cutHere = false;
     for (uint i = tid; i < count; i += threads) {
@@ -584,7 +586,7 @@ inline bool cutDeviceParity(device uchar* cells, device atomic_uint* label, uint
         if (!isTrace(cell) || popcount(cell) <= 1) {
             continue;
         }
-        const uchar kept = cutSamePathSides(i, cell, cells, label, width, height);
+        const uchar kept = cutSamePathSides(i, cell, cells, pathLabel, width, height);
         if (kept != cell) {
             cells[i] = kept;
             cutHere = true;
@@ -593,12 +595,12 @@ inline bool cutDeviceParity(device uchar* cells, device atomic_uint* label, uint
     return cutHere;
 }
 
-inline void runDeviceLoop(device uchar* cells, device atomic_uint* label, uint width, uint height, uint count,
+inline void runDeviceLoop(device uchar* cells, device atomic_uint* pathLabel, uint width, uint height, uint count,
                           uint traceCount, uint tid, uint threads, threadgroup atomic_uint* changed,
                           threadgroup atomic_uint* joins, threadgroup atomic_uint* cut) {
     for (;;) {
         narrowBoard(cells, width, height, tid, threads, mem_flags::mem_device | mem_flags::mem_threadgroup, changed);
-        labelBoardPaths(cells, label, width, height, tid, threads, changed);
+        labelBoardPaths(cells, pathLabel, width, height, tid, threads, changed);
         if (countBoardJoins(cells, width, height, tid, threads, joins) + 1u >= traceCount) {
             break;
         }
@@ -607,9 +609,9 @@ inline void runDeviceLoop(device uchar* cells, device atomic_uint* label, uint w
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
-        bool cutHere = cutDeviceParity(cells, label, width, height, count, 0u, tid, threads);
+        bool cutHere = cutDeviceParity(cells, pathLabel, width, height, count, 0u, tid, threads);
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-        cutHere = cutDeviceParity(cells, label, width, height, count, 1u, tid, threads) || cutHere;
+        cutHere = cutDeviceParity(cells, pathLabel, width, height, count, 1u, tid, threads) || cutHere;
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
         if (simd_any(cutHere) && simd_is_first()) {
@@ -679,16 +681,16 @@ inline uint collectActiveCells(const threadgroup uchar* tgCells, uint count, uin
 
     aoc::atomicAdd64(result, printTime);
 
-    const uint sgContra = simd_sum(contradictions);
+    const uint simdContradictions = simd_sum(contradictions);
 
-    if (sgContra != 0u && simd_is_first()) {
-        atomic_fetch_add_explicit(&result[2], sgContra, memory_order_relaxed);
+    if (simdContradictions != 0u && simd_is_first()) {
+        atomic_fetch_add_explicit(&result[2], simdContradictions, memory_order_relaxed);
     }
 }
 
 /// Finds the one closed loop through every trace and adds up its print time.
 [[kernel]] void day09_loop(const device uchar* board [[buffer(0)]], device uchar* cells [[buffer(1)]],
-                           device atomic_uint* label [[buffer(2)]], device atomic_uint* result [[buffer(3)]],
+                           device atomic_uint* pathLabel [[buffer(2)]], device atomic_uint* result [[buffer(3)]],
                            constant Day09Params& params [[buffer(4)]], uint tid [[thread_index_in_threadgroup]],
                            uint threads [[threads_per_threadgroup]]) {
     const uint width = params.width;
@@ -710,23 +712,23 @@ inline uint collectActiveCells(const threadgroup uchar* tgCells, uint count, uin
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (count <= kMaxSramCells) {
-        const uint traceCount = initLoopBoard(board, tgCells, label, count, tid, threads, &traces);
+        const uint traceCount = initLoopBoard(board, tgCells, pathLabel, count, tid, threads, &traces);
         narrowBoard(tgCells, width, height, tid, threads, mem_flags::mem_threadgroup, changed);
-        labelBoardPaths(tgCells, label, width, height, tid, threads, changed);
+        labelBoardPaths(tgCells, pathLabel, width, height, tid, threads, changed);
         const uint curActive = collectActiveCells(tgCells, count, tid, threads, active, &activeCount);
 
         if (curActive <= kMaxActive) {
-            runSramActiveLoop(tgCells, cells, active, curActive, label, width, height, traceCount, tid, threads,
+            runSramActiveLoop(tgCells, cells, active, curActive, pathLabel, width, height, traceCount, tid, threads,
                               changed, &joins, &cut);
         } else {
-            runSramFullLoop(tgCells, cells, label, width, height, count, traceCount, tid, threads, changed, &joins,
+            runSramFullLoop(tgCells, cells, pathLabel, width, height, count, traceCount, tid, threads, changed, &joins,
                             &cut);
         }
-        finalizeLoop(tgCells, label, result, params, tid, threads, &joins, &cut, &changed[0]);
+        finalizeLoop(tgCells, pathLabel, result, params, tid, threads, &joins, &cut, &changed[0]);
         return;
     }
 
-    const uint traceCount = initLoopBoard(board, cells, label, count, tid, threads, &traces);
-    runDeviceLoop(cells, label, width, height, count, traceCount, tid, threads, changed, &joins, &cut);
-    finalizeLoop(cells, label, result, params, tid, threads, &joins, &cut, &changed[0]);
+    const uint traceCount = initLoopBoard(board, cells, pathLabel, count, tid, threads, &traces);
+    runDeviceLoop(cells, pathLabel, width, height, count, traceCount, tid, threads, changed, &joins, &cut);
+    finalizeLoop(cells, pathLabel, result, params, tid, threads, &joins, &cut, &changed[0]);
 }

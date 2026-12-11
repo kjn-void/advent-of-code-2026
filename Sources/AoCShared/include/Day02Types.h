@@ -41,9 +41,9 @@ typedef struct Day02VizRobot {
     int32_t arrived;
     uint32_t arrivedDistance;
     float arrivedAge;
-    /// Strength of the car's pop on arrival (0...1): smaller when the next flag comes sooner than
+    /// Strength of the robot's pop on arrival (0...1): smaller when the next flag comes sooner than
     /// a pop takes, so fast playback doesn't jitter.
-    float carPop;
+    float robotPop;
 } Day02VizRobot;
 AOC_ASSERT_SIZE(Day02VizRobot, 24);
 

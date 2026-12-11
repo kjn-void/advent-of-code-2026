@@ -23,9 +23,9 @@ typedef struct Day07Rule {
 AOC_ASSERT_SIZE(Day07Rule, 24);
 
 typedef struct Day07Params {
-    uint32_t locations;  // including the origin
-    uint32_t rules;
-    uint32_t target;        // the location to report, or 0 to solve all pinned locations
+    uint32_t locationCount;  // including the origin
+    uint32_t ruleCount;
+    uint32_t goal;          // the location to report, or 0 to solve all pinned locations
     uint32_t poolCapacity;  // entry capacity of the sparse elimination pool
 } Day07Params;
 AOC_ASSERT_SIZE(Day07Params, 16);

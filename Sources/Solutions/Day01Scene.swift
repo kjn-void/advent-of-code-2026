@@ -57,15 +57,15 @@ final class Day01Scene: VisualizationScene {
 
     private let pipeline: any MTLComputePipelineState
     private let lines: Int
-    /// Slot drawn on each input line (for O(1) caption lookups).
+    /// Slot of the ID on each input line (for O(1) caption lookups).
     private let lineSlots: [Int]
     /// Distinct IDs ("slots") in order of first appearance.
     private let slotIDs: [UInt32]
-    /// Lines on which each slot is drawn, ascending.
+    /// Lines on which each slot's ID appears, ascending.
     private let occurrences: [[Int]]
     /// The front of the standings after each line, `boardSize` slots per line (-1 = empty place).
     private let boards: [Int32]
-    /// Distinct IDs drawn so far, after each line (the number of places in the race).
+    /// Distinct IDs seen so far, after each line (the number of places in the race).
     private let field: [Int]
     /// Final standings, first place first, and each slot's final count.
     private let finalOrder: [Int]
@@ -106,18 +106,21 @@ final class Day01Scene: VisualizationScene {
         let places: GPUBuffer<UInt32>
         let placeStart: GPUBuffer<UInt32>
         let fieldSizes: GPUBuffer<UInt32>
-        /// Lines on which each slot is drawn: `draws[drawStart[slot]..<drawStart[slot + 1]]`.
-        let draws: GPUBuffer<UInt32>
-        let drawStart: GPUBuffer<UInt32>
+        /// Lines on which each slot's ID appears: `occurrenceLines[occurrenceStart[slot]..<occurrenceStart[slot + 1]]`.
+        let occurrenceLines: GPUBuffer<UInt32>
+        let occurrenceStart: GPUBuffer<UInt32>
 
         init(standings: RaceStandings, occurrences: [[Int]], gpu: GPU) {
             places = gpu.buffer(standings.places ?? [], label: "places")
             placeStart = gpu.buffer(standings.placeStarts, label: "placeStart")
             fieldSizes = gpu.buffer(standings.field.map(UInt32.init), label: "field")
-            draws = gpu.buffer(occurrences.flatMap { $0.map(UInt32.init) }, label: "draws")
-            drawStart = gpu.buffer(
+            occurrenceLines = gpu.buffer(
+                occurrences.flatMap { $0.map(UInt32.init) },
+                label: "occurrenceLines"
+            )
+            occurrenceStart = gpu.buffer(
                 occurrences.reduce(into: [UInt32(0)]) { $0.append($0.last! + UInt32($1.count)) },
-                label: "drawStart"
+                label: "occurrenceStart"
             )
         }
     }
@@ -153,7 +156,7 @@ final class Day01Scene: VisualizationScene {
     nonisolated init(solution: Day01) throws {
         let gpu = solution.gpu
         pipeline = try gpu.kernel("day01_instances")
-        let ids = solution.values.array
+        let ids = solution.ids.array
         lines = ids.count
         let indexed = Self.indexLines(ids)
         lineSlots = indexed.lineSlots
@@ -171,7 +174,7 @@ final class Day01Scene: VisualizationScene {
         finalOrder = standings.finalOrder
         finalCounts = standings.counts
 
-        let ranked = [true, false].map { (try? solution.topThree(mostOften: $0).ids) ?? [] }
+        let ranked = [true, false].map { (try? solution.topThree(mostCommon: $0).ids) ?? [] }
         winners = ranked.map { Set($0.compactMap { indexed.slotOf[UInt32($0)] }) }
         answers = Self.formatAnswers(ranked, counts: solution.counts)
         idDigits = max(1, String(slotIDs.max() ?? 0).count)
@@ -233,8 +236,8 @@ final class Day01Scene: VisualizationScene {
                     .buffer(minimapBuffers.places),
                     .buffer(minimapBuffers.placeStart),
                     .buffer(minimapBuffers.fieldSizes),
-                    .buffer(minimapBuffers.draws),
-                    .buffer(minimapBuffers.drawStart),
+                    .buffer(minimapBuffers.occurrenceLines),
+                    .buffer(minimapBuffers.occurrenceStart),
                     .buffer(instances.raw, offset: boardInstances * stride),
                     .value(makeMinimapParams(state: state, highlight: params.highlight))
                 )
@@ -567,7 +570,7 @@ extension Day01Scene {
         let slot = lineSlots[step]
         let count = occurrences[slot].partitioningIndex { $0 > step }
         return
-            "line \(step + 1)/\(lines): ID \(slotIDs[slot]) drawn, now \(count)× · \(field[step]) IDs in the race"
+            "line \(step + 1)/\(lines): ID \(slotIDs[slot]), now \(count)× · \(field[step]) IDs in the race"
     }
 }
 
@@ -576,7 +579,7 @@ extension Day01Scene {
 private struct RaceStandings {
     /// The front of the standings after each line, `boardSize` slots per line (-1 = empty place).
     var board: [Int32] = []
-    /// IDs drawn so far, after each line.
+    /// IDs seen so far, after each line.
     var field: [Int] = []
     /// Final count per slot, and the final standings (slots, first place first).
     var counts: [Int]
@@ -589,15 +592,15 @@ private struct RaceStandings {
     init(lineSlots: [Int], racers: Int, boardSize size: Int, maxPlaceEntries: Int) {
         counts = [Int](repeating: 0, count: racers)
         var buckets: [[Int]] = [[]]
-        var drawn = 0
+        var seenCount = 0
         let totalEntries = lineSlots.indices.reduce(0) { $0 + min($1 + 1, racers) }
         var table: [UInt32]? = totalEntries <= maxPlaceEntries ? [] : nil
         table?.reserveCapacity(totalEntries)
         board.reserveCapacity(lineSlots.count * size)
         for slot in lineSlots {
             let count = counts[slot]
-            if count == 0 { drawn += 1 }
-            field.append(drawn)
+            if count == 0 { seenCount += 1 }
+            field.append(seenCount)
             if count > 0, let index = buckets[count].firstIndex(of: slot) {
                 buckets[count].remove(at: index)
             }
@@ -613,15 +616,15 @@ private struct RaceStandings {
 
             if table != nil {
                 placeStarts.append(UInt32(table?.count ?? 0))
-                table? += Self.standingTable(buckets: buckets, drawn: drawn)
+                table? += Self.standingTable(buckets: buckets, seenCount: seenCount)
             }
         }
         places = table
         finalOrder = buckets.indices.reversed().filter { $0 > 0 }.flatMap { buckets[$0] }
     }
 
-    private static func standingTable(buckets: [[Int]], drawn: Int) -> [UInt32] {
-        var standing = [UInt32](repeating: 0, count: drawn)
+    private static func standingTable(buckets: [[Int]], seenCount: Int) -> [UInt32] {
+        var standing = [UInt32](repeating: 0, count: seenCount)
         var place: UInt32 = 0
         for count in buckets.indices.reversed() where count > 0 {
             for slot in buckets[count] {
