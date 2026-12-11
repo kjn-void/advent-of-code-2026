@@ -74,7 +74,9 @@ struct Day07Tests {
         for seed in 0..<3 {
             var map = PlantedMap(seed: UInt64(2026_07 + 10 * size + seed))
 
-            for _ in 0..<size { map.grow() }
+            for _ in 0..<size {
+                map.grow()
+            }
 
             let text = map.finish()
             let solution = try Day07(input: Input(text), gpu: .shared)
@@ -89,7 +91,9 @@ struct Day07Tests {
     private static func plantedText(size: Int) -> String {
         var map = PlantedMap(seed: UInt64(size))
 
-        for _ in 0..<size { map.grow() }
+        for _ in 0..<size {
+            map.grow()
+        }
 
         return map.finish()
     }

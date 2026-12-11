@@ -97,7 +97,9 @@ private struct PuzzleDetail: View {
             }
         }
         .sheet(isPresented: $model.isShowingPuzzleBrowser) {
-            if let url = URL(string: type.id.url) { PuzzleBrowser(url: url, model: model) }
+            if let url = URL(string: type.id.url) {
+                PuzzleBrowser(url: url, model: model)
+            }
         }
         .navigationTitle("\(type.id.description) — \(type.title)")
         .navigationSubtitle(type.id.source)
@@ -303,7 +305,9 @@ private struct TimelineBar: View {
 
                 Slider(value: $playback.position, in: 0...Double(max(playback.stepCount, 1))) {
                     editing in
-                    if editing { arrowTarget = .timeline }
+                    if editing {
+                        arrowTarget = .timeline
+                    }
                 }
                 .tint(arrowTarget == .timeline ? .accentColor : .secondary)
                 .help("← / → one step, ⇧ ten steps")
@@ -319,7 +323,9 @@ private struct TimelineBar: View {
                 Image(systemName: "tortoise").foregroundStyle(.secondary)
 
                 Slider(value: speedExponent, in: speedRange) { editing in
-                    if editing { arrowTarget = .speed }
+                    if editing {
+                        arrowTarget = .speed
+                    }
                 }
                 .tint(arrowTarget == .speed ? .accentColor : .secondary)
                 .help("← / → ×1.26 speed, ⇧ ×10")
@@ -343,7 +349,9 @@ private struct TimelineBar: View {
         .padding(10)
         .background(.bar)
         .onChange(of: focusedSlider) { _, focused in
-            if let focused { arrowTarget = focused }
+            if let focused {
+                arrowTarget = focused
+            }
         }
         .onAppear {
             // A local monitor sees Space and the arrows whatever has focus (the Metal view, a slider,
@@ -354,7 +362,9 @@ private struct TimelineBar: View {
             }
         }
         .onDisappear {
-            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            if let keyMonitor {
+                NSEvent.removeMonitor(keyMonitor)
+            }
 
             keyMonitor = nil
         }
@@ -381,7 +391,9 @@ private struct TimelineBar: View {
     }
 
     private func togglePlay() {
-        if playback.position >= Double(playback.stepCount) { playback.position = 0 }
+        if playback.position >= Double(playback.stepCount) {
+            playback.position = 0
+        }
 
         playback.isPlaying.toggle()
     }
@@ -392,7 +404,9 @@ private struct TimelineBar: View {
         guard !model.isShowingPuzzleBrowser,
             event.window?.sheetParent == nil,
             event.window?.attachedSheet == nil
-        else { return false }
+        else {
+            return false
+        }
 
         // Arrow keys carry .numericPad and .function; any other modifier means "not for us".
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -403,7 +417,10 @@ private struct TimelineBar: View {
         }
 
         if event.charactersIgnoringModifiers == " ", modifiers.isEmpty {
-            if !event.isARepeat { togglePlay() }  // holding Space must not flicker play/pause
+            // Holding Space must not flicker play/pause.
+            if !event.isARepeat {
+                togglePlay()
+            }
 
             return true
         }

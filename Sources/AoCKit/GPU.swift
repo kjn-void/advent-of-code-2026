@@ -32,8 +32,13 @@ public final class GPU: @unchecked Sendable {
     }()
 
     public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) throws {
-        guard let device else { throw GPUError.noDevice }
-        guard let queue = device.makeCommandQueue() else { throw GPUError.noQueue }
+        guard let device else {
+            throw GPUError.noDevice
+        }
+
+        guard let queue = device.makeCommandQueue() else {
+            throw GPUError.noQueue
+        }
 
         queue.label = "AoC compute"
         self.device = device
@@ -92,7 +97,9 @@ public final class GPU: @unchecked Sendable {
             guard let base = bytes.baseAddress else {
                 let empty = device.makeBuffer(length: length, options: .storageModeShared)
 
-                if let empty { memset(empty.contents(), 0, length) }
+                if let empty {
+                    memset(empty.contents(), 0, length)
+                }
 
                 return empty
             }
@@ -126,7 +133,9 @@ public final class GPU: @unchecked Sendable {
         let length = max(count, 1) * MemoryLayout<T>.stride
         let raw = device.makeBuffer(length: length, options: .storageModeShared).require()
 
-        if count == 0 { memset(raw.contents(), 0, length) }
+        if count == 0 {
+            memset(raw.contents(), 0, length)
+        }
 
         return GPUBuffer(raw: raw, count: count, label: label)
     }
@@ -156,7 +165,9 @@ public final class GPU: @unchecked Sendable {
             "written count \(written) exceeds capacity \(capacity)"
         )
 
-        if written == 0 { memset(raw.contents(), 0, length) }
+        if written == 0 {
+            memset(raw.contents(), 0, length)
+        }
 
         return GPUBuffer(raw: raw, count: written, label: label)
     }
@@ -166,14 +177,18 @@ public final class GPU: @unchecked Sendable {
     /// Encodes `body` into one command buffer, commits it and blocks until it finishes.
     /// Throws if the GPU reported an error (e.g. a kernel faulted).
     public func run(_ label: String? = nil, _ body: (ComputeEncoder) throws -> Void) throws {
-        guard let commandBuffer = queue.makeCommandBuffer() else { throw GPUError.noCommandBuffer }
+        guard let commandBuffer = queue.makeCommandBuffer() else {
+            throw GPUError.noCommandBuffer
+        }
 
         commandBuffer.label = label
         try encode(into: commandBuffer, body)
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
 
-        if let error = commandBuffer.error { throw GPUError.execution(error) }
+        if let error = commandBuffer.error {
+            throw GPUError.execution(error)
+        }
 
         let nanos = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1e9
 
@@ -190,7 +205,9 @@ public final class GPU: @unchecked Sendable {
             throw GPUError.noEncoder
         }
 
-        defer { encoder.endEncoding() }
+        defer {
+            encoder.endEncoding()
+        }
 
         try body(ComputeEncoder(encoder: encoder))
     }
@@ -270,7 +287,9 @@ public struct ComputeEncoder {
                 encoder.setBuffer(buffer, offset: offset, index: slot)
 
             case .bytes(let bytes):
-                guard !bytes.isEmpty else { continue }
+                guard !bytes.isEmpty else {
+                    continue
+                }
 
                 bytes.withUnsafeBytes {
                     if let base = $0.baseAddress {
@@ -319,7 +338,9 @@ public struct GPUBuffer<Element: BitwiseCopyable>: @unchecked Sendable {
         precondition(elements >= 0 && elements <= count, "clear(first:) out of range")
         let bytes = elements * MemoryLayout<Element>.stride
 
-        if bytes > 0 { memset(raw.contents(), 0, bytes) }
+        if bytes > 0 {
+            memset(raw.contents(), 0, bytes)
+        }
     }
 
     /// Sets every active element to `value` (CPU side), e.g. `.max` before an atomic min.
@@ -359,7 +380,9 @@ public enum GPUError: Error, CustomStringConvertible {
 
 extension Optional {
     fileprivate func require(file: StaticString = #file, line: UInt = #line) -> Wrapped {
-        guard let self else { fatalError("Metal allocation failed", file: file, line: line) }
+        guard let self else {
+            fatalError("Metal allocation failed", file: file, line: line)
+        }
 
         return self
     }

@@ -21,7 +21,9 @@ public struct Input: Sendable {
     public var lines: [Substring] {
         var result = text.split(separator: "\n", omittingEmptySubsequences: false)
 
-        while result.last?.isEmpty == true { result.removeLast() }
+        while result.last?.isEmpty == true {
+            result.removeLast()
+        }
 
         return result
     }

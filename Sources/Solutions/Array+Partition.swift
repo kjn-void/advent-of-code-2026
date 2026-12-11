@@ -7,7 +7,11 @@ extension Array {
         while low < high {
             let mid = (low + high) / 2
 
-            if predicate(self[mid]) { high = mid } else { low = mid + 1 }
+            if predicate(self[mid]) {
+                high = mid
+            } else {
+                low = mid + 1
+            }
         }
 
         return low

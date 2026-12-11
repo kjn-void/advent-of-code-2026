@@ -44,7 +44,11 @@ final class AppModel {
     private var puzzleLoadGeneration: [PuzzleID: UInt64] = [:]
 
     var selection: PuzzleID? {
-        didSet { if selection != oldValue { Task { await load() } } }
+        didSet {
+            if selection != oldValue {
+                Task { await load() }
+            }
+        }
     }
 
     var playback: Playback { renderer?.playback ?? fallbackPlayback }
@@ -316,7 +320,9 @@ final class AppModel {
             renderer.playback.speedOverrides = launch.speeds
             renderer.playback.followsChapterSpeeds = launch.sceneSpeeds
 
-            if isFirstScene { renderer.playback.part = launch.part }
+            if isFirstScene {
+                renderer.playback.part = launch.part
+            }
 
             renderer.playback.reset(for: scene, key: "\(type.id)")
             hasScene = true

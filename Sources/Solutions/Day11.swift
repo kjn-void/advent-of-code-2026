@@ -66,7 +66,9 @@ public final class Day11: Solution, Sendable {
         self.gpu = gpu
         let lines = input.text.split(whereSeparator: \.isNewline)
 
-        guard !lines.isEmpty else { throw SolutionError.malformedInput("empty program") }
+        guard !lines.isEmpty else {
+            throw SolutionError.malformedInput("empty program")
+        }
 
         program = gpu.buffer(try lines.map(Self.instruction), label: "program")
 

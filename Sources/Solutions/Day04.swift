@@ -132,7 +132,9 @@ public final class Day04: Solution, Sendable {
             return count
         }
 
-        guard !barcodes.isEmpty else { throw SolutionError.malformedInput("no barcodes") }
+        guard !barcodes.isEmpty else {
+            throw SolutionError.malformedInput("no barcodes")
+        }
 
         return (colors, barcodes, used)
     }

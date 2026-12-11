@@ -311,7 +311,9 @@ final class Day05Scene: VisualizationScene {
 
             let records = story.items.enumerated()
                 .map { k, item in
-                    if item.value < UInt64(DAY05_SCREEN) { order[Int(item.value)] = UInt32(k) }
+                    if item.value < UInt64(DAY05_SCREEN) {
+                        order[Int(item.value)] = UInt32(k)
+                    }
 
                     let record = Day05Item(
                         value: item.value,

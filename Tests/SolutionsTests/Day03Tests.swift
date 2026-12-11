@@ -242,7 +242,9 @@ struct Day03Tests {
 
                         any += 1
 
-                        if dy == 0 { aligned += 1 }
+                        if dy == 0 {
+                            aligned += 1
+                        }
                     }
                 }
             }

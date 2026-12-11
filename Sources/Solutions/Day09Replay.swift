@@ -159,8 +159,13 @@ struct Day09Grid {
             let across = neighbor(index, side).map { cells[$0] } ?? UInt8(DAY09_OBSTRUCTION)
             let other = across & Day09Replay.shapes
 
-            if other & toward == 0 { kept &= ~facing }
-            if across & UInt8(DAY09_OBSTRUCTION) == 0 && other & ~toward == 0 { kept &= facing }
+            if other & toward == 0 {
+                kept &= ~facing
+            }
+
+            if across & UInt8(DAY09_OBSTRUCTION) == 0 && other & ~toward == 0 {
+                kept &= facing
+            }
         }
 
         return kept
@@ -395,7 +400,11 @@ struct Day09Paths {
         let b = find(second)
 
         if a != b {
-            if a < b { parent[b] = a } else { parent[a] = b }
+            if a < b {
+                parent[b] = a
+            } else {
+                parent[a] = b
+            }
         }
     }
 }

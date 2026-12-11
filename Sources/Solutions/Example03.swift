@@ -89,7 +89,9 @@ public final class Example03: Solution, Sendable {
             }
         }
 
-        guard !jets.isEmpty else { throw SolutionError.malformedInput("empty jet pattern") }
+        guard !jets.isEmpty else {
+            throw SolutionError.malformedInput("empty jet pattern")
+        }
 
         self.jets = jets
         jetBuffer = gpu.buffer(jets, label: "jets")
@@ -435,7 +437,9 @@ enum PyroclasticSim {
 
             jetIndex += 1
 
-            if jetIndex == jetCount { jetIndex = 0 }
+            if jetIndex == jetCount {
+                jetIndex = 0
+            }
 
             let window = windowMask(chamber, at: y)
             var blocked: UInt32 = 1
@@ -479,9 +483,17 @@ enum PyroclasticSim {
 
         var mask = UInt32(chamber[y])
 
-        if y + 1 < count { mask |= UInt32(chamber[y + 1]) << 8 }
-        if y + 2 < count { mask |= UInt32(chamber[y + 2]) << 16 }
-        if y + 3 < count { mask |= UInt32(chamber[y + 3]) << 24 }
+        if y + 1 < count {
+            mask |= UInt32(chamber[y + 1]) << 8
+        }
+
+        if y + 2 < count {
+            mask |= UInt32(chamber[y + 2]) << 16
+        }
+
+        if y + 3 < count {
+            mask |= UInt32(chamber[y + 3]) << 24
+        }
 
         return mask
     }
@@ -522,12 +534,16 @@ enum PyroclasticSim {
             while true {
                 let expanded = (air | ((air << 1) & 0x7F) | (air >> 1)) & open
 
-                if expanded == air { break }
+                if expanded == air {
+                    break
+                }
 
                 air = expanded
             }
 
-            if air == 0 || contour.count == contourRows { break }
+            if air == 0 || contour.count == contourRows {
+                break
+            }
         }
 
         return contour

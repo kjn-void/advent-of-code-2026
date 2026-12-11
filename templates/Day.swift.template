@@ -102,7 +102,9 @@ final class Day__NN__Scene: VisualizationScene {
     }
 
     func caption(step: Int, part _: Int) -> String {
-        guard step < solution.values.count else { return "" }
+        guard step < solution.values.count else {
+            return ""
+        }
 
         return "value \(step + 1)/\(solution.values.count): \(solution.values[step])"
     }

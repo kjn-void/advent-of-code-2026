@@ -73,7 +73,9 @@ struct Day06Tests {
     static func shuffledGrid(side: Int, random: inout SplitMix64) -> (text: String, ids: [Int]) {
         var ids = Array(1...(side * side * 3))
 
-        for i in ids.indices.reversed() { ids.swapAt(i, Int(random.next() % UInt64(i + 1))) }
+        for i in ids.indices.reversed() {
+            ids.swapAt(i, Int(random.next() % UInt64(i + 1)))
+        }
 
         var lines: [String] = []
 
@@ -100,7 +102,9 @@ struct Day06Tests {
             }
         }
 
-        for i in lines.indices.reversed() { lines.swapAt(i, Int(random.next() % UInt64(i + 1))) }
+        for i in lines.indices.reversed() {
+            lines.swapAt(i, Int(random.next() % UInt64(i + 1)))
+        }
 
         return (lines.joined(separator: "\n"), ids)
     }

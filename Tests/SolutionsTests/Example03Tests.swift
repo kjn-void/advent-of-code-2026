@@ -138,7 +138,9 @@ struct Example03Tests {
 
                 jetIndex = (jetIndex + 1) % jets.count
 
-                if fits(cells, x: x + dx, y: y) { x += dx }
+                if fits(cells, x: x + dx, y: y) {
+                    x += dx
+                }
 
                 if fits(cells, x: x, y: y - 1) {
                     y -= 1
@@ -150,7 +152,9 @@ struct Example03Tests {
             for (dx, dy) in cells {
                 let (cx, cy) = (x + dx, y + dy)
 
-                while occupied.count <= cy { occupied.append([Bool](repeating: false, count: 7)) }
+                while occupied.count <= cy {
+                    occupied.append([Bool](repeating: false, count: 7))
+                }
 
                 occupied[cy][cx] = true
             }

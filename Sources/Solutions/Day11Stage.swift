@@ -146,7 +146,9 @@ struct Day11Stage {
     static func tickSpacing(for least: Double) -> Int64 {
         var power: Int64 = 1
 
-        while Double(power) * 10 < least { power *= 10 }
+        while Double(power) * 10 < least {
+            power *= 10
+        }
 
         return [1, 2, 5, 10].map { $0 * power }.first { Double($0) >= least } ?? power * 10
     }

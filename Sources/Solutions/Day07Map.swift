@@ -86,14 +86,18 @@ struct Day07Map {
 
         var nodeOf = [Int](repeating: -1, count: solved.rounds.count)
 
-        for (node, location) in members.enumerated() { nodeOf[location] = node }
+        for (node, location) in members.enumerated() {
+            nodeOf[location] = node
+        }
 
         let inside = solved.rules.filter { nodeOf[Int($0.target)] >= 0 }
         let fit = Fit(members.compactMap { solved.exact[$0] }, size: Self.size)
 
         placeNodes(solved, fit: fit)
 
-        if timeline.hasSprings { relax(inside, solved: solved, nodeOf: nodeOf, fit: fit) }
+        if timeline.hasSprings {
+            relax(inside, solved: solved, nodeOf: nodeOf, fit: fit)
+        }
 
         connect(inside, solved: solved, nodeOf: nodeOf, fit: fit)
     }
@@ -175,7 +179,9 @@ struct Day07Map {
                 node.flags = DAY07_FLOATING | (isLoose ? DAY07_LOOSE : 0)
                 floatingCount += 1
 
-                if isLoose { looseCount += 1 }
+                if isLoose {
+                    looseCount += 1
+                }
             }
 
             if let exact = solved.exact[location] {
@@ -201,10 +207,14 @@ struct Day07Map {
         }
 
         for frame in 0...Self.keyframes {
-            if frame > 0 { network.relax(&positions, frame: frame) }
+            if frame > 0 {
+                network.relax(&positions, frame: frame)
+            }
 
             if frame == Self.keyframes {
-                for node in pinned { positions[node] = exact[node] ?? positions[node] }
+                for node in pinned {
+                    positions[node] = exact[node] ?? positions[node]
+                }
             }
 
             frames += positions.map(fit.world)
@@ -347,7 +357,9 @@ struct SpringNetwork {
     func relax(_ positions: inout [SIMD2<Double>], frame: Int) {
         var step = 0.15
 
-        for _ in 1..<max(frame, 1) { step *= 1.18 }
+        for _ in 1..<max(frame, 1) {
+            step *= 1.18
+        }
 
         var target = positions
 
@@ -374,7 +386,9 @@ struct SpringNetwork {
             let next = Self.dot(residual, residual)
             let beta = Self.ratio(next, error)
 
-            for i in direction.indices { direction[i] = residual[i] + beta * direction[i] }
+            for i in direction.indices {
+                direction[i] = residual[i] + beta * direction[i]
+            }
 
             error = next
         }
@@ -389,7 +403,9 @@ struct SpringNetwork {
             let stretch =
                 weights[0] * x[nodes[0]] + weights[1] * x[nodes[1]] + weights[2] * x[nodes[2]]
 
-            for slot in 0..<3 { result[nodes[slot]] += step * weights[slot] * stretch }
+            for slot in 0..<3 {
+                result[nodes[slot]] += step * weights[slot] * stretch
+            }
         }
 
         return result
@@ -399,7 +415,9 @@ struct SpringNetwork {
     private static func dot(_ a: [SIMD2<Double>], _ b: [SIMD2<Double>]) -> SIMD2<Double> {
         var sum = SIMD2<Double>.zero
 
-        for i in a.indices { sum += a[i] * b[i] }
+        for i in a.indices {
+            sum += a[i] * b[i]
+        }
 
         return sum
     }

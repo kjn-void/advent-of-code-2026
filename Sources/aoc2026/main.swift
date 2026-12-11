@@ -97,7 +97,9 @@ private func applyOption(
     to options: inout Options
 ) throws {
     func value(for flag: String) throws -> String {
-        guard let value = iterator.next() else { throw CLIError.usage("\(flag) needs a value") }
+        guard let value = iterator.next() else {
+            throw CLIError.usage("\(flag) needs a value")
+        }
 
         return value
     }
@@ -198,7 +200,9 @@ func launchVisualizer(puzzle: String?, example: Bool) throws -> Never {
 func printReport(_ report: SolveReport, for solution: any Solution.Type, options: Options) -> Bool {
     var succeeded = true
 
-    if !options.quiet { print("🌟 \(solution.id) — \(solution.title) 🌟") }
+    if !options.quiet {
+        print("🌟 \(solution.id) — \(solution.title) 🌟")
+    }
 
     for (number, part) in [(1, report.part1), (2, report.part2)]
 
@@ -221,7 +225,9 @@ func printReport(_ report: SolveReport, for solution: any Solution.Type, options
         )
     }
 
-    if !options.quiet { print() }
+    if !options.quiet {
+        print()
+    }
 
     return succeeded
 }

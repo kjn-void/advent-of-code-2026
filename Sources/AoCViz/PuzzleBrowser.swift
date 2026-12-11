@@ -26,7 +26,9 @@ final class AoCLogin: NSObject, WKHTTPCookieStoreObserver {
                 $0.name == "session" && AoCClient.isAoCCookieDomain($0.domain)
             }
 
-            if let value = session?.value, !value.isEmpty { self.onSession?(value) }
+            if let value = session?.value, !value.isEmpty {
+                self.onSession?(value)
+            }
         }
     }
 }

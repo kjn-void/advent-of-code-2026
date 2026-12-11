@@ -85,7 +85,9 @@ public final class Example02: Solution, Sendable {
         self.gpu = gpu
         let grid = try input.grid()
 
-        guard !grid.cells.isEmpty else { throw SolutionError.malformedInput("empty map") }
+        guard !grid.cells.isEmpty else {
+            throw SolutionError.malformedInput("empty map")
+        }
 
         width = grid.width
         height = grid.height
@@ -113,7 +115,9 @@ public final class Example02: Solution, Sendable {
             }
         }
 
-        guard let start else { throw SolutionError.malformedInput("no guard (^ > v <) on the map") }
+        guard let start else {
+            throw SolutionError.malformedInput("no guard (^ > v <) on the map")
+        }
 
         self.blocked = gpu.buffer(blocked, label: "blocked")
         startState = start

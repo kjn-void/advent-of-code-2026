@@ -380,7 +380,9 @@ final class Example02Scene: VisualizationScene {
 
         var position = from + (to - from) * fraction
 
-        if to != from { position.y = 0.15 * sin(.pi * fraction) }
+        if to != from {
+            position.y = 0.15 * sin(.pi * fraction)
+        }
 
         return (position, fraction < 0.5 ? current & 3 : nextDirection)
     }
@@ -405,7 +407,9 @@ final class Example02Scene: VisualizationScene {
             text += "   ·   already visited, no points (×\(timeline.streakAt[tick]))"
         }
 
-        if tick == ticks.count - 1 { text += "   ·   walks off the map" }
+        if tick == ticks.count - 1 {
+            text += "   ·   walks off the map"
+        }
 
         return text
     }
@@ -475,7 +479,9 @@ struct Example02Timeline {
 
         loopsBefore = (0..<loops.candidates.count)
             .map { index in
-                defer { found += Int(loops.loops[index]) }
+                defer {
+                    found += Int(loops.loops[index])
+                }
 
                 return found
             }
@@ -509,7 +515,9 @@ struct Example02Timeline {
         if walk.firstVisit[cell] == UInt32(tick) {
             score += 1
 
-            if score.isMultiple(of: 100) { milestones.append(tick) }
+            if score.isMultiple(of: 100) {
+                milestones.append(tick)
+            }
         }
 
         scoreAt.append(score)
@@ -531,7 +539,9 @@ struct Example02Timeline {
 
     private mutating func recordOrientation(cell: Int, tick: UInt32, horizontal: Bool) {
         if horizontal {
-            if firstHorizontal[cell] == EXAMPLE02_NONE { firstHorizontal[cell] = tick }
+            if firstHorizontal[cell] == EXAMPLE02_NONE {
+                firstHorizontal[cell] = tick
+            }
         } else if firstVertical[cell] == EXAMPLE02_NONE {
             firstVertical[cell] = tick
         }
@@ -573,12 +583,16 @@ struct Example02Timeline {
 
         var index = Self.lastIndex(in: revisits, atMost: time + 0.5)
 
-        if let latest = index { events.sinceRevisit = since(revisits[latest]) }
+        if let latest = index {
+            events.sinceRevisit = since(revisits[latest])
+        }
 
         while let current = index, events.ripples.count < Int(EXAMPLE02_RIPPLES) {
             let age = since(revisits[current])
 
-            guard Double(age) < Example02Scene.rippleLife else { break }
+            guard Double(age) < Example02Scene.rippleLife else {
+                break
+            }
 
             events.ripples.append((revisitCells[current], age))
             index = current > 0 ? current - 1 : nil
@@ -604,7 +618,11 @@ struct Example02Timeline {
         while low < high {
             let mid = (low + high) / 2
 
-            if Double(array[mid]) <= limit { low = mid + 1 } else { high = mid }
+            if Double(array[mid]) <= limit {
+                low = mid + 1
+            } else {
+                high = mid
+            }
         }
 
         return low > 0 ? low - 1 : nil

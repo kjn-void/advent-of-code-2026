@@ -244,7 +244,9 @@ final class Day04Scene: VisualizationScene {
                     break
                 }
 
-                if j < period { break }
+                if j < period {
+                    break
+                }
 
                 j -= period
             }
@@ -494,7 +496,9 @@ extension Day04Scene {
             speed: speed
         )
 
-        if visit == 0 && !scored { params.board.scoreAge = 2 }
+        if visit == 0 && !scored {
+            params.board.scoreAge = 2
+        }
     }
 
     private func fillPartOneTrial(

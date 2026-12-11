@@ -51,6 +51,8 @@ final class InteractiveMTKView: MTKView {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
 
-        if event.clickCount == 2 { renderer?.resetCamera() }
+        if event.clickCount == 2 {
+            renderer?.resetCamera()
+        }
     }
 }

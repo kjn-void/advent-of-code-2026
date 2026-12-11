@@ -381,7 +381,9 @@ extension Day10Scene {
             }
         }
 
-        if !current.isEmpty { rows.append(current) }
+        if !current.isEmpty {
+            rows.append(current)
+        }
 
         let rowHeights = rows.map { row in Float(row.map { regions[$0].height }.max() ?? 1) }
         let totalH = rowHeights.reduce(0, +) + gapZ * Float(max(rows.count - 1, 0))
@@ -466,7 +468,9 @@ extension Day10Scene {
         let maxPath = paths.map { max($0.count - 1, 0) }.max() ?? 0
         let moveOffset = builder.moves.count
 
-        if !isP1 { builder.moves.append(contentsOf: r.part2Moves) }
+        if !isP1 {
+            builder.moves.append(contentsOf: r.part2Moves)
+        }
 
         let runStart = builder.cursor + (isP1 ? 1.25 : 0.85)
         let runDur: Float =

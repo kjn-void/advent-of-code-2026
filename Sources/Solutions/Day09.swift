@@ -82,24 +82,47 @@ public final class Day09: Solution, Sendable {
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
-        var text = input.text
+
+        let (board, width, height) = try Self.parseBoard(input.text, gpu: gpu)
+
+        self.board = board
+
+        let cellCount = width * height
+
+        params = Day09Params(width: UInt32(width), height: UInt32(height))
+        cells = gpu.buffer(uninitializedCount: cellCount, of: UInt8.self, label: "cells")
+        result = gpu.buffer(count: 3, of: UInt32.self, label: "result")
+        deduce = try gpu.kernel("day09_deduce")
+        pathLabel = gpu.buffer(uninitializedCount: cellCount, of: UInt32.self, label: "pathLabel")
+        loopResult = gpu.buffer(count: 3, of: UInt32.self, label: "loopResult")
+        loop = try gpu.kernel("day09_loop")
+    }
+
+    /// One byte of possible shapes per tile, row by row, with the board's size.
+    private static func parseBoard(
+        _ board: String,
+        gpu: GPU
+    ) throws -> (tiles: GPUBuffer<UInt8>, width: Int, height: Int) {
+        var text = board
         var width = 0
         var height = 0
         let capacity = max(text.utf8.count, 1)
 
-        board = try text.withUTF8 { bytes in
+        let tiles = try text.withUTF8 { bytes in
             try gpu.buffer(capacity: capacity, of: UInt8.self, label: "board") { dst in
                 var written = 0
                 var pos = 0
                 let count = bytes.count
 
                 while pos < count {
-                    while pos < count, bytes[pos] == 10 || bytes[pos] == 13 { pos &+= 1 }
+                    while pos < count, bytes[pos] == 10 || bytes[pos] == 13 {
+                        pos &+= 1
+                    }
 
                     let rowStart = pos
 
                     while pos < count, bytes[pos] != 10, bytes[pos] != 13 {
-                        guard let tile = Self.tileMask(bytes[pos]) else {
+                        guard let tile = tileMask(bytes[pos]) else {
                             let col = pos - rowStart
 
                             throw SolutionError.malformedInput(
@@ -114,7 +137,9 @@ public final class Day09: Solution, Sendable {
 
                     let rowWidth = pos - rowStart
 
-                    if rowWidth == 0 { continue }
+                    if rowWidth == 0 {
+                        continue
+                    }
 
                     if width == 0 {
                         width = rowWidth
@@ -135,15 +160,7 @@ public final class Day09: Solution, Sendable {
             throw SolutionError.malformedInput("the board is empty")
         }
 
-        let cellCount = width * height
-
-        params = Day09Params(width: UInt32(width), height: UInt32(height))
-        cells = gpu.buffer(uninitializedCount: cellCount, of: UInt8.self, label: "cells")
-        result = gpu.buffer(count: 3, of: UInt32.self, label: "result")
-        deduce = try gpu.kernel("day09_deduce")
-        pathLabel = gpu.buffer(uninitializedCount: cellCount, of: UInt32.self, label: "pathLabel")
-        loopResult = gpu.buffer(count: 3, of: UInt32.self, label: "loopResult")
-        loop = try gpu.kernel("day09_loop")
+        return (tiles, width, height)
     }
 
     public func part1() throws -> String {

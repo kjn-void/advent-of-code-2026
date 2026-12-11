@@ -106,7 +106,9 @@ public enum Runner {
         var solution: (any Solution)?
         let parse = try clock.measure { solution = try type.init(input: input, gpu: gpu) }
 
-        guard let solution else { throw SolutionError.malformedInput("init produced no solution") }
+        guard let solution else {
+            throw SolutionError.malformedInput("init produced no solution")
+        }
 
         func run(_ part: Int, _ body: () throws -> String) -> SolveReport.Part {
             guard parts.contains(part) else {
@@ -116,7 +118,9 @@ public enum Runner {
             var result: Result<String, SolveFailure> = .failure(SolveFailure(SkippedPart()))
 
             let elapsed = clock.measure {
-                do { result = .success(try body()) } catch {
+                do {
+                    result = .success(try body())
+                } catch {
                     result = .failure(SolveFailure(error))
                 }
             }

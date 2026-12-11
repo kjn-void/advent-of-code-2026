@@ -278,11 +278,15 @@ struct Day07InstructionParser {
             let count = bytes.count
 
             while pos < count {
-                while pos < count, bytes[pos] == 10 || bytes[pos] == 13 { pos &+= 1 }
+                while pos < count, bytes[pos] == 10 || bytes[pos] == 13 {
+                    pos &+= 1
+                }
 
                 let lineStart = pos
 
-                while pos < count, bytes[pos] != 10, bytes[pos] != 13 { pos &+= 1 }
+                while pos < count, bytes[pos] != 10, bytes[pos] != 13 {
+                    pos &+= 1
+                }
 
                 if lineStart < pos, let parsed = try parseLine(bytes, lineStart..<pos) {
                     rules.append(parsed)
@@ -399,7 +403,9 @@ struct Day07InstructionParser {
         _ cursor: inout Int,
         end: Int
     ) -> Range<Int>? {
-        while cursor < end, bytes[cursor] == 32 { cursor &+= 1 }
+        while cursor < end, bytes[cursor] == 32 {
+            cursor &+= 1
+        }
 
         guard cursor < end else {
             return nil
@@ -407,7 +413,9 @@ struct Day07InstructionParser {
 
         let start = cursor
 
-        while cursor < end, bytes[cursor] != 32 { cursor &+= 1 }
+        while cursor < end, bytes[cursor] != 32 {
+            cursor &+= 1
+        }
 
         return start..<cursor
     }

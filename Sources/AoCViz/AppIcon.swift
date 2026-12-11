@@ -150,7 +150,9 @@ private struct AppIconView: View {
             for x in -tier.radius...tier.radius {
                 for y in -tier.radius...tier.radius {
                     // Round the big tiers off at the corners.
-                    if tier.radius == 2, abs(x) == 2, abs(y) == 2 { continue }
+                    if tier.radius == 2, abs(x) == 2, abs(y) == 2 {
+                        continue
+                    }
 
                     let edge = max(abs(x), abs(y)) == tier.radius && tier.radius > 0
                     let pick = (x * 7 + y * 13 + tier.z * 5 + 40) % 9
@@ -189,7 +191,9 @@ private struct AppIconView: View {
         context.fill(left, with: .color(v.left))
         let edge = GraphicsContext.Shading.color(.black.opacity(0.22))
 
-        for face in [top, right, left] { context.stroke(face, with: edge, lineWidth: 1.5) }
+        for face in [top, right, left] {
+            context.stroke(face, with: edge, lineWidth: 1.5)
+        }
     }
 
     /// A 7 x 7 slab of floor tiles with a glowing trail across it (the guard's patrol).
@@ -258,7 +262,11 @@ private struct AppIconView: View {
                 y: center.y + sin(angle) * radius
             )
 
-            if k == 0 { star.move(to: point) } else { star.addLine(to: point) }
+            if k == 0 {
+                star.move(to: point)
+            } else {
+                star.addLine(to: point)
+            }
         }
 
         star.closeSubpath()

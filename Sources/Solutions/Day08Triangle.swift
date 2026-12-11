@@ -38,8 +38,13 @@ struct Day08Chains {
         let offset = position - seedLength
         var step = max(Int((2 * Double(offset)).squareRoot()), 1)
 
-        while step * (step + 1) / 2 < offset { step += 1 }
-        while step * (step - 1) / 2 >= offset { step -= 1 }
+        while step * (step + 1) / 2 < offset {
+            step += 1
+        }
+
+        while step * (step - 1) / 2 >= offset {
+            step -= 1
+        }
 
         return (step, 2 * step - (offset - step * (step - 1) / 2))
     }

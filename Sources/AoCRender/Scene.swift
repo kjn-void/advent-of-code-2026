@@ -274,8 +274,13 @@ public final class Playback {
 
         position = min(position + seconds * stepsPerSecond, Double(stepCount))
 
-        if position >= Double(stepCount) { isPlaying = false }
-        if index(at: position) != chapterIndex { enterChapter(at: position) }
+        if position >= Double(stepCount) {
+            isPlaying = false
+        }
+
+        if index(at: position) != chapterIndex {
+            enterChapter(at: position)
+        }
     }
 
     private func index(at position: Double) -> Int {

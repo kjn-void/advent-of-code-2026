@@ -144,7 +144,9 @@ public final class Day05: Solution, Sendable {
             throw SolutionError.malformedInput("unexpected text: \(rest.prefix(20))")
         }
 
-        guard !buttons.isEmpty else { throw SolutionError.malformedInput("no buttons") }
+        guard !buttons.isEmpty else {
+            throw SolutionError.malformedInput("no buttons")
+        }
 
         return buttons
     }
@@ -154,11 +156,15 @@ public final class Day05: Solution, Sendable {
         func number(_ digits: Substring) throws -> (UInt64, UInt32, UInt64) {
             guard (1...19).contains(digits.count), digits.allSatisfy(\.isASCIIDigit),
                 let value = UInt64(digits)
-            else { throw SolutionError.malformedInput("bad number in button [\(label)]") }
+            else {
+                throw SolutionError.malformedInput("bad number in button [\(label)]")
+            }
 
             var power: UInt64 = 1
 
-            for _ in digits { power *= 10 }
+            for _ in digits {
+                power *= 10
+            }
 
             return (value, UInt32(digits.count), power)
         }
@@ -178,7 +184,9 @@ public final class Day05: Solution, Sendable {
                 button.kind = UInt32(op == "*" ? DAY05_MUL : DAY05_DIV)
                 (button.a, button.aDigits, button.pow10a) = try number(label.dropFirst())
 
-                guard button.a != 0 || op == "*" else { throw SolutionError.malformedInput("[/0]") }
+                guard button.a != 0 || op == "*" else {
+                    throw SolutionError.malformedInput("[/0]")
+                }
             } else {
                 button.kind = UInt32(DAY05_APPEND)
                 (button.a, button.aDigits, button.pow10a) = try number(label)

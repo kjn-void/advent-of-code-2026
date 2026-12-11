@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Blank-line gate: every block of Swift and Metal code must stand out.
+"""Layout gate: every block of Swift and Metal code must stand out.
 
 Two statements that follow each other in the same scope need an empty line between them when:
 
   1. either of them is a block: control flow (`if`, `guard`, `for`, `while`, `switch`, `do`, ...)
-     or anything spread over several lines whose `}`, `)` or `]` closes on a line of its own.
-     One-line control flow of the same kind may stay together (`guard a ...` / `guard b ...`);
+     or anything spread over several lines whose `}`, `)` or `]` closes on a line of its own;
   2. the first declares something (`let`, `var`, `const uint x = ...`) and the second does not.
+
+In Swift, the body of control flow also goes on lines of its own, below the `{`: not
+`while x { y }` (clang-format already sees to that in Metal).
 
 The first statement of a scope needs no empty line before it, the last one none after it, and
 comments belong to the statement below them. `case` labels are left to SwiftLint.
@@ -39,6 +41,13 @@ C_DECL = re.compile(
 )
 SWIFT_CONTROL = re.compile(r"(?:\w+:\s*)?(if|guard|for|while|switch|do|repeat|defer)\b")
 C_CONTROL = re.compile(r"(if|for|while|switch|do)\b")
+# Where a body may follow on the same line: control flow at the start of a line (but not the
+# `while` that ends a `repeat`).
+SWIFT_BODY = re.compile(
+    r"^[ \t]*(?:\}[ \t]*(?!while\b))?(?:\w+:[ \t]*)?"
+    r"(if|guard|for|while|switch|do|repeat|defer|else|catch)\b",
+    re.MULTILINE,
+)
 SWIFT_PREPROC = re.compile(r"#(?:if|else|elseif|endif|warning|error|sourceLocation)\b")
 CONTINUATION = re.compile(r"[)}\].{]|(?:else|catch)\b")
 CASE_LABEL = re.compile(r"(?:@unknown\s+)?(?:case|default)\b")
@@ -228,12 +237,10 @@ class Source:
                 return True
         return False
 
-    def control(self, statement: Statement) -> str | None:
-        match = (SWIFT_CONTROL if self.swift else C_CONTROL).match(statement.text)
-        return match.group(1) if match else None
-
     def is_block(self, statement: Statement) -> bool:
-        return self.control(statement) is not None or any(
+        control = SWIFT_CONTROL if self.swift else C_CONTROL
+
+        return bool(control.match(statement.text)) or any(
             own_line and statement.start <= first < last <= statement.end
             for _, first, last, own_line, _ in self.pairs
         )
@@ -243,9 +250,8 @@ class Source:
 
     def needs_blank(self, above: Statement, below: Statement) -> bool:
         if self.is_block(above) or self.is_block(below):
-            one_line = above.start == above.end and below.start == below.end
-            kind = self.control(above)
-            return not (one_line and kind is not None and kind == self.control(below))
+            return True
+
         return self.is_declaration(above) and not self.is_declaration(below)
 
     def case_body(self, statement: Statement) -> tuple[int, int] | None:
@@ -287,15 +293,80 @@ class Source:
         return k
 
 
+def body_start(code: str, keyword: str, start: int) -> int | None:
+    """The offset of the `{` that opens the body of the control flow whose keyword ends at `start`."""
+    depth = 0
+
+    for k in range(start, len(code)):
+        # Only a `guard` has braces before its body: closures in its conditions.
+        if depth == 0 and code[k] == "{":
+            if keyword != "guard" or re.search(r"\belse\s*$", code[start:k]):
+                return k
+        if depth == 0 and code[k] == "}":
+            return None
+        depth += (code[k] in "([{") - (code[k] in ")]}")
+    return None
+
+
+def inline_body(code: str) -> tuple[int, int] | None:
+    """The offsets of the `{` and `}` of the first Swift body that follows control flow on its line."""
+    opens = [
+        at for m in SWIFT_BODY.finditer(code) if (at := body_start(code, m.group(1), m.end())) is not None
+    ]
+    # `didSet { if x { ... } }`: control flow inside other one-line braces.
+    opens += [m.start() for m in re.finditer(r"\{[ \t]*(?=(?:if|guard|for|while|do|defer)\b)", code)]
+
+    for start in sorted(opens):
+        line_end = code.find("\n", start)
+        line_end = len(code) if line_end < 0 else line_end
+        depth = 0
+        for k in range(start, line_end):
+            depth += (code[k] == "{") - (code[k] == "}")
+            if depth == 0:
+                if code[start + 1 : k].strip():
+                    return (start, k)
+                break
+    return None
+
+
+def expanded(text: str) -> tuple[str, int]:
+    """Swift code with every control-flow body on lines of its own, and how many were moved."""
+    count = 0
+
+    while body := inline_body(mask(text, True)[0]):
+        start, end = body
+        line = text[text.rfind("\n", 0, start) + 1 : start]
+        indent = line[: len(line) - len(line.lstrip())]
+        inner = text[start + 1 : end].strip()
+        text = f"{text[:start]}{{\n{indent}    {inner}\n{indent}{text[end:]}"
+        count += 1
+    return text, count
+
+
 def is_swift(path: Path) -> bool:
     return ".swift" in path.suffixes
 
 
 def fixed(text: str, swift: bool) -> str:
+    if swift:
+        text, _ = expanded(text)
+
     source = Source(text, swift)
     for k in reversed(source.missing()):
         source.lines.insert(k, "")
     return "\n".join(source.lines)
+
+
+def findings(text: str, swift: bool) -> list[tuple[int, str]]:
+    """The line numbers of everything `fixed` would change, with what is wrong there."""
+    found = [(k + 1, "needs an empty line before it") for k in Source(text, swift).missing()]
+    code = mask(text, swift)[0] if swift else ""
+
+    while body := inline_body(code):
+        found.append((code.count("\n", 0, body[0]) + 1, "the body belongs on lines of its own"))
+        # An empty body is fine, so this one is done.
+        code = code[: body[0] + 1] + " " * (body[1] - body[0] - 1) + code[body[1] :]
+    return sorted(found)
 
 
 def collect_files(explicit: list[str]) -> list[Path]:
@@ -315,7 +386,7 @@ struct S {
     /// Doc.
     func f(_ text: String) throws -> Int {
         guard !text.isEmpty else { return 0 }
-        guard a > 0 else { return 1 }
+        guard let b = a.map { $0 } else { return 1 }
         var total = 0
         let message = \"""
         for x in y {
@@ -327,7 +398,7 @@ struct S {
             switch digit {
             case 1:
                 total += 1
-                if total > 3 { break }
+                if total > 3 { break } else { print("{") }
             default: break
             }
             total += text.map {
@@ -359,8 +430,13 @@ struct S {
 
     /// Doc.
     func f(_ text: String) throws -> Int {
-        guard !text.isEmpty else { return 0 }
-        guard a > 0 else { return 1 }
+        guard !text.isEmpty else {
+            return 0
+        }
+
+        guard let b = a.map { $0 } else {
+            return 1
+        }
 
         var total = 0
         let message = \"""
@@ -377,7 +453,11 @@ struct S {
             case 1:
                 total += 1
 
-                if total > 3 { break }
+                if total > 3 {
+                    break
+                } else {
+                    print("{")
+                }
             default: break
             }
 
@@ -400,7 +480,9 @@ struct S {
     func g() {
         slide(to: 1) {
             editing in
-            if editing { stop() }
+            if editing {
+                stop()
+            }
         }
     }
 }
@@ -472,13 +554,14 @@ void k(device uint* out [[buffer(0)]],
     ):
         got = fixed(dense, swift)
         assert got == spaced, f"self-test mismatch:\n{got}"
-        assert not Source(spaced, swift).missing(), "self-test: fixed code must be clean"
+        assert findings(dense, swift), "self-test: dense code must be reported"
+        assert not findings(spaced, swift), "self-test: fixed code must be clean"
     print("spacing-lint: self-test passed")
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Require empty lines around blocks of code.")
-    parser.add_argument("--fix", action="store_true", help="Insert the missing empty lines.")
+    parser = argparse.ArgumentParser(description="Require blocks of code to stand out.")
+    parser.add_argument("--fix", action="store_true", help="Insert the missing lines.")
     parser.add_argument("--self-test", action="store_true", help="Run built-in tests and exit.")
     parser.add_argument("files", nargs="*", help="Files to check (defaults to all sources).")
     args = parser.parse_args(argv)
@@ -492,23 +575,27 @@ def main(argv: list[str]) -> int:
 
     for path in files:
         text = path.read_text(encoding="utf-8")
-        missing = Source(text, is_swift(path)).missing()
-        count += len(missing)
+        name = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
-        if missing and args.fix:
-            path.write_text(fixed(text, is_swift(path)), encoding="utf-8")
-        elif missing:
-            name = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
-            for k in missing:
-                print(f"{name}:{k + 1}: needs an empty line before it")
+        if args.fix:
+            spaced = fixed(text, is_swift(path))
+            count += spaced.count("\n") - text.count("\n")
+
+            if spaced != text:
+                path.write_text(spaced, encoding="utf-8")
+            continue
+
+        for line, problem in findings(text, is_swift(path)):
+            count += 1
+            print(f"{name}:{line}: {problem}")
 
     if args.fix:
-        print(f"spacing-lint: added {count} empty line(s)")
+        print(f"spacing-lint: added {count} line(s)")
         return 0
 
     if count:
         print(
-            f"\nspacing-lint: {count} empty line(s) missing (run scripts/format.sh)",
+            f"\nspacing-lint: {count} problem(s) (run scripts/format.sh)",
             file=sys.stderr,
         )
         return 1

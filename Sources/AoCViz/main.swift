@@ -133,7 +133,9 @@ struct SnapshotOptions {
     }
 
     private static func requireValue(_ raw: String?, flag: String) throws -> String {
-        guard let raw else { throw VizError.usage("\(flag) requires a path") }
+        guard let raw else {
+            throw VizError.usage("\(flag) requires a path")
+        }
 
         return raw
     }
@@ -251,7 +253,9 @@ func writePNG(_ cgImage: CGImage, to path: String) throws {
 
     CGImageDestinationAddImage(destination, cgImage, nil)
 
-    guard CGImageDestinationFinalize(destination) else { throw VizError.cannotWrite(path) }
+    guard CGImageDestinationFinalize(destination) else {
+        throw VizError.cannotWrite(path)
+    }
 }
 
 @MainActor
@@ -284,7 +288,9 @@ func exportIcon(_ arguments: [String]) throws {
 
     let path = out ?? "icon.png"
 
-    guard let image = AppIcon.render(size: size) else { throw VizError.iconRendering }
+    guard let image = AppIcon.render(size: size) else {
+        throw VizError.iconRendering
+    }
 
     try writePNG(image, to: path)
     print("\(path): \(image.width)x\(image.height)")

@@ -51,7 +51,9 @@ public struct AoCClient: Sendable {
     public func fetchInput(year: Int = Self.year, day: Int) async throws -> String {
         let unlock = Self.unlockDate(day: day, year: year)
 
-        guard Date.now >= unlock else { throw FetchError.notUnlocked(day: day, unlock: unlock) }
+        guard Date.now >= unlock else {
+            throw FetchError.notUnlocked(day: day, unlock: unlock)
+        }
 
         let url = URL(string: "https://adventofcode.com/\(year)/day/\(day)/input")!
         var request = URLRequest(url: url)

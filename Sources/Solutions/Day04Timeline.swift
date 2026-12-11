@@ -158,7 +158,11 @@ struct Day04Race: Sendable {
         while low < high {
             let mid = (low + high) / 2
 
-            if sortedClashes[mid] < checked { low = mid + 1 } else { high = mid }
+            if sortedClashes[mid] < checked {
+                low = mid + 1
+            } else {
+                high = mid
+            }
         }
 
         return sortedClashes.count - low

@@ -55,7 +55,10 @@ struct Example02Tests {
             let text = stride(from: 0, to: cells.count, by: width)
                 .map { cells[$0..<($0 + width)].joined() }.joined(separator: "\n")
 
-            guard let expected = Self.reference(text) else { continue }  // the original walk loops
+            // Without a reference, the original walk loops.
+            guard let expected = Self.reference(text) else {
+                continue
+            }
 
             let solution = try Example02(input: Input(text), gpu: .shared)
 

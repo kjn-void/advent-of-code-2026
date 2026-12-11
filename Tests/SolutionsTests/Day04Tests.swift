@@ -111,7 +111,9 @@ struct Day04Tests {
         for k in 0..<41 {
             let time = Double(k) * 0.25
 
-            guard let (index, progress) = pace.item(at: time) else { continue }
+            guard let (index, progress) = pace.item(at: time) else {
+                continue
+            }
 
             #expect((0..<1).contains(progress))
 
@@ -120,7 +122,9 @@ struct Day04Tests {
                     && time < pace.start(of: index) + pace.stepsPerItem(index)
             )
 
-            if seen.last != index { seen.append(index) }
+            if seen.last != index {
+                seen.append(index)
+            }
         }
 
         #expect(seen == Array(0..<8))
@@ -209,7 +213,9 @@ struct Day04Tests {
             for (i, color) in barcode.enumerated() {
                 text.append(color)
 
-                if i + 1 < barcode.count, random.next().isMultiple(of: 7) { text.append("\n") }
+                if i + 1 < barcode.count, random.next().isMultiple(of: 7) {
+                    text.append("\n")
+                }
             }
 
             let solution = try Day04(input: Input(text), gpu: .shared)
@@ -269,8 +275,13 @@ struct Day04Tests {
             for k in 0...Int(race.end * 10) + 20 {
                 let state = race.state(at: Double(k) / 10)
 
-                if phases.last != state.phase { phases.append(state.phase) }
-                if let last, last.thread == state.thread { #expect(state.head >= last.head) }
+                if phases.last != state.phase {
+                    phases.append(state.phase)
+                }
+
+                if let last, last.thread == state.thread {
+                    #expect(state.head >= last.head)
+                }
 
                 #expect(state.head <= Double(state.clashesAt) + 0.8)
                 last = (state.thread, state.head)

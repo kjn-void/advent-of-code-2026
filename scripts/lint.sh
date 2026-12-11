@@ -2,7 +2,7 @@
 # Static analysis — the Swift/Metal equivalent of `cargo fmt --check && cargo clippy -D warnings`.
 #
 #   1. Formatting       swift-format lint --strict, clang-format --dry-run --Werror, and
-#                       scripts/spacing-lint.py: empty lines around blocks of code
+#                       scripts/spacing-lint.py: blocks of code stand out
 #   2. Swift lints      SwiftLint --strict (best-practice rules, see .swiftlint.yml)
 #   3. Metal lints      metal -Weverything -Werror (minus pure C++98-compat noise), syntax only
 #   4. GPU purity       scripts/gpu-lint.py: the CPU parses, kernels solve the whole puzzle

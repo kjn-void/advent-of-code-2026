@@ -339,11 +339,15 @@ struct Day03Sweep {
             for q in trees[(i + 1)...] {
                 let v = q &- p
 
-                guard v.x > 0 else { continue }
+                guard v.x > 0 else {
+                    continue
+                }
 
                 let w = SIMD2(v.y, -v.x)
 
-                if tree(q &+ w), tree(p &+ w) { squares.append(SIMD4(p.x, p.y, v.x, v.y)) }
+                if tree(q &+ w), tree(p &+ w) {
+                    squares.append(SIMD4(p.x, p.y, v.x, v.y))
+                }
             }
         }
 
@@ -691,7 +695,9 @@ final class Day03Scene: VisualizationScene {
             for s in sweep.squares[range] {
                 let edge = SIMD2(s.z, s.w)
 
-                if !edges.contains(edge) { edges.append(edge) }
+                if !edges.contains(edge) {
+                    edges.append(edge)
+                }
             }
 
             edgeDetail =

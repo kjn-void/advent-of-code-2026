@@ -193,7 +193,9 @@ struct Day10Tests {
             let robotCount = 1 + random.next(3)
             var free = openCells(rows)
 
-            guard free.count >= 2 * robotCount else { continue }
+            guard free.count >= 2 * robotCount else {
+                continue
+            }
 
             for mark in ["@", "S"] as [Character] {
                 for _ in 0..<robotCount {

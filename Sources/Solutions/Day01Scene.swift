@@ -233,7 +233,9 @@ final class Day01Scene: VisualizationScene {
         let params = makeBoardParams(rowCount: rows.count, state: state)
 
         // setBytes needs at least one element; unused rows are skipped by `rowCount`.
-        if rows.isEmpty { rows.append(Day01Row()) }
+        if rows.isEmpty {
+            rows.append(Day01Row())
+        }
 
         let bytes = rows.withUnsafeBytes { Array($0) }
         let stride = MemoryLayout<AoCInstance>.stride
@@ -469,11 +471,15 @@ extension Day01Scene {
         for slot in candidates {
             let (rank, velocity) = displayedRank(of: slot, time: time, line: line)
 
-            guard rank > -0.999, rank < Float(size) - 0.001 else { continue }
+            guard rank > -0.999, rank < Float(size) - 0.001 else {
+                continue
+            }
 
             let seen = occurrences[slot].partitioningIndex { $0 > line }
 
-            guard seen > 0 else { continue }
+            guard seen > 0 else {
+                continue
+            }
 
             let place = board.firstIndex(of: Int32(slot)).map { $0 - line * size + 1 } ?? 0
 
@@ -662,7 +668,9 @@ private struct RaceStandings {
         for slot in lineSlots {
             let count = counts[slot]
 
-            if count == 0 { seenCount += 1 }
+            if count == 0 {
+                seenCount += 1
+            }
 
             field.append(seenCount)
 
@@ -672,7 +680,9 @@ private struct RaceStandings {
 
             counts[slot] = count + 1
 
-            if buckets.count <= count + 1 { buckets.append([]) }
+            if buckets.count <= count + 1 {
+                buckets.append([])
+            }
 
             buckets[count + 1].append(slot)
 

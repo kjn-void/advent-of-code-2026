@@ -192,7 +192,9 @@ final class Day07Scene: VisualizationScene {
                 )
             }
 
-            if solution.result[0].overflow == 0 { break }
+            if solution.result[0].overflow == 0 {
+                break
+            }
 
             activePool = gpu.buffer(uninitializedCount: activePool.count * 2, of: Day07Entry.self)
         }

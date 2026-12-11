@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Formats all Swift (swift-format) and Metal/C (clang-format) sources in place, then puts empty
-# lines around blocks of code (spacing-lint.py).
+# Formats all Swift (swift-format) and Metal/C (clang-format) sources in place, then makes
+# blocks of code stand out (spacing-lint.py).
 # Usage: scripts/format.sh [--check]   (--check: report unformatted files, change nothing)
 set -euo pipefail
 cd "$(dirname "$0")/.."

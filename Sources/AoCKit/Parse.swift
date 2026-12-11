@@ -45,7 +45,9 @@ public enum Parse {
             previous = byte
         }
 
-        if inNumber { try body(value) }
+        if inNumber {
+            try body(value)
+        }
     }
 
     /// Parses a single decimal integer (surrounding whitespace allowed).
@@ -68,7 +70,9 @@ public extension StringProtocol {
     func trimmingWhitespace() -> SubSequence {
         guard let start = firstIndex(where: { !$0.isWhitespace }),
             let end = lastIndex(where: { !$0.isWhitespace })
-        else { return self[endIndex...] }
+        else {
+            return self[endIndex...]
+        }
 
         return self[start...end]
     }

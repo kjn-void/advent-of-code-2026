@@ -178,7 +178,9 @@ extension Day10Replay {
             for k in 0..<robotCount {
                 let d = context.distances[Int(context.robots[firstRobot + k].distanceOffset) + cell]
 
-                if d < best { best = d }
+                if d < best {
+                    best = d
+                }
             }
 
             if best < DAY10_UNREACHED {
@@ -291,7 +293,9 @@ extension Day10Replay {
 
             result[k] = max(s, 0)
 
-            if s >= 0 { mask &= ~(1 << s) }
+            if s >= 0 {
+                mask &= ~(1 << s)
+            }
         }
 
         return result

@@ -17,7 +17,9 @@ public final class Renderer: NSObject, MTKViewDelegate {
 
     public var scene: (any VisualizationScene)? {
         didSet {
-            if let scene { camera.frame(scene.bounds, view: scene.preferredView) }
+            if let scene {
+                camera.frame(scene.bounds, view: scene.preferredView)
+            }
 
             snapCamera = true
             needsFrame = true
@@ -102,7 +104,9 @@ public final class Renderer: NSObject, MTKViewDelegate {
     }
 
     public func resetCamera() {
-        if let scene { camera.frame(scene.bounds, view: scene.preferredView) }
+        if let scene {
+            camera.frame(scene.bounds, view: scene.preferredView)
+        }
 
         snapCamera = true
         needsFrame = true
@@ -197,7 +201,9 @@ public final class Renderer: NSObject, MTKViewDelegate {
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
 
-        if let error = commandBuffer.error { throw GPUError.execution(error) }
+        if let error = commandBuffer.error {
+            throw GPUError.execution(error)
+        }
 
         return try Self.makeCGImage(from: resolved, width: width, height: height)
     }
@@ -277,7 +283,9 @@ public final class Renderer: NSObject, MTKViewDelegate {
                 shouldInterpolate: false,
                 intent: .defaultIntent
             )
-        else { throw RenderError.imageCreation(width: width, height: height) }
+        else {
+            throw RenderError.imageCreation(width: width, height: height)
+        }
 
         return image
     }
@@ -310,7 +318,9 @@ public final class Renderer: NSObject, MTKViewDelegate {
             return
         }
 
-        defer { encoder.endEncoding() }
+        defer {
+            encoder.endEncoding()
+        }
 
         guard let scene, scene.instanceCount > 0 || !scene.sideViews.isEmpty else {
             return
@@ -377,7 +387,11 @@ public final class Renderer: NSObject, MTKViewDelegate {
             stepsPerSecond: playback.stepsPerSecond
         )
 
-        do { try scene.update(frame) } catch { onError?(error) }
+        do {
+            try scene.update(frame)
+        } catch {
+            onError?(error)
+        }
     }
 
     /// `rect` in pixels of a frame of `size`, or nil when it covers less than a pixel.

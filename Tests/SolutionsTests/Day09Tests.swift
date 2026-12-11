@@ -275,13 +275,17 @@ private struct LoopBoard {
         for y in stride(from: 0, to: height, by: 2) {
             for x in stride(from: 0, to: width, by: 2) {
                 if random.next().isMultiple(of: 8) {
-                    for (dy, dx) in block { blocked[y + dy][x + dx] = true }
+                    for (dy, dx) in block {
+                        blocked[y + dy][x + dx] = true
+                    }
                 } else {
                     // A 2×2 loop: all four edges of the square.
                     (right[y][x], right[y + 1][x]) = (true, true)
                     (down[y][x], down[y][x + 1]) = (true, true)
 
-                    for (dy, dx) in block { loopOf[(y + dy) * width + x + dx] = y * width + x }
+                    for (dy, dx) in block {
+                        loopOf[(y + dy) * width + x + dx] = y * width + x
+                    }
                 }
             }
         }
