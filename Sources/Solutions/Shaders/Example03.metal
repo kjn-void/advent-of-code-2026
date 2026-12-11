@@ -46,12 +46,14 @@ uint copyContour(const device uchar* chamber, uint count, device uchar* contour)
         const uchar open = ~row & kFullRow;
 
         air &= open;
+
         while (true) {
             const uchar expanded = (air | ((air << 1) & kFullRow) | (air >> 1)) & open;
 
             if (expanded == air) {
                 break;
             }
+
             air = expanded;
         }
 
@@ -133,6 +135,7 @@ uint pushMask(uint mask, char push, uint window) {
     if (push < 0) {
         return (mask & kLeftColumn) == 0 && ((mask >> 1) & window) == 0 ? (mask >> 1) : mask;
     }
+
     return (mask & kRightColumn) == 0 && ((mask << 1) & window) == 0 ? (mask << 1) : mask;
 }
 
@@ -144,20 +147,25 @@ void dropAndSettle(uint shape, const device char* jets, device uchar* chamber, c
 
     while (true) {
         const char push = jets[jet];
+
         jet = jet + 1 == p.jetCount ? 0u : jet + 1;
         mask = pushMask(mask, push, windowMask(chamber, count, y));
+
         if (y == 0 || (mask & windowMask(chamber, count, y - 1)) != 0) {
             break;
         }
+
         --y;
     }
 
     for (; count < y + kShapeHeight[shape]; ++count) {
         chamber[count] = 0;
     }
+
     for (uint row = 0; row < kShapeHeight[shape]; ++row) {
         chamber[y + row] |= uchar((mask >> (8 * row)) & kFullRow);
     }
+
     lowestRow = int(y) - 1;
 }
 
@@ -168,26 +176,33 @@ bool matchCycle(uint rocks, uint rows, const device uint* heights, const device 
 
     while (table[slot] != 0) {
         const uint previous = table[slot];
+
         if (sameKey(previous, rocks, keys, contours)) {
             const int keyBottom = int(heights[previous]) - int(rows);
             int deepest = lowest[previous];
+
             for (uint r = previous + 1; r < rocks; ++r) {
                 deepest = min(deepest, lowest[r]);
             }
+
             if (deepest >= keyBottom) {
                 const uint length = rocks - previous;
                 const ulong cycleHeight = heights[rocks] - heights[previous];
                 const ulong remaining = p.target - previous;
+
                 answer.rocks = rocks;
                 answer.cycleStart = previous;
                 answer.cycleLength = length;
                 answer.height = heights[previous + uint(remaining % length)] + remaining / length * cycleHeight;
                 return true;
             }
+
             break;
         }
+
         slot = (slot + 1) & p.tableMask;
     }
+
     table[slot] = rocks;
     return false;
 }
@@ -213,6 +228,7 @@ bool matchCycle(uint rocks, uint rows, const device uint* heights, const device 
 
     while (ulong(rocks) < p.target) {
         int lowestRow = 0;
+
         dropAndSettle(rocks % EXAMPLE03_SHAPES, jets, chamber, p, count, jet, lowestRow);
         lowest[rocks] = lowestRow;
         ++rocks;
@@ -220,11 +236,13 @@ bool matchCycle(uint rocks, uint rows, const device uint* heights, const device 
 
         device uchar* contour = contours + ulong(rocks) * EXAMPLE03_CONTOUR_ROWS;
         const uint rows = copyContour(chamber, count, contour);
+
         keys[rocks] = Example03Key{keyHash(rocks % EXAMPLE03_SHAPES, jet, contour, rows), jet, rows};
 
         if (matchCycle(rocks, rows, heights, lowest, keys, contours, table, answer, p)) {
             return;
         }
+
         if (rocks >= p.maxRocks) {
             answer.status = 1;
             answer.rocks = rocks;

@@ -72,16 +72,21 @@ public extension Grid where Element == UInt8 {
             self.init(width: 0, height: 0, cells: [])
             return
         }
+
         var cells: [UInt8] = []
+
         cells.reserveCapacity(width * lines.count)
+
         for (row, line) in lines.enumerated() {
             guard line.utf8.count == width else {
                 throw SolutionError.malformedInput(
                     "line \(row + 1) has \(line.utf8.count) columns, expected \(width)"
                 )
             }
+
             cells.append(contentsOf: line.utf8)
         }
+
         self.init(width: width, height: lines.count, cells: cells)
     }
 
@@ -90,6 +95,7 @@ public extension Grid where Element == UInt8 {
         guard let byte = ascii.asciiValue, let index = cells.firstIndex(of: byte) else {
             return nil
         }
+
         return point(at: index)
     }
 
@@ -107,6 +113,7 @@ public extension Grid where Element == UInt8 {
 /// Neighborhood offsets matching `aoc::kDirs4` / `aoc::kDirs8` in AoCKernels.h.
 public enum Direction {
     public static let four: [SIMD2<Int>] = [SIMD2(1, 0), SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1)]
+
     public static let eight: [SIMD2<Int>] = [
         SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1), SIMD2(-1, 1),
         SIMD2(-1, 0), SIMD2(-1, -1), SIMD2(0, -1), SIMD2(1, -1),

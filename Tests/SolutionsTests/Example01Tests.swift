@@ -46,15 +46,18 @@ struct Example01Tests {
     func matchesCPUReferenceOnRealInput() throws {
         let input = try #require(realInput(Example01.id))
         let solution = try Example01(input: input, gpu: .shared)
+
         #expect(try solution.part1() == "\(Self.reference(input, spelled: false))")
         #expect(try solution.part2() == "\(Self.reference(input, spelled: true))")
     }
 
     static func reference(_ input: Input, spelled: Bool) -> Int {
         let words = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+
         return input.lines.reduce(0) { sum, line in
             var digits: [Int] = []
             let bytes = Array(line.utf8)
+
             for i in bytes.indices {
                 if Parse.isDigit(bytes[i]) {
                     digits.append(Int(bytes[i] - UInt8(ascii: "0")))
@@ -64,9 +67,11 @@ struct Example01Tests {
                     digits.append(w + 1)
                 }
             }
+
             guard let first = digits.first, let last = digits.last else {
                 return sum
             }
+
             return sum + first * 10 + last
         }
     }

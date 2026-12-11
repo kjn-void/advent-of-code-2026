@@ -7,6 +7,7 @@ public enum Parse {
     /// Pass `signed: false` to ignore `-` entirely.
     public static func integers(in text: some StringProtocol, signed: Bool = true) -> [Int] {
         var result: [Int] = []
+
         forEachInteger(in: text, signed: signed) { result.append($0) }
         return result
     }
@@ -31,15 +32,19 @@ public enum Parse {
                     negative = signed && previous == UInt8(ascii: "-") && !isDigit(beforePrevious)
                     value = 0
                 }
+
                 let digit = Int(byte &- UInt8(ascii: "0"))
+
                 value = negative ? (value &* 10 &- digit) : (value &* 10 &+ digit)
             } else if inNumber {
                 try body(value)
                 inNumber = false
             }
+
             beforePrevious = previous
             previous = byte
         }
+
         if inNumber { try body(value) }
     }
 
@@ -48,6 +53,7 @@ public enum Parse {
         guard let value = Int(text.trimmingWhitespace()) else {
             throw SolutionError.malformedInput("not an integer: '\(text)'")
         }
+
         return value
     }
 
@@ -63,6 +69,7 @@ public extension StringProtocol {
         guard let start = firstIndex(where: { !$0.isWhitespace }),
             let end = lastIndex(where: { !$0.isWhitespace })
         else { return self[endIndex...] }
+
         return self[start...end]
     }
 }

@@ -85,36 +85,45 @@ public final class Day07: Solution, Sendable {
     public convenience init(input: Input, gpu: GPU) throws {
         var parser = Day07InstructionParser(text: input.text)
         let parsed = try parser.parse()
+
         try self.init(parsed: parsed, parser: parser, gpu: gpu)
     }
 
     init(parsed: [Day07Rule], parser: Day07InstructionParser, gpu: GPU) throws {
         self.gpu = gpu
+
         guard let shovel = parser.index(ofExisting: "SHOVEL") else {
             throw SolutionError.malformedInput("no instruction mentions SHOVEL")
         }
+
         rules = gpu.buffer(parsed, label: "rules")
         locationCount = parser.locationCount
         self.shovel = shovel
         barrel = parser.index(ofExisting: "X")
+
         positions = gpu.buffer(
             uninitializedCount: 2 * parser.locationCount,
             of: Int32.self,
             label: "positions"
         )
+
         knownAt = gpu.buffer(
             uninitializedCount: parser.locationCount,
             of: UInt32.self,
             label: "knownAt"
         )
+
         rows = gpu.buffer(uninitializedCount: parsed.count, of: Day07Row.self, label: "rows")
         let initialPool = max(parsed.count * 64, 8192)
+
         pool = gpu.buffer(uninitializedCount: initialPool, of: Day07Entry.self, label: "pool")
+
         firstColumns = gpu.buffer(
             uninitializedCount: parsed.count,
             of: UInt32.self,
             label: "firstColumns"
         )
+
         result = gpu.buffer(count: 1, of: Day07Result.self, label: "result")
         resolve = try gpu.kernel("day07_resolve")
         eliminate = try gpu.kernel("day07_eliminate")
@@ -134,9 +143,11 @@ public final class Day07: Solution, Sendable {
                 .value(params(goal: shovel, poolCapacity: 0))
             )
         }
+
         guard let position = try position() else {
             throw SolutionError.malformedInput("the instructions do not pin down SHOVEL")
         }
+
         return "\(position.x),\(position.y)"
     }
 
@@ -144,9 +155,11 @@ public final class Day07: Solution, Sendable {
         guard let barrel else {
             throw SolutionError.malformedInput("no instruction mentions X")
         }
+
         guard let position = try locate(barrel) else {
             throw SolutionError.malformedInput("the instructions do not pin down X")
         }
+
         return "\(position.x),\(position.y)"
     }
 
@@ -164,6 +177,7 @@ public final class Day07: Solution, Sendable {
                 .value(params(goal: goal, poolCapacity: pool.count))
             )
         }
+
         if result[0].overflow != 0 {
             try gpu.run("Day07 part 2 (large)") { encoder in
                 encoder.dispatch(
@@ -178,6 +192,7 @@ public final class Day07: Solution, Sendable {
                 )
             }
         }
+
         return try position()
     }
 
@@ -192,12 +207,15 @@ public final class Day07: Solution, Sendable {
 
     private func position() throws -> SIMD2<Int32>? {
         let answer = result[0]
+
         guard answer.overflow == 0 else {
             throw SolutionError.malformedInput("sparse elimination exceeded pool capacity")
         }
+
         guard answer.conflicts == 0, answer.inexact == 0 else {
             throw SolutionError.malformedInput("the instructions contradict each other")
         }
+
         return answer.found == 1 ? SIMD2(answer.x, answer.y) : nil
     }
 }
@@ -224,6 +242,7 @@ struct Day07InstructionParser {
 
     func index(ofExisting name: String) -> UInt32? {
         var copy = name
+
         return copy.withUTF8 { bytes in
             Self.pack(bytes, 0..<bytes.count).flatMap { indexOf[$0] }
         }
@@ -232,34 +251,45 @@ struct Day07InstructionParser {
     /// Every location's name by index, for the visualization; the origin's is empty.
     var names: [String] {
         var names = [String](repeating: "", count: locationCount)
+
         for (key, index) in indexOf {
             var letters: [UInt8] = []
             var rest = key
+
             while rest != 0 {
                 letters.append(UInt8(ascii: "A") + UInt8(rest & 31) - 1)
                 rest >>= 5
             }
+
             names[Int(index)] = String(bytes: letters.reversed(), encoding: .utf8) ?? ""
         }
+
         return names
     }
 
     mutating func parse() throws -> [Day07Rule] {
         var rules: [Day07Rule] = []
+
         rules.reserveCapacity(text.utf8.count / 24)
         var copy = text
+
         try copy.withUTF8 { bytes in
             var pos = 0
             let count = bytes.count
+
             while pos < count {
                 while pos < count, bytes[pos] == 10 || bytes[pos] == 13 { pos &+= 1 }
+
                 let lineStart = pos
+
                 while pos < count, bytes[pos] != 10, bytes[pos] != 13 { pos &+= 1 }
+
                 if lineStart < pos, let parsed = try parseLine(bytes, lineStart..<pos) {
                     rules.append(parsed)
                 }
             }
         }
+
         return rules
     }
 
@@ -268,13 +298,17 @@ struct Day07InstructionParser {
         _ line: Range<Int>
     ) throws -> Day07Rule? {
         var cursor = line.lowerBound
+
         guard let name = Self.nextWord(bytes, &cursor, end: line.upperBound) else {
             return nil
         }
+
         func malformed() -> SolutionError {
             let text = String(bytes: bytes[line], encoding: .utf8) ?? ""
+
             return .malformedInput("cannot read '\(text)'")
         }
+
         guard let verb = Self.nextWord(bytes, &cursor, end: line.upperBound),
             Self.matches(bytes, verb, "is"),
             let target = index(of: bytes, name),
@@ -282,10 +316,12 @@ struct Day07InstructionParser {
         else {
             throw malformed()
         }
+
         if let parsed = parseTail(bytes, keyword: keyword, target: target, &cursor, line.upperBound)
         {
             return parsed
         }
+
         throw malformed()
     }
 
@@ -303,6 +339,7 @@ struct Day07InstructionParser {
             else {
                 return nil
             }
+
             return Day07Rule(
                 offset: at,
                 target: target,
@@ -311,6 +348,7 @@ struct Day07InstructionParser {
                 padding: 0
             )
         }
+
         if Self.matches(bytes, keyword, "between") {
             guard let firstName = Self.nextWord(bytes, &cursor, end: end),
                 let conjunction = Self.nextWord(bytes, &cursor, end: end),
@@ -321,8 +359,10 @@ struct Day07InstructionParser {
             else {
                 return nil
             }
+
             return Day07Rule(offset: .zero, target: target, a: first, b: second, padding: 0)
         }
+
         guard let by = Self.pair(bytes, keyword),
             let preposition = Self.nextWord(bytes, &cursor, end: end),
             Self.matches(bytes, preposition, "from"),
@@ -332,6 +372,7 @@ struct Day07InstructionParser {
         else {
             return nil
         }
+
         return Day07Rule(offset: by, target: target, a: source, b: source, padding: 0)
     }
 
@@ -342,10 +383,13 @@ struct Day07InstructionParser {
         guard let key = Self.pack(bytes, range) else {
             return nil
         }
+
         if let known = indexOf[key] {
             return known
         }
+
         let created = UInt32(locationCount)
+
         indexOf[key] = created
         return created
     }
@@ -356,11 +400,15 @@ struct Day07InstructionParser {
         end: Int
     ) -> Range<Int>? {
         while cursor < end, bytes[cursor] == 32 { cursor &+= 1 }
+
         guard cursor < end else {
             return nil
         }
+
         let start = cursor
+
         while cursor < end, bytes[cursor] != 32 { cursor &+= 1 }
+
         return start..<cursor
     }
 
@@ -372,10 +420,12 @@ struct Day07InstructionParser {
         guard range.count == literal.utf8CodeUnitCount else {
             return false
         }
+
         return literal.withUTF8Buffer { lit in
             for i in 0..<lit.count where bytes[range.lowerBound &+ i] != lit[i] {
                 return false
             }
+
             return true
         }
     }
@@ -387,14 +437,19 @@ struct Day07InstructionParser {
         guard (1...maxNameLength).contains(range.count) else {
             return nil
         }
+
         var key: UInt64 = 0
+
         for i in range {
             let byte = bytes[i]
+
             guard byte >= UInt8(ascii: "A"), byte <= UInt8(ascii: "Z") else {
                 return nil
             }
+
             key = key << 5 | UInt64(byte &- UInt8(ascii: "A") &+ 1)
         }
+
         return key
     }
 
@@ -404,17 +459,21 @@ struct Day07InstructionParser {
         _ range: Range<Int>
     ) -> SIMD2<Int32>? {
         var cursor = range.lowerBound
+
         guard let x = parseCoord(bytes, &cursor, end: range.upperBound),
             cursor < range.upperBound, bytes[cursor] == UInt8(ascii: ",")
         else {
             return nil
         }
+
         cursor &+= 1
+
         guard let y = parseCoord(bytes, &cursor, end: range.upperBound),
             cursor == range.upperBound
         else {
             return nil
         }
+
         return SIMD2(x, y)
     }
 
@@ -426,30 +485,40 @@ struct Day07InstructionParser {
         guard cursor < end else {
             return nil
         }
+
         var negative = false
         let first = bytes[cursor]
+
         if first == UInt8(ascii: "-") {
             negative = true
             cursor &+= 1
         } else if first == UInt8(ascii: "+") {
             cursor &+= 1
         }
+
         let digitsStart = cursor
         var value: Int64 = 0
+
         while cursor < end {
             let byte = bytes[cursor]
+
             guard byte >= UInt8(ascii: "0"), byte <= UInt8(ascii: "9") else {
                 break
             }
+
             value = value * 10 + Int64(byte &- UInt8(ascii: "0"))
+
             if value > Int64(maxCoordinate) {
                 return nil
             }
+
             cursor &+= 1
         }
+
         guard cursor > digitsStart else {
             return nil
         }
+
         return negative ? Int32(-value) : Int32(value)
     }
 }

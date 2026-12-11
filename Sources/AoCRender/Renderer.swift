@@ -18,6 +18,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
     public var scene: (any VisualizationScene)? {
         didSet {
             if let scene { camera.frame(scene.bounds, view: scene.preferredView) }
+
             snapCamera = true
             needsFrame = true
             startTime = CACurrentMediaTime()
@@ -44,36 +45,46 @@ public final class Renderer: NSObject, MTKViewDelegate {
         func makePipeline(translucent: Bool) throws -> any MTLRenderPipelineState {
             var flag = translucent
             let constants = MTLFunctionConstantValues()
+
             constants.setConstantValue(&flag, type: .bool, index: 0)
             let descriptor = MTLRenderPipelineDescriptor()
+
             descriptor.label = translucent ? "Boxes (translucent)" : "Boxes (opaque)"
+
             descriptor.vertexFunction = try library.makeFunction(
                 name: "box_vertex",
                 constantValues: constants
             )
+
             descriptor.fragmentFunction = library.makeFunction(name: "box_fragment")
             descriptor.rasterSampleCount = Self.sampleCount
             descriptor.depthAttachmentPixelFormat = .depth32Float
             let color = descriptor.colorAttachments[0]!
+
             color.pixelFormat = .bgra8Unorm_srgb
             color.isBlendingEnabled = translucent
+
             if translucent {
                 color.sourceRGBBlendFactor = .sourceAlpha
                 color.destinationRGBBlendFactor = .oneMinusSourceAlpha
                 color.sourceAlphaBlendFactor = .one
                 color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             }
+
             return try gpu.device.makeRenderPipelineState(descriptor: descriptor)
         }
+
         opaquePipeline = try makePipeline(translucent: false)
         translucentPipeline = try makePipeline(translucent: true)
 
         func makeDepthState(write: Bool) -> any MTLDepthStencilState {
             let depth = MTLDepthStencilDescriptor()
+
             depth.depthCompareFunction = .less
             depth.isDepthWriteEnabled = write
             return gpu.device.makeDepthStencilState(descriptor: depth)!
         }
+
         opaqueDepthState = makeDepthState(write: true)
         translucentDepthState = makeDepthState(write: false)
         super.init()
@@ -92,6 +103,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
 
     public func resetCamera() {
         if let scene { camera.frame(scene.bounds, view: scene.preferredView) }
+
         snapCamera = true
         needsFrame = true
     }
@@ -102,10 +114,12 @@ public final class Renderer: NSObject, MTKViewDelegate {
         guard let commandBuffer = gpu.queue.makeCommandBuffer() else {
             return
         }
+
         commandBuffer.label = "Frame"
 
         let now = CACurrentMediaTime()
         let elapsed = min(now - lastFrame, 0.1)
+
         playback.advance(by: elapsed)
         lastFrame = now
 
@@ -114,6 +128,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
             commandBuffer.commit()
             return
         }
+
         // Glide toward the scene's focus (time constant `cameraGlideSeconds`); jump there right
         // after a scene change or camera reset.
         guard view.drawableSize.width >= 1, view.drawableSize.height >= 1 else {
@@ -121,9 +136,12 @@ public final class Renderer: NSObject, MTKViewDelegate {
             commandBuffer.commit()
             return
         }
+
         let glide = max(scene?.cameraGlideSeconds ?? 0.2, 0.001)
         let follow: Float = snapCamera ? 1 : 1 - exp(-Float(elapsed / glide))
+
         snapCamera = false
+
         encodeFrame(
             commandBuffer,
             pass: pass,
@@ -131,6 +149,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
             time: Float(now - startTime),
             follow: follow
         )
+
         commandBuffer.present(drawable)
         commandBuffer.commit()
     }
@@ -144,6 +163,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
             samples: Self.sampleCount,
             usage: .renderTarget
         )
+
         let resolved = try makeTexture(
             .bgra8Unorm_srgb,
             width: width,
@@ -151,6 +171,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
             samples: 1,
             usage: [.renderTarget, .shaderRead]
         )
+
         let depth = try makeTexture(
             .depth32Float,
             width: width,
@@ -160,9 +181,11 @@ public final class Renderer: NSObject, MTKViewDelegate {
         )
 
         let pass = Self.snapshotPass(msaa: msaa, resolved: resolved, depth: depth)
+
         guard let commandBuffer = gpu.queue.makeCommandBuffer() else {
             throw GPUError.noCommandBuffer
         }
+
         encodeFrame(
             commandBuffer,
             pass: pass,
@@ -170,9 +193,12 @@ public final class Renderer: NSObject, MTKViewDelegate {
             time: 0,
             follow: 1
         )
+
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
+
         if let error = commandBuffer.error { throw GPUError.execution(error) }
+
         return try Self.makeCGImage(from: resolved, width: width, height: height)
     }
 
@@ -189,13 +215,16 @@ public final class Renderer: NSObject, MTKViewDelegate {
             height: height,
             mipmapped: false
         )
+
         descriptor.textureType = samples > 1 ? .type2DMultisample : .type2D
         descriptor.sampleCount = samples
         descriptor.usage = usage
         descriptor.storageMode = samples > 1 || format == .depth32Float ? .private : .shared
+
         guard let texture = gpu.device.makeTexture(descriptor: descriptor) else {
             throw RenderError.textureAllocation(width: width, height: height)
         }
+
         return texture
     }
 
@@ -205,6 +234,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
         depth: any MTLTexture
     ) -> MTLRenderPassDescriptor {
         let pass = MTLRenderPassDescriptor()
+
         pass.colorAttachments[0].texture = msaa
         pass.colorAttachments[0].resolveTexture = resolved
         pass.colorAttachments[0].loadAction = .clear
@@ -222,14 +252,17 @@ public final class Renderer: NSObject, MTKViewDelegate {
         height: Int
     ) throws -> CGImage {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
+
         texture.getBytes(
             &pixels,
             bytesPerRow: width * 4,
             from: MTLRegionMake2D(0, 0, width, height),
             mipmapLevel: 0
         )
+
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
             .union(.byteOrder32Little)
+
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
             let image = CGImage(
                 width: width,
@@ -245,6 +278,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
                 intent: .defaultIntent
             )
         else { throw RenderError.imageCreation(width: width, height: height) }
+
         return image
     }
 
@@ -261,6 +295,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
         follow: Float
     ) {
         let mainRect = scene?.mainRect ?? .full
+
         if let scene {
             updateScene(
                 scene,
@@ -274,16 +309,20 @@ public final class Renderer: NSObject, MTKViewDelegate {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
             return
         }
+
         defer { encoder.endEncoding() }
+
         guard let scene, scene.instanceCount > 0 || !scene.sideViews.isEmpty else {
             return
         }
+
         encoder.label = "Boxes"
         encoder.setCullMode(.back)
         encoder.setFrontFacing(.counterClockwise)
 
         let available = scene.instances.count
         let main = 0..<min(scene.instanceCount, available)
+
         drawBoxes(
             encoder,
             scene.instances.raw,
@@ -291,10 +330,13 @@ public final class Renderer: NSObject, MTKViewDelegate {
             through: (camera, viewport(mainRect, in: size)),
             time: time
         )
+
         for side in scene.sideViews {
             var fixed = OrbitCamera()
+
             fixed.fit(side.bounds, view: side.view, aspect: Self.aspect(of: side.rect, in: size))
             let range = side.range.clamped(to: 0..<available)
+
             drawBoxes(
                 encoder,
                 scene.instances.raw,
@@ -316,11 +358,15 @@ public final class Renderer: NSObject, MTKViewDelegate {
             camera.frame(scene.bounds, view: scene.preferredView, aspect: aspect)
             needsFrame = false
         }
+
         let (step, progress, part) = (playback.step, playback.progress, playback.part)
+
         if let focus = scene.cameraFocus(step: step, progress: progress, part: part) {
             let radius = scene.cameraRadius(step: step, progress: progress, part: part)
+
             camera.follow(focus, radius: radius, aspect: aspect, amount: follow)
         }
+
         let frame = FrameContext(
             gpu: gpu,
             commandBuffer: commandBuffer,
@@ -330,6 +376,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
             time: time,
             stepsPerSecond: playback.stepsPerSecond
         )
+
         do { try scene.update(frame) } catch { onError?(error) }
     }
 
@@ -340,9 +387,11 @@ public final class Renderer: NSObject, MTKViewDelegate {
         let y = (Double(rect.y) * height).rounded()
         let w = min((Double(rect.x + rect.width) * width).rounded(), width) - x
         let h = min((Double(rect.y + rect.height) * height).rounded(), height) - y
+
         guard w >= 1, h >= 1 else {
             return nil
         }
+
         return MTLViewport(originX: x, originY: y, width: w, height: h, znear: 0, zfar: 1)
     }
 
@@ -362,8 +411,11 @@ public final class Renderer: NSObject, MTKViewDelegate {
         guard !range.isEmpty, let viewport = view.viewport else {
             return
         }
+
         let camera = view.camera
+
         encoder.setViewport(viewport)
+
         encoder.setScissorRect(
             MTLScissorRect(
                 x: Int(viewport.originX),
@@ -374,15 +426,18 @@ public final class Renderer: NSObject, MTKViewDelegate {
         )
 
         var uniforms = AoCFrameUniforms()
+
         uniforms.viewProjection = camera.viewProjection(
             aspect: Float(viewport.width / viewport.height)
         )
+
         uniforms.cameraPosition = camera.position
         uniforms.lightDirection = simd_normalize(SIMD3<Float>(0.45, 0.85, 0.3))
         uniforms.time = time
         uniforms.fogDensity = 0.35 / max(camera.distance * 2.5, 1)
 
         let stride = MemoryLayout<AoCInstance>.stride
+
         encoder.setVertexBuffer(instances, offset: range.lowerBound * stride, index: 0)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<AoCFrameUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<AoCFrameUniforms>.stride, index: 1)
@@ -391,6 +446,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
         // so transparent geometry does not punch holes through objects behind it.
         encoder.setRenderPipelineState(opaquePipeline)
         encoder.setDepthStencilState(opaqueDepthState)
+
         encoder.drawPrimitives(
             type: .triangle,
             vertexStart: 0,
@@ -400,6 +456,7 @@ public final class Renderer: NSObject, MTKViewDelegate {
 
         encoder.setRenderPipelineState(translucentPipeline)
         encoder.setDepthStencilState(translucentDepthState)
+
         encoder.drawPrimitives(
             type: .triangle,
             vertexStart: 0,

@@ -47,6 +47,7 @@ public protocol VisualizationScene: AnyObject, Sendable {
     var stepCount: Int { get }
     /// Default playback speed.
     var preferredStepsPerSecond: Double { get }
+
     /// Timeline length for `part` (1 or 2), for scenes whose parts animate different things.
     /// Defaults to `stepCount`.
     func stepCount(part: Int) -> Int
@@ -84,16 +85,20 @@ public protocol VisualizationScene: AnyObject, Sendable {
 public extension VisualizationScene {
     var preferredView: CameraView { CameraView() }
     var preferredStepsPerSecond: Double { 1 }
+
     func stepCount(part _: Int) -> Int { stepCount }
     func preferredStepsPerSecond(part _: Int) -> Double { preferredStepsPerSecond }
+
     func chapters(part: Int) -> [Chapter] {
         [Chapter(.main, start: 0, stepsPerSecond: preferredStepsPerSecond(part: part))]
     }
+
     func cameraFocus(step _: Int, progress _: Float, part _: Int) -> SIMD3<Float>? { nil }
     func cameraRadius(step _: Int, progress _: Float, part _: Int) -> Float? { nil }
     var cameraGlideSeconds: Double { 0.2 }
     var mainRect: ViewRect { .full }
     var sideViews: [SideView] { [] }
+
     func caption(step _: Int, part _: Int) -> String { "" }
 }
 
@@ -209,6 +214,7 @@ public final class Playback {
     /// Chapter cues: entering a chapter without an override sets the scene's own speed for it
     /// (`--speed scene`).
     public var followsChapterSpeeds = false
+
     /// Switching parts switches timelines when the scene's parts differ in length; the position
     /// then restarts at 0 (a step of one part means nothing in the other).
     public var part = 1 {
@@ -216,12 +222,15 @@ public final class Playback {
             guard part != oldValue, timelines.indices.contains(part - 1) else {
                 return
             }
+
             remember(part: oldValue)
             let timeline = timelines[part - 1]
+
             if timeline.steps != stepCount {
                 stepCount = timeline.steps
                 position = 0
             }
+
             stepsPerSecond = rememberedSpeed(part: part) ?? timeline.speed
             enterChapter(at: position)
         }
@@ -244,6 +253,7 @@ public final class Playback {
     /// The speed each scene and part was left at this session, keyed by "sceneKey/part".
     private var rememberedSpeeds: [String: Double] = [:]
     private var chapterIndex = 0
+
     private var chapters: [Chapter] {
         timelines.indices.contains(part - 1) ? timelines[part - 1].chapters : []
     }
@@ -251,6 +261,7 @@ public final class Playback {
     public init() {}
 
     public var step: Int { min(Int(position), max(stepCount - 1, 0)) }
+
     public var progress: Float {
         position >= Double(stepCount) ? 0.9999 : Float(position - position.rounded(.down))
     }
@@ -260,7 +271,9 @@ public final class Playback {
         guard isPlaying, stepCount > 0 else {
             return
         }
+
         position = min(position + seconds * stepsPerSecond, Double(stepCount))
+
         if position >= Double(stepCount) { isPlaying = false }
         if index(at: position) != chapterIndex { enterChapter(at: position) }
     }
@@ -272,9 +285,11 @@ public final class Playback {
     /// Takes on the speed cued for the chapter at `position`, if any.
     private func enterChapter(at position: Double) {
         chapterIndex = index(at: position)
+
         guard let chapter else {
             return
         }
+
         if let speed = speedOverrides[chapter.name]
             ?? (followsChapterSpeeds ? chapter.stepsPerSecond : nil)
         {
@@ -308,6 +323,7 @@ public final class Playback {
     public func reset(for scene: any VisualizationScene, key: String? = nil) {
         remember(part: part)
         sceneKey = key
+
         timelines = [1, 2]
             .map {
                 (
@@ -315,6 +331,7 @@ public final class Playback {
                     scene.chapters(part: $0)
                 )
             }
+
         stepCount = timelines[part - 1].steps
         position = 0
         stepsPerSecond = rememberedSpeed(part: part) ?? timelines[part - 1].speed
@@ -337,15 +354,18 @@ public enum SceneUtil {
     /// Packs up to 16 ASCII characters into four 32-bit lanes, first character in the lowest byte.
     public static func pack(_ text: some StringProtocol) -> SIMD4<UInt32> {
         var packed = SIMD4<UInt32>(repeating: 0)
+
         for (k, byte) in text.utf8.prefix(16).enumerated() {
             packed[k / 4] |= UInt32(byte) << UInt32(8 * (k % 4))
         }
+
         return packed
     }
 
     /// A stable pseudo-random number in [0, 1) for `index`'s `channel` (lowbias32).
     public static func random(_ index: Int, _ channel: UInt32) -> Float {
         var x = UInt32(truncatingIfNeeded: index) &* 4 &+ channel &+ 0x9E37_79B9
+
         x ^= x >> 16
         x &*= 0x7FEB_352D
         x ^= x >> 15

@@ -30,6 +30,7 @@ public struct AoCClient: Sendable {
     /// When the puzzle for `day` unlocks: midnight US Eastern (UTC-5) on December `day`.
     public static func unlockDate(day: Int, year: Int = year) -> Date {
         var components = DateComponents()
+
         components.calendar = Calendar(identifier: .gregorian)
         components.timeZone = TimeZone(identifier: "America/New_York")
         components.year = year
@@ -43,30 +44,37 @@ public struct AoCClient: Sendable {
     public static func isAoCCookieDomain(_ domain: String) -> Bool {
         // A leading dot (".adventofcode.com") means "this domain and its subdomains".
         let host = (domain.hasPrefix(".") ? domain.dropFirst() : Substring(domain)).lowercased()
+
         return host == "adventofcode.com" || host.hasSuffix(".adventofcode.com")
     }
 
     public func fetchInput(year: Int = Self.year, day: Int) async throws -> String {
         let unlock = Self.unlockDate(day: day, year: year)
+
         guard Date.now >= unlock else { throw FetchError.notUnlocked(day: day, unlock: unlock) }
 
         let url = URL(string: "https://adventofcode.com/\(year)/day/\(day)/input")!
         var request = URLRequest(url: url)
+
         request.setValue("session=\(session)", forHTTPHeaderField: "Cookie")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.cachePolicy = .reloadIgnoringLocalCacheData
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+
         guard status == 200 else {
             let body =
                 String(validating: data.prefix(200), as: UTF8.self)
                 ?? "<\(data.count) bytes, not UTF-8>"
+
             throw FetchError.http(status: status, body: body)
         }
+
         guard let text = String(validating: data, as: UTF8.self) else {
             throw FetchError.notUTF8(bytes: data.count)
         }
+
         return text
     }
 

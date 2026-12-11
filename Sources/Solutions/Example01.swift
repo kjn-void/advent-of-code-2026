@@ -63,7 +63,9 @@ public final class Example01: Solution, Sendable {
         var raw: [UInt8] = []
         var lineOf: [UInt32] = []
         var lineStart: [UInt32] = []
+
         raw.reserveCapacity(input.text.utf8.count + 1)
+
         for (index, line) in lines.enumerated() {
             lineStart.append(UInt32(raw.count))
             raw.append(contentsOf: line.utf8)
@@ -74,9 +76,11 @@ public final class Example01: Solution, Sendable {
         bytes = gpu.buffer(raw, label: "bytes")
         self.lineOf = gpu.buffer(lineOf, label: "lineOf")
         self.lineStart = gpu.buffer(lineStart, label: "lineStart")
+
         scratch = [
             LineScratch(lines: lines.count, gpu: gpu), LineScratch(lines: lines.count, gpu: gpu),
         ]
+
         scan = try gpu.kernel("example01_scan")
         combine = try gpu.kernel("example01_combine")
     }
@@ -114,9 +118,11 @@ public final class Example01: Solution, Sendable {
     func evaluate(spelledDigits: Bool) throws -> Evaluation {
         let lineCount = lines.count
         let buffers = scratch[spelledDigits ? 1 : 0]
+
         let (first, last, lineValue, total) = (
             buffers.first, buffers.last, buffers.lineValue, buffers.total
         )
+
         first.fill(.max)
         last.clear()
         total.clear()
@@ -137,6 +143,7 @@ public final class Example01: Solution, Sendable {
                 .buffer(last),
                 .value(params)
             )
+
             encoder.dispatch(
                 combine,
                 count: lineCount,
@@ -148,6 +155,7 @@ public final class Example01: Solution, Sendable {
                 .value(params)
             )
         }
+
         return Evaluation(first: first, last: last, lineValue: lineValue, total: total.uint64())
     }
 }
@@ -183,16 +191,21 @@ final class Example01Scene: VisualizationScene {
 
     nonisolated init(solution: Example01) throws {
         self.solution = solution
+
         parts = [
             try solution.evaluate(spelledDigits: false), try solution.evaluate(spelledDigits: true),
         ]
+
         prefix = parts.map { part in
             part.lineValue.array.reduce(into: [0]) { $0.append($0.last! + UInt64($1)) }
         }
+
         pipeline = try solution.gpu.kernel("example01_instances")
 
         let maxLength = max(solution.longestLine, 1)
+
         slots = (queuedLines + 1) * maxLength + 2 + Int(EXAMPLE01_TOTAL_DIGITS)
+
         instances = solution.gpu.buffer(
             count: slots * Int(EXAMPLE01_GLYPH_PIXELS),
             of: AoCInstance.self,
@@ -204,6 +217,7 @@ final class Example01Scene: VisualizationScene {
             Float(solution.lines.reduce(0) { $0 + $1.utf8.count })
             / Float(max(solution.lines.count, 1))
         let halfWidth = averageLength * 3 + 6
+
         bounds = SceneBounds(min: SIMD3(-halfWidth, -24, -10), max: SIMD3(halfWidth, 30, 4))
     }
 
@@ -212,6 +226,7 @@ final class Example01Scene: VisualizationScene {
         let line = min(frame.step, max(solution.lines.count - 1, 0))
         let totalBefore = line < prefix[part].count ? prefix[part][line] : 0
         let totalAfter = line + 1 < prefix[part].count ? prefix[part][line + 1] : totalBefore
+
         let params = Example01VizParams(
             byteCount: UInt32(solution.bytes.count),
             lineCount: UInt32(solution.lines.count),
@@ -225,6 +240,7 @@ final class Example01Scene: VisualizationScene {
         )
 
         let evaluation = parts[part]
+
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
@@ -243,9 +259,11 @@ final class Example01Scene: VisualizationScene {
     func caption(step: Int, part: Int) -> String {
         let index = part == 2 ? 1 : 0
         let lines = solution.lines
+
         guard step < lines.count else {
             return ""
         }
+
         let sums = prefix[index]
         let value = sums[step + 1] - sums[step]
         let tokens = Self.tokens(in: lines[step], spelled: part == 2)
@@ -253,6 +271,7 @@ final class Example01Scene: VisualizationScene {
             tokens.isEmpty
             ? "no digits"
             : "\(tokens.first!.text) → \(tokens.first!.value), \(tokens.last!.text) → \(tokens.last!.value)"
+
         return "Line \(step + 1)/\(lines.count)   \(lines[step])   [\(conversion)]   = \(value)"
             + "   ·   total \(sums[step + 1])"
     }
@@ -261,6 +280,7 @@ final class Example01Scene: VisualizationScene {
     private static func tokens(in line: Substring, spelled: Bool) -> [(text: String, value: Int)] {
         let words = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
         var result: [(String, Int)] = []
+
         for i in line.indices {
             if let digit = line[i].wholeNumberValue {
                 result.append((String(line[i]), digit))
@@ -268,6 +288,7 @@ final class Example01Scene: VisualizationScene {
                 result.append((words[w], w + 1))
             }
         }
+
         return result
     }
 }

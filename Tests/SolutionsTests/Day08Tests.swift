@@ -21,9 +21,11 @@ struct Day08Tests {
     /// The string after `steps` steps, built the way the puzzle describes it.
     static func extend(_ seed: String, steps: Int) -> [UInt8] {
         var letters = Array(seed.utf8)
+
         for step in 1...steps {
             letters += letters[(step - 1)..<(2 * step - 1)].reversed()
         }
+
         return letters
     }
 
@@ -33,6 +35,7 @@ struct Day08Tests {
         let expected = Self.extend(seed, steps: 200)
         let text = "Seed: \(seed)\nPassword start: 1\nPassword length: \(expected.count)"
         let solution = try Day08(input: Input(text), gpu: .shared)
+
         #expect(try Array(solution.part1().utf8) == expected)
     }
 
@@ -54,18 +57,23 @@ struct Day08Tests {
 
     @Test @MainActor func sceneRendersEveryPhase() throws {
         let renderer = try Renderer(gpu: .shared)
+
         // The puzzle's example, a password inside the seed, and the shortest seed there is.
         let texts = [
             Day08.exampleInput!, "Seed: abcde\nPassword start: 2\nPassword length: 3",
             "Seed: ab\nPassword start: 900\nPassword length: 32",
         ]
+
         for text in texts {
             let scene = try Self.scene(text)
+
             renderer.scene = scene
             renderer.playback.reset(for: scene)
+
             for part in [1, 2] {
                 renderer.playback.part = part
                 let steps = Double(scene.stepCount(part: part))
+
                 for fraction in [0, 0.1, 0.25, 0.5, 0.65, 0.8, 0.999] {
                     renderer.playback.position = fraction * steps
                     #expect(!scene.caption(step: Int(fraction * steps), part: part).isEmpty)
@@ -81,11 +89,15 @@ struct Day08Tests {
         let solution = try Day08(input: Input(Day08.exampleInput!), gpu: .shared)
         let scene = try Self.scene(Day08.exampleInput!)
         let stages = [scene.triangle.stage, scene.dive.stage]
+
         for (stage, password) in zip(stages, [try solution.part1(), try solution.part2()]) {
             let word = stage.tiles.filter { $0.meta.flags & DAY08_FINAL != 0 }
+
             #expect(word.map { UInt8($0.meta.character) } == Array(password.utf8))
         }
+
         let letters = stages[0].tiles.filter { $0.meta.position > 0 }
+
         #expect(letters.map { UInt8($0.meta.character) } == Self.extend("abcde", steps: 11))
     }
 
@@ -96,8 +108,10 @@ struct Day08Tests {
         let triangle = try Self.scene("Seed: \(seed)\nPassword start: 900\nPassword length: 8")
             .triangle
         let letters = triangle.stage.tiles.filter { $0.meta.position > 0 }
+
         for (index, step) in triangle.steps.enumerated() {
             let sources = letters[index..<(2 * index + 1)]
+
             #expect(sources.allSatisfy { $0.flight.start + $0.flight.duration <= step.x })
         }
     }

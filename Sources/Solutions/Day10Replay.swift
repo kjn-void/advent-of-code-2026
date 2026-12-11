@@ -54,6 +54,7 @@ struct Day10Replay: Sendable {
 
         var tables = Tables(count: rawMap.count)
         var built: [RegionData] = []
+
         built.reserveCapacity(rawRegions.count)
 
         let context = Context(
@@ -66,6 +67,7 @@ struct Day10Replay: Sendable {
             compartmentSize: compartmentSize,
             pairTable: pairTable
         )
+
         for (idx, region) in rawRegions.enumerated() {
             let data = Self.buildRegion(
                 region: region,
@@ -74,8 +76,10 @@ struct Day10Replay: Sendable {
                 context: context,
                 tables: &tables
             )
+
             built.append(data)
         }
+
         bfsDist = tables.bfs
         part1FirstVisit = tables.part1Visits
         part2FirstVisit = tables.part2Visits
@@ -116,6 +120,7 @@ extension Day10Replay {
     ) -> RegionData {
         let maxDistance = fillBfs(region: region, context: context, into: &tables.bfs)
         let part1Paths = solvePart1Paths(region: region, context: context)
+
         recordVisits(
             paths: part1Paths,
             cellOffset: Int(region.cellOffset),
@@ -124,9 +129,11 @@ extension Day10Replay {
 
         let part2Moves: [UInt8]
         let part2Paths: [[UInt16]]
+
         if let target = part2Fewest {
             part2Moves = solvePart2Moves(region: region, target: target, context: context)
             part2Paths = traceBroadcast(region: region, moves: part2Moves, context: context)
+
             recordVisits(
                 paths: part2Paths,
                 cellOffset: Int(region.cellOffset),
@@ -164,18 +171,24 @@ extension Day10Replay {
         let firstRobot = Int(region.robotOffset)
         let robotCount = Int(region.robotCount)
         var furthest = 0
+
         for cell in 0..<cellCount {
             var best = UInt32.max
+
             for k in 0..<robotCount {
                 let d = context.distances[Int(context.robots[firstRobot + k].distanceOffset) + cell]
+
                 if d < best { best = d }
             }
+
             if best < DAY10_UNREACHED {
                 let clamped = min(Int(best), Int(UInt16.max) - 1)
+
                 bfs[cellOffset + cell] = UInt16(clamped)
                 furthest = max(furthest, clamped)
             }
         }
+
         return max(furthest, 1)
     }
 
@@ -188,6 +201,7 @@ extension Day10Replay {
             for (step, cell) in path.enumerated() {
                 let idx = cellOffset + Int(cell)
                 let s = UInt16(min(step, Int(UInt16.max) - 1))
+
                 if s < visit[idx] {
                     visit[idx] = s
                 }
@@ -198,14 +212,18 @@ extension Day10Replay {
     /// Optimal robot-to-shelter assignment and shortest paths for Part 1.
     private static func solvePart1Paths(region: Day10Region, context: Context) -> [[UInt16]] {
         let robotCount = Int(region.robotCount)
+
         guard robotCount > 0 else {
             return []
         }
+
         let assigned = assignShelters(region: region, context: context)
+
         return (0..<robotCount)
             .map { k in
                 let robot = context.robots[Int(region.robotOffset) + k]
                 let shelterCell = Int(context.shelters[Int(region.shelterOffset) + assigned[k]])
+
                 return backtrackPath(
                     region: region,
                     robot: robot,
@@ -223,44 +241,59 @@ extension Day10Replay {
         let subsets = 1 << shelterCount
         var cheapest = [Int](repeating: Int.max, count: subsets)
         var pick = [Int](repeating: -1, count: subsets)
+
         cheapest[0] = 0
 
         for assigned in 1...robotCount {
             let distanceOffset = Int(context.robots[firstRobot + assigned - 1].distanceOffset)
+
             for mask in 1..<subsets where mask.nonzeroBitCount == assigned {
                 var best = Int.max
                 var bestShelter = -1
                 var remaining = mask
+
                 while remaining != 0 {
                     let s = remaining.trailingZeroBitCount
+
                     remaining &= remaining - 1
                     let prev = cheapest[mask & ~(1 << s)]
+
                     let walk = context.distances[
                         distanceOffset + Int(context.shelters[firstShelter + s])
                     ]
+
                     if prev < Int.max, walk < DAY10_UNREACHED, prev + Int(walk) < best {
                         best = prev + Int(walk)
                         bestShelter = s
                     }
                 }
+
                 cheapest[mask] = best
                 pick[mask] = bestShelter
             }
         }
+
         var bestMask = 0
         var bestTotal = Int.max
+
         for mask in 0..<subsets
+
         where mask.nonzeroBitCount == robotCount && cheapest[mask] < bestTotal {
             bestTotal = cheapest[mask]
             bestMask = mask
         }
+
         var result = [Int](repeating: 0, count: robotCount)
         var mask = bestMask
+
         for k in stride(from: robotCount - 1, through: 0, by: -1) {
             let s = pick[mask]
+
             result[k] = max(s, 0)
+
             if s >= 0 { mask &= ~(1 << s) }
         }
+
         return result
     }
 
@@ -274,16 +307,21 @@ extension Day10Replay {
         let cellOffset = Int(region.cellOffset)
         let start = Int(robot.cell)
         let goalDistance = context.distances[distanceOffset + goal]
+
         guard goalDistance < DAY10_UNREACHED else {
             return [UInt16(start)]
         }
+
         var reversedPath: [UInt16] = [UInt16(goal)]
         var current = goal
         var distance = Int(goalDistance)
+
         while distance > 0 {
             let base = (cellOffset + current) * 4
+
             for move in 0..<4 {
                 let neighbor = Int(context.stepTo[base + move])
+
                 if neighbor != current,
                     Int(context.distances[distanceOffset + neighbor]) == distance - 1
                 {
@@ -292,8 +330,10 @@ extension Day10Replay {
                     break
                 }
             }
+
             distance -= 1
         }
+
         return reversedPath.reversed()
     }
 
@@ -304,15 +344,19 @@ extension Day10Replay {
         context: Context
     ) -> [UInt8] {
         let robotCount = Int(region.robotCount)
+
         if robotCount == 0 || target == 0 {
             return []
         }
+
         if robotCount == 1 {
             return singleRobotMoves(region: region, context: context)
         }
+
         if robotCount == 2 {
             return pairGreedyMoves(region: region, target: target, context: context)
         }
+
         return aStarBroadcastMoves(region: region, target: target, context: context)
     }
 
@@ -323,24 +367,30 @@ extension Day10Replay {
         let shelterCount = Int(region.shelterCount)
         var bestShelter = Int(context.shelters[firstShelter])
         var bestDist = UInt32.max
+
         for s in 0..<shelterCount {
             let cell = Int(context.shelters[firstShelter + s])
             let d = context.distances[distanceOffset + cell]
+
             if d < bestDist {
                 bestDist = d
                 bestShelter = cell
             }
         }
+
         let path = backtrackPath(region: region, robot: robot, goal: bestShelter, context: context)
         let cellOffset = Int(region.cellOffset)
         var moves: [UInt8] = []
+
         for i in 0..<max(path.count - 1, 0) {
             let base = (cellOffset + Int(path[i])) * 4
+
             for move in 0..<4 where context.stepTo[base + move] == path[i + 1] {
                 moves.append(UInt8(move))
                 break
             }
         }
+
         return moves
     }
 
@@ -360,6 +410,7 @@ extension Day10Replay {
         var a = Int(robotA.cell)
         var b = Int(robotB.cell)
         var moves: [UInt8] = []
+
         moves.reserveCapacity(target)
 
         for remaining in stride(from: target, through: 1, by: -1) {
@@ -368,6 +419,7 @@ extension Day10Replay {
                 let nextB = Int(context.stepTo[(cellOffset + b) * 4 + move])
                 let indexA = Int(context.compartmentIndex[Int(robotA.distanceOffset) + nextA])
                 let indexB = Int(context.compartmentIndex[Int(robotB.distanceOffset) + nextB])
+
                 if context.pairTable[pairOffset + indexA * sizeB + indexB] == UInt32(remaining - 1)
                 {
                     moves.append(UInt8(move))
@@ -377,6 +429,7 @@ extension Day10Replay {
                 }
             }
         }
+
         return moves
     }
 
@@ -402,27 +455,34 @@ extension Day10Replay {
 
         for depth in 0..<target {
             let step = LayerStep(layer: layer, depth: depth, target: target)
+
             let (nextLayer, found) = expandBroadcastLayer(
                 step: step,
                 region: region,
                 context: context,
                 nodes: &nodes
             )
+
             if found >= 0 {
                 goalNode = found
                 break
             }
+
             layer = nextLayer
         }
+
         guard goalNode >= 0 else {
             return []
         }
+
         var reversedMoves: [UInt8] = []
         var current = goalNode
+
         while nodes[current].parent >= 0 {
             reversedMoves.append(nodes[current].move)
             current = nodes[current].parent
         }
+
         return reversedMoves.reversed()
     }
 
@@ -444,6 +504,7 @@ extension Day10Replay {
 
         for idx in step.layer {
             let state = nodes[idx].state
+
             for move in 0..<4 {
                 let (child, allSheltered) = stepBroadcast(
                     state: state,
@@ -451,20 +512,27 @@ extension Day10Replay {
                     cellOffset: cellOffset,
                     context: context
                 )
+
                 let h = worstPairDistance(child, region: region, context: context)
+
                 guard h < Int(DAY10_UNREACHED), step.depth + 1 + h <= step.target,
                     seen.insert(child).inserted
                 else {
                     continue
                 }
+
                 let newNode = nodes.count
+
                 nodes.append(SearchNode(state: child, parent: idx, move: UInt8(move)))
+
                 if allSheltered {
                     return (nextLayer, newNode)
                 }
+
                 nextLayer.append(newNode)
             }
         }
+
         return (nextLayer, -1)
     }
 
@@ -476,13 +544,17 @@ extension Day10Replay {
     ) -> ([UInt16], Bool) {
         var child = [UInt16](repeating: 0, count: state.count)
         var allSheltered = true
+
         for k in state.indices {
             let next = context.stepTo[(cellOffset + Int(state[k])) * 4 + move]
+
             child[k] = next
+
             if context.map[cellOffset + Int(next)] != UInt8(DAY10_SHELTER) {
                 allSheltered = false
             }
         }
+
         return (child, allSheltered)
     }
 
@@ -497,28 +569,35 @@ extension Day10Replay {
         let pairOffset = Int(region.pairOffset)
         var worst = 0
         var pairIndex = 0
+
         for a in 0..<robotCount {
             let indexA = Int(
                 context.compartmentIndex[
                     Int(context.robots[firstRobot + a].distanceOffset) + Int(cells[a])
                 ]
             )
+
             for b in (a + 1)..<robotCount {
                 let robotB = firstRobot + b
+
                 let indexB = Int(
                     context.compartmentIndex[
                         Int(context.robots[robotB].distanceOffset) + Int(cells[b])
                     ]
                 )
+
                 let sizeB = Int(context.compartmentSize[robotB])
                 let d = context.pairTable[pairOffset + pairIndex * stride + indexA * sizeB + indexB]
+
                 if d == DAY10_UNREACHED {
                     return Int(DAY10_UNREACHED)
                 }
+
                 worst = max(worst, Int(d))
                 pairIndex += 1
             }
         }
+
         return worst
     }
 
@@ -531,12 +610,15 @@ extension Day10Replay {
         let robotCount = Int(region.robotCount)
         let cellOffset = Int(region.cellOffset)
         var paths = (0..<robotCount).map { [UInt16(context.robots[firstRobot + $0].cell)] }
+
         for move in moves {
             for k in 0..<robotCount {
                 let current = Int(paths[k][paths[k].count - 1])
+
                 paths[k].append(context.stepTo[(cellOffset + current) * 4 + Int(move)])
             }
         }
+
         return paths
     }
 }

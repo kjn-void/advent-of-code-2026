@@ -45,6 +45,7 @@ static bool applies(const device Day11Instruction& instruction, long acc) {
             acc = instruction.sign * acc + instruction.operand;
         }
     }
+
     locationID = acc;
 }
 
@@ -54,6 +55,7 @@ static Day11Step moved(const device Day11Instruction& instruction, Day11Step ste
     if (instruction.sign > 0) {
         return {instruction.operand + step.position, step.delta};
     }
+
     return {instruction.operand - step.position + 1, -step.delta};
 }
 
@@ -79,6 +81,7 @@ static Levels moveSteps(const device Day11Instruction& instruction, device Day11
             steps[s] = moved(instruction, step);
         }
     }
+
     return levels;
 }
 
@@ -104,6 +107,7 @@ static long leftmostAfter(const device Day11Instruction& instruction, long leftm
     if (instruction.sign > 0) {
         return leftmost;
     }
+
     switch (instruction.condition) {
         case DAY11_IF_LESS:
             return 0;  // The lower half now points the other way.
@@ -155,5 +159,6 @@ static long leftmostAfter(const device Day11Instruction& instruction, long leftm
     for (uint s = 0; s < stepCount; s++) {
         total += steps[s].position <= params.item ? steps[s].delta : 0;
     }
+
     answer = total;
 }

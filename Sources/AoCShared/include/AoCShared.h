@@ -23,6 +23,7 @@ typedef struct AoCInstance {
     simd_float3 scale;     ///< Full box extents along x/y/z.
     simd_float4 color;     ///< Linear RGBA. Emission strength in `w` is ignored; alpha < 1 blends.
 } AoCInstance;
+
 AOC_ASSERT_SIZE(AoCInstance, 48);
 
 /// Per-frame uniforms for the instanced box renderer.
@@ -34,6 +35,7 @@ typedef struct AoCFrameUniforms {
     float fogDensity;
     float pad[2];
 } AoCFrameUniforms;
+
 AOC_ASSERT_SIZE(AoCFrameUniforms, 112);
 
 /// Dimensions of a row-major 2D grid passed to kernels as a constant.
@@ -41,6 +43,7 @@ typedef struct AoCGridSize {
     uint32_t width;
     uint32_t height;
 } AoCGridSize;
+
 AOC_ASSERT_SIZE(AoCGridSize, 8);
 
 #endif  // AOC_SHARED_H

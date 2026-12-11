@@ -26,6 +26,7 @@ struct Day11Tests {
     func puzzleInput() throws {
         let input = try #require(realInput(Day11.id))
         let solution = try Day11(input: input, gpu: .shared)
+
         #expect(try solution.part1() == "8326563")
         #expect(try solution.part2() == "133540831879376")
     }
@@ -36,6 +37,7 @@ struct Day11Tests {
     func matchesBruteForce(seed: Int) throws {
         // A linear congruential generator, so a failing program can be run again.
         var state = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15 | 1
+
         func random(below bound: Int) -> Int {
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Int((state >> 33) % UInt64(bound))
@@ -47,9 +49,11 @@ struct Day11Tests {
                 let body = random(below: 2) == 0 ? "acc + \(nudge)" : "\(4052 + nudge) - acc"
                 let limit = 2026 + random(below: 61) - 30
                 let condition = ["", " if acc < \(limit)", " if acc > \(limit)"][random(below: 3)]
+
                 return "acc = \(body)\(condition)"
             }
             .joined(separator: "\n")
+
         let solution = try Day11(input: Input(program), gpu: .shared)
         let instructions = solution.program.array
         // Each instruction moves the distance to 2026 by at most 30.
@@ -74,6 +78,7 @@ struct Day11Tests {
         let solution = try Day11(input: input, gpu: .shared)
         let replay = Day11Replay(program: solution.program.array, item: Day11.item)
         let stacks = try #require(replay.stacks.last)
+
         #expect("\(replay.accumulators.last ?? 0)" == (try solution.part1()))
         #expect("\(stacks.counts(at: [Day11.item])[0])" == (try solution.part2()))
     }
@@ -85,14 +90,19 @@ struct Day11Tests {
         let program = solution.program.array
         let replay = Day11Replay(program: program, item: Day11.item)
         let starts = (-20_000...20_000).filter { Self.run(program, on: $0) == Day11.item }
+
         #expect(starts.count == 40)
+
         for (state, live) in replay.live.enumerated() {
             var here: [Int64: Int64] = [:]
+
             for start in starts {
                 let acc = Self.run(Array(program.prefix(state)), on: start)
+
                 here[acc, default: 0] += 1
                 #expect(live.contains(acc), "start \(start) before line \(state + 1)")
             }
+
             for (acc, count) in here {
                 #expect(replay.stacks[state].counts(at: [acc])[0] >= count)
             }
@@ -106,14 +116,18 @@ struct Day11Tests {
         let solution = try Day11(input: input, gpu: .shared)
         let replay = Day11Replay(program: solution.program.array, item: Day11.item)
         let paper = Day11Paper(replay: replay)
+
         for line in replay.program.indices {
             let start = Float(Day11Moment.leadIn + line)
+
             for seam in [start + 0.70, start + 1] {
                 let views = [seam - 0.0001, seam + 0.0001]
                     .map {
                         paper.view(at: Day11Moment(time: $0, lines: replay.program.count))
                     }
+
                 let jump = abs(views[1].center - views[0].center) * views[0].scale
+
                 #expect(jump < 0.5, "line \(line + 1) at \(seam): \(jump)")
                 #expect(abs(views[1].scale / views[0].scale - 1) < 0.01, "line \(line + 1)")
             }

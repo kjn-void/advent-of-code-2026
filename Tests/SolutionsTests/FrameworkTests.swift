@@ -18,12 +18,14 @@ struct FrameworkTests {
 
     @Test func linesDropTrailingNewlineButKeepBlankSeparators() {
         let input = Input("a\nb\n\nc\n")
+
         #expect(input.lines == ["a", "b", "", "c"])
         #expect(input.paragraphs == [["a", "b"], ["c"]])
     }
 
     @Test func windowsLineEndingsAreNormalized() throws {
         let input = Input("ab\r\ncd\r\n\r\nef\r\n")
+
         #expect(input.text == "ab\ncd\n\nef\n")
         #expect(input.lines == ["ab", "cd", "", "ef"])
         #expect(input.paragraphs == [["ab", "cd"], ["ef"]])
@@ -34,6 +36,7 @@ struct FrameworkTests {
     @Test func gridRejectsRaggedLines() {
         #expect(throws: SolutionError.self) { try Input("ab\nc\n").grid() }
         let grid = try? Input("ab\ncd\n").grid()
+
         #expect(grid?.text == "ab\ncd")
         #expect(grid?[1, 1] == UInt8(ascii: "d"))
     }
@@ -42,9 +45,11 @@ struct FrameworkTests {
         #expect(Registry.solution(named: "e1")?.id == Example01.id)
         #expect(Registry.solution(named: "example1")?.id == Example01.id)
         #expect(Registry.solution(named: "E01")?.id == Example01.id)
+
         #expect(
             Registry.solution(named: "1") == nil || Registry.solution(named: "1")?.id.kind == .day
         )
+
         for junk in ["part2", "x1", "p2", "e", "day", "", "1x", "e-1", "e١"] {
             #expect(Registry.solution(named: junk) == nil, "'\(junk)'")
         }
@@ -56,6 +61,7 @@ struct FrameworkTests {
         ] {
             #expect(AoCClient.isAoCCookieDomain(domain), "\(domain)")
         }
+
         for domain in [
             "notadventofcode.com", ".evil-adventofcode.com", "adventofcode.com.evil.io", "",
         ] {
@@ -65,6 +71,7 @@ struct FrameworkTests {
 
     @Test func registryIDsAreUnique() {
         let ids = Registry.all.map { $0.id }
+
         #expect(Set(ids).count == ids.count)
     }
 
@@ -72,10 +79,12 @@ struct FrameworkTests {
         // December 1, 2026 00:00:00 EST (UTC-5) == 2026-12-01T05:00:00Z.
         let unlock = AoCClient.unlockDate(day: 1, year: 2026)
         let utc = Calendar(identifier: .gregorian)
+
         let components = utc.dateComponents(
             in: TimeZone(secondsFromGMT: 0)!,
             from: unlock
         )
+
         #expect(components.year == 2026)
         #expect(components.month == 12)
         #expect(components.day == 1)
@@ -89,13 +98,17 @@ struct FrameworkTests {
             let instanceCount = 0
             let bounds = SceneBounds(min: .zero, max: SIMD3(1, 1, 1))
             let stepCount = 10
+
             func preferredStepsPerSecond(part: Int) -> Double { part == 2 ? 4 : 1 }
             func update(_: FrameContext) throws {}
         }
+
         guard GPU.isAvailable else {
             return
         }
+
         let playback = Playback()
+
         playback.reset(for: DummyScene())
         #expect(playback.stepsPerSecond == 1)
         playback.position = 3.5
@@ -110,24 +123,30 @@ struct FrameworkGPUTests {
     @Test func directFillSharedBufferAvoidsCopiesAndClearsActiveCount() {
         let gpu = GPU.shared
         let input = "10, -20, 30-40"
+
         let buffer = gpu.buffer(capacity: 16, of: Int32.self, label: "parsed") { dst in
             var count = 0
+
             Parse.forEachInteger(in: input) {
                 dst[count] = Int32($0)
                 count += 1
             }
+
             return count
         }
+
         #expect(buffer.count == 4)
         #expect(buffer.array == [10, -20, 30, 40])
         buffer.clear()
         #expect(buffer.array == [0, 0, 0, 0])
 
         let empty = gpu.buffer(capacity: 4, of: UInt32.self) { _ in 0 }
+
         #expect(empty.isEmpty)
         empty.clear()
 
         let uninit = gpu.buffer(uninitializedCount: 3, of: UInt32.self)
+
         uninit[0] = 7
         uninit[1] = 8
         uninit[2] = 9
@@ -136,18 +155,22 @@ struct FrameworkGPUTests {
 
     @Test func runnerAndBenchmarkWorkOnExample() throws {
         let input = Input(try #require(Example01.exampleInput))
+
         let report = try Runner.solve(
             Example01.self,
             input: input,
             gpu: .shared,
             stableBelow: .milliseconds(5)
         )
+
         #expect(try report.part2.answer.get() == "281")
 
         var options = Benchmark.Options()
+
         options.budget = .milliseconds(5)
         options.minIterations = 2
         let result = try Benchmark.run(Example01.self, input: input, gpu: .shared, options: options)
+
         #expect(result.single.parse.iterations >= 2)
         #expect(result.single.part1.iterations >= 2)
         #expect(result.single.part2.iterations >= 2)
@@ -161,21 +184,27 @@ struct FrameworkGPUTests {
 
     @Test @MainActor func rendererSnapshotsScenesIncludingEmptyInput() throws {
         let renderer = try Renderer(gpu: .shared)
+
         for type in [Example01.self, Example02.self, Example03.self] as [any Visualizable.Type] {
             let example = type.exampleInput
             let input = Input(try #require(example))
             let scene = try type.makeScene(input: input, gpu: .shared)
+
             renderer.scene = scene
             renderer.playback.reset(for: scene)
             let image = try renderer.snapshot(width: 160, height: 90)
+
             #expect(image.width == 160)
             #expect(image.height == 90)
         }
+
         // Example 1 must not crash when rendering an empty input.
         let emptyScene = try Example01.makeScene(input: Input(""), gpu: .shared)
+
         renderer.scene = emptyScene
         renderer.playback.reset(for: emptyScene)
         let image = try renderer.snapshot(width: 160, height: 90)
+
         #expect(image.width == 160)
     }
 }

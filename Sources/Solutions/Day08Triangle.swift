@@ -20,12 +20,15 @@ struct Day08Chains {
 
     init(seed: [UInt8], start: Int, length: Int) {
         self.seed = seed
+
         positions = (start..<(start + length))
             .map { first in
                 var chain = [first]
+
                 while let position = chain.last, position > seed.count {
                     chain.append(Self.source(of: position, seedLength: seed.count).position)
                 }
+
                 return chain
             }
     }
@@ -34,8 +37,10 @@ struct Day08Chains {
     static func source(of position: Int, seedLength: Int) -> (step: Int, position: Int) {
         let offset = position - seedLength
         var step = max(Int((2 * Double(offset)).squareRoot()), 1)
+
         while step * (step + 1) / 2 < offset { step += 1 }
         while step * (step - 1) / 2 >= offset { step -= 1 }
+
         return (step, 2 * step - (offset - step * (step - 1) / 2))
     }
 
@@ -73,6 +78,7 @@ extension Day08Tile {
         start: Float
     ) -> [Self] {
         let advance = width * 6 / 9
+
         return text.utf8.enumerated()
             .filter { $0.element != UInt8(ascii: " ") }
             .map { index, character in
@@ -100,6 +106,7 @@ struct Day08Answer {
 
     func hopStart(_ hop: Int) -> Float { traceStart + Float(hop) * hopTime }
     var returnStart: Float { hopStart(hops) + 0.6 }
+
     /// When the answer, on its way back from the seed, gets to the letters `level` hops from the
     /// password.
     func reveal(_ level: Int) -> Float { returnStart + Float(hops - level) * Self.returnHop }
@@ -120,6 +127,7 @@ struct Day08Answer {
             .map { letter, origin in
                 let column = Float(letter) - Float(origins.count - 1) / 2
                 let color = chains.color(letter)
+
                 var tile = Day08Tile(
                     home: SIMD4(center + SIMD3(column * width, 0, 0), width),
                     start: wordStart + Float(letter) * Self.stagger,
@@ -128,6 +136,7 @@ struct Day08Answer {
                     color: color,
                     flags: DAY08_PLATE | DAY08_KNOWN | DAY08_FINAL
                 )
+
                 tile.flight.from = origin
                 tile.flight.lift = 4
                 return tile
@@ -153,28 +162,35 @@ struct Day08Triangle {
 
     var end: Float { answer.end(letters: chains.positions.count) }
     private var buildEnd: Float { steps.last.map { $0.x + $0.y } ?? Self.leadIn }
+
     private var wordWidth: Float {
         min(3.4, max(Float(rows), 24) * Self.cell / Float(chains.positions.count))
     }
+
     private var wordZ: Float { Self.z(row: rows) + 1.2 + wordWidth }
 
     /// Nil if the password is too far in to draw everything before it.
     init?(chains: Day08Chains) {
         let last = chains.positions.last?.first ?? 1
         let seedLength = chains.seed.count
+
         rows =
             last > seedLength
             ? Day08Chains.source(of: last, seedLength: seedLength).step : 0
+
         guard rows <= Self.maxRows else {
             return nil
         }
+
         self.chains = chains
         steps = Self.schedule(rows: rows)
         let built = steps.last.map { $0.x + $0.y } ?? Self.leadIn
+
         answer = Day08Answer(traceStart: built + 1.4, hopTime: 1.3, hops: chains.hops)
         stage.dimAt = built + 0.3
         addString()
         addTraces()
+
         stage.tiles += answer.word(
             chains,
             from: chains.positions.map { SIMD4(place($0[0]), Self.tileWidth) },
@@ -187,12 +203,14 @@ struct Day08Triangle {
     private static func schedule(rows: Int) -> [SIMD2<Float>] {
         var start = leadIn
         var duration: Float = 2.4
+
         return (0..<rows)
             .map { _ in
                 defer {
                     start += duration
                     duration = max(duration * 0.82, 0.16)
                 }
+
                 return SIMD2(start, max(0.85 * duration, 0.9))
             }
     }
@@ -202,21 +220,26 @@ struct Day08Triangle {
     /// Row (0 is the seed) and column of the letter at `position`.
     private func slot(_ position: Int) -> (row: Int, column: Int) {
         let seedLength = chains.seed.count
+
         guard position > seedLength else {
             return (0, position - 1)
         }
+
         let row = Day08Chains.source(of: position, seedLength: seedLength).step
+
         return (row, position - seedLength - row * (row - 1) / 2 - 1)
     }
 
     func place(_ position: Int) -> SIMD3<Float> {
         let (row, column) = slot(position)
         let count = row == 0 ? chains.seed.count : row
+
         return SIMD3((Float(column) - Float(count - 1) / 2) * Self.cell, 0, Self.z(row: row))
     }
 
     private mutating func addString() {
         var colors = Array(chains.seed.indices)
+
         for (index, letter) in chains.seed.enumerated() {
             var tile = Day08Tile(
                 home: SIMD4(place(index + 1), Self.tileWidth),
@@ -226,14 +249,18 @@ struct Day08Triangle {
                 color: index,
                 flags: DAY08_PLATE | DAY08_KNOWN | DAY08_POPS
             )
+
             tile.meta.position = UInt32(index + 1)
             stage.tiles.append(tile)
         }
+
         for row in stride(from: 1, through: rows, by: 1) {
             let (start, flight) = (steps[row - 1].x, steps[row - 1].y)
+
             for column in 0..<row {
                 let source = 2 * row - 1 - column
                 let color = colors[source - 1]
+
                 var tile = Day08Tile(
                     home: SIMD4(place(colors.count + 1), Self.tileWidth),
                     start: start,
@@ -242,15 +269,18 @@ struct Day08Triangle {
                     color: color,
                     flags: DAY08_PLATE | DAY08_KNOWN
                 )
+
                 tile.flight.from = SIMD4(place(source) + SIMD3(0, 0.3, 0), Self.tileWidth)
                 // The ribbon turns in the air: one end swings out towards the viewer, over the other.
                 let along = row > 1 ? Float(column) / Float(row - 1) : 0
+
                 tile.flight.lift = 1.5 + min(Float(row) * 0.4, 4) * along
                 tile.flight.sway = min(Float(row - 1) * 0.7, 9) * (along - 0.5)
                 colors.append(color)
                 tile.meta.position = UInt32(colors.count)
                 stage.tiles.append(tile)
             }
+
             addNumber(row: row, start: start)
         }
     }
@@ -260,6 +290,7 @@ struct Day08Triangle {
         let text = "\(row)"
         let width: Float = 0.9
         let left = -Float(row) / 2 * Self.cell - 0.7 - Float(text.count) * width * 6 / 9
+
         stage.tiles += Day08Tile.caption(
             text,
             at: SIMD3(left, 0, Self.z(row: row)),
@@ -271,28 +302,38 @@ struct Day08Triangle {
     private mutating func addTraces() {
         // Captions sit between the rows, so look tiles up by the position they carry.
         var tileAt: [Int: Int] = [:]
+
         for (index, tile) in stage.tiles.enumerated() where tile.meta.position > 0 {
             tileAt[Int(tile.meta.position)] = index
         }
+
         func light(_ position: Int, level: Int) {
             guard let index = tileAt[position] else {
                 return
             }
+
             let lit = level == 0 ? stage.dimAt : answer.hopStart(level)
+
             stage.tiles[index].meta.litAt = min(stage.tiles[index].meta.litAt, lit)
+
             stage.tiles[index].meta.revealAt = min(
                 stage.tiles[index].meta.revealAt,
                 answer.reveal(level)
             )
         }
+
         let raised = SIMD3<Float>(0, 0.3, 0)
+
         for (letter, chain) in chains.positions.enumerated() {
             for (level, position) in chain.enumerated() {
                 light(position, level: level)
+
                 guard level + 1 < chain.count else {
                     continue
                 }
+
                 let (from, to) = (place(position) + raised, place(chain[level + 1]) + raised)
+
                 stage.arcs.append(
                     Day08Arc(
                         from: from,
@@ -318,8 +359,10 @@ struct Day08Triangle {
         guard let index = steps.lastIndex(where: { $0.x <= time }) else {
             return 1
         }
+
         let next = index + 1 < steps.count ? steps[index + 1].x : steps[index].x + steps[index].y
         let progress = min((time - steps[index].x) / max(next - steps[index].x, 0.01), 1)
+
         return min(Float(index + 1) + progress, Float(max(rows, 1)))
     }
 
@@ -329,6 +372,7 @@ struct Day08Triangle {
 
     private func depth(at time: Float) -> Float {
         let rows = rowsShown(at: time + 0.5)
+
         return simd_mix(
             Self.z(row: 1) + (rows - 1) * Self.cell,
             wordZ + wordWidth / 2,
@@ -340,6 +384,7 @@ struct Day08Triangle {
 
     func radius(at time: Float) -> Float {
         let width = max(rowsShown(at: time + 0.5), Float(chains.seed.count)) * Self.cell + 4
+
         return max(depth(at: time) * 0.49 + 1.8, width / 2 / 1.5, 5)
     }
 }

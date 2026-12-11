@@ -58,11 +58,14 @@ struct Day09Replay: Sendable {
         let grid = Day09Grid(width: width, height: height)
 
         var sweeps = [board]
+
         while let next = grid.sweep(sweeps[sweeps.count - 1]) {
             sweeps.append(next)
         }
+
         self.sweeps = sweeps
         var settled = [Int](repeating: -1, count: board.count)
+
         for (sweepIndex, frame) in sweeps.enumerated() {
             for cell in frame.indices where settled[cell] < 0 {
                 if frame[cell] & Self.shapes != 0 && frame[cell].nonzeroBitCount == 1 {
@@ -70,6 +73,7 @@ struct Day09Replay: Sendable {
                 }
             }
         }
+
         settledSweep = settled
         loop = grid.loop(from: sweeps[sweeps.count - 1])
     }
@@ -100,8 +104,10 @@ struct Day09Replay: Sendable {
         guard cell & Self.shapes != 0, cell.nonzeroBitCount == 1 else {
             return nil
         }
+
         let row = UInt64(index / width)
         let column = UInt64(index % width)
+
         return basePrintTime[cell.trailingZeroBitCount] * (1 + row + 1000 * column)
     }
 }
@@ -114,6 +120,7 @@ struct Day09Grid {
     /// The cell across side `side` (0 up, 1 right, 2 down, 3 left) of `index`, if on the board.
     func neighbor(_ index: Int, _ side: Int) -> Int? {
         let column = index % width
+
         switch side {
         case 0:
             return index >= width ? index - width : nil
@@ -133,24 +140,29 @@ struct Day09Grid {
     /// when nothing changes.
     func sweep(_ cells: [UInt8]) -> [UInt8]? {
         let next = cells.indices.map { narrowed(cells, $0) }
+
         return next == cells ? nil : next
     }
 
     /// The shapes `index` may still be: those that every neighbor can agree with.
     func narrowed(_ cells: [UInt8], _ index: Int) -> UInt8 {
         var kept = cells[index]
+
         guard kept & Day09Replay.shapes != 0 else {
             return kept
         }
+
         for side in 0..<4 {
             let facing = Day09Replay.connects[side]
             let toward = Day09Replay.connects[(side + 2) % 4]
             // A missing neighbor or an obstruction can only stay apart, as in `agreeWith`.
             let across = neighbor(index, side).map { cells[$0] } ?? UInt8(DAY09_OBSTRUCTION)
             let other = across & Day09Replay.shapes
+
             if other & toward == 0 { kept &= ~facing }
             if across & UInt8(DAY09_OBSTRUCTION) == 0 && other & ~toward == 0 { kept &= facing }
         }
+
         return kept
     }
 
@@ -159,6 +171,7 @@ struct Day09Grid {
         let shapes = Day09Replay.shapes
         let facing = Day09Replay.connects[side]
         let toward = Day09Replay.connects[(side + 2) % 4]
+
         return cells[index] & shapes & ~facing == 0 || cells[other] & shapes & ~toward == 0
     }
 
@@ -184,19 +197,25 @@ extension Day09Grid {
         while true {
             let current = rounds[rounds.count - 1]
             let state = labelComponents(current)
+
             pathRoots.append(state.roots)
             pathCounts.append(state.count)
+
             guard let (next, events) = round(current, state: state) else {
                 break
             }
+
             rounds.append(next)
             cutEvents.append(events)
             cuts.append(events.count)
         }
+
         let cells = rounds[rounds.count - 1]
+
         guard let (order, loopCells) = singleLoopOrder(in: cells) else {
             return nil
         }
+
         let replay = Day09Replay.Loop(
             rounds: rounds,
             pathRoots: pathRoots,
@@ -207,6 +226,7 @@ extension Day09Grid {
             loopCells: loopCells,
             prefix: []
         )
+
         return withPrefix(replay, cells)
     }
 
@@ -220,19 +240,24 @@ extension Day09Grid {
     private func labelComponents(_ cells: [UInt8]) -> ComponentState {
         var paths = Day09Paths(count: cells.count)
         var joins = 0
+
         forEachJoin(cells) { index, side, other in
             if isJoined(cells, index, side, other) {
                 paths.union(index, other)
                 joins += 1
             }
         }
+
         var roots = [UInt32](repeating: .max, count: cells.count)
         var sizes: [Int: Int] = [:]
+
         for index in cells.indices where cells[index] & Day09Replay.shapes != 0 {
             let root = paths.find(index)
+
             roots[index] = UInt32(root)
             sizes[root, default: 0] += 1
         }
+
         return ComponentState(roots: roots, sizes: sizes, joins: joins)
     }
 
@@ -245,14 +270,17 @@ extension Day09Grid {
         var next = cells.indices.map { narrowed(cells, $0) }
         var events: [Day09Replay.CutEvent] = []
         let traceCount = cells.count { $0 & Day09Replay.shapes != 0 }
+
         if state.joins + 1 < traceCount {
             forEachJoin(cells) { index, side, other in
                 let isOpen =
                     !isJoined(cells, index, side, other) && !isApart(cells, index, side, other)
                 let root = state.roots[index]
+
                 if isOpen && root != .max && root == state.roots[other] {
                     next[index] &= ~Day09Replay.connects[side]
                     next[other] &= ~Day09Replay.connects[(side + 2) % 4]
+
                     events.append(
                         Day09Replay.CutEvent(
                             cellA: index,
@@ -265,6 +293,7 @@ extension Day09Grid {
                 }
             }
         }
+
         return next == cells ? nil : (next, events)
     }
 
@@ -283,22 +312,28 @@ extension Day09Grid {
     /// every trace has one shape left and they all form one loop.
     func singleLoopOrder(in cells: [UInt8]) -> (order: [UInt32], cells: [Int])? {
         let traceCount = cells.count { $0 & Day09Replay.shapes != 0 }
+
         guard let start = cells.firstIndex(where: { $0 & Day09Replay.shapes != 0 }),
             Day09Replay.settled(cells) == traceCount
         else {
             return nil
         }
+
         var order = [UInt32](repeating: .max, count: cells.count)
         var loopCells: [Int] = []
+
         loopCells.reserveCapacity(traceCount)
         var previous = -1
         var current = start
+
         for place in 0..<traceCount {
             guard order[current] == .max else {
                 return nil
             }
+
             order[current] = UInt32(place)
             loopCells.append(current)
+
             guard
                 let next = connectedNeighbors(of: current, in: cells)
                     .first(where: {
@@ -307,9 +342,11 @@ extension Day09Grid {
             else {
                 return nil
             }
+
             previous = current
             current = next
         }
+
         return current == start ? (order, loopCells) : nil
     }
 
@@ -321,10 +358,13 @@ extension Day09Grid {
 
     private func withPrefix(_ loop: Day09Replay.Loop, _ cells: [UInt8]) -> Day09Replay.Loop {
         var byPlace = [UInt64](repeating: 0, count: cells.count { $0 & Day09Replay.shapes != 0 })
+
         for (index, place) in loop.order.enumerated() where place != .max {
             byPlace[Int(place)] = Day09Replay.printTime(cells[index], at: index, width: width) ?? 0
         }
+
         var loop = loop
+
         loop.prefix = byPlace.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1) }
         return loop
     }
@@ -341,16 +381,19 @@ struct Day09Paths {
 
     mutating func find(_ element: Int) -> Int {
         var element = element
+
         while parent[element] != element {
             parent[element] = parent[parent[element]]
             element = parent[element]
         }
+
         return element
     }
 
     mutating func union(_ first: Int, _ second: Int) {
         let a = find(first)
         let b = find(second)
+
         if a != b {
             if a < b { parent[b] = a } else { parent[a] = b }
         }

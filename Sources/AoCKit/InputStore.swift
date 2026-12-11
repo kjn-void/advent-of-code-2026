@@ -35,18 +35,22 @@ public struct InputStore: Sendable {
         session: String? = nil
     ) async throws -> Input {
         let cached = cachedInputURL(for: id)
+
         if !refresh, let text = try? String(contentsOf: cached, encoding: .utf8) {
             return Input(text)
         }
+
         guard let session = session ?? self.session() else {
             throw AoCClient.FetchError.missingSession
         }
 
         let text = try await AoCClient(session: session).fetchInput(year: id.year, day: id.aocDay)
+
         try FileManager.default.createDirectory(
             at: cached.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
+
         try text.write(to: cached, atomically: true, encoding: .utf8)
         return Input(text)
     }
@@ -62,6 +66,7 @@ public struct InputStore: Sendable {
             filePath: file,
             relativeTo: URL(filePath: FileManager.default.currentDirectoryPath)
         )
+
         return Input(try String(contentsOf: url, encoding: .utf8))
     }
 
@@ -70,18 +75,22 @@ public struct InputStore: Sendable {
         if let env = ProcessInfo.processInfo.environment["AOC_SESSION"], !env.isEmpty {
             return env
         }
+
         let candidates = [
             root.appending(path: ".aoc-session"),
             FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/aoc/session"),
         ]
+
         for url in candidates {
             if let text = try? String(contentsOf: url, encoding: .utf8) {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
                 if !trimmed.isEmpty {
                     return trimmed
                 }
             }
         }
+
         return nil
     }
 
@@ -91,9 +100,11 @@ public struct InputStore: Sendable {
     /// from a binary in DerivedData, so neither of the others finds the repo).
     public static func locateRoot() -> URL {
         let fm = FileManager.default
+
         if let env = ProcessInfo.processInfo.environment["AOC_ROOT"], !env.isEmpty {
             return URL(filePath: env, directoryHint: .isDirectory)
         }
+
         let starts = [
             URL(filePath: fm.currentDirectoryPath, directoryHint: .isDirectory),
             Bundle.main.executableURL?.deletingLastPathComponent(),
@@ -103,15 +114,18 @@ public struct InputStore: Sendable {
 
         for start in starts {
             var dir = start.standardizedFileURL
+
             while dir.path(percentEncoded: false) != "/" {
                 if fm.fileExists(
                     atPath: dir.appending(path: "Package.swift").path(percentEncoded: false)
                 ) {
                     return dir
                 }
+
                 dir = dir.deletingLastPathComponent()
             }
         }
+
         return URL(filePath: fm.currentDirectoryPath, directoryHint: .isDirectory)
     }
 }

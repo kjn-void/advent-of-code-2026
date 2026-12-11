@@ -12,6 +12,7 @@
 typedef struct Day02Params {
     uint32_t count;
 } Day02Params;
+
 AOC_ASSERT_SIZE(Day02Params, 4);
 
 // Instance layout of day02_instances, in order. Swift doesn't import arithmetic macros, so the
@@ -45,6 +46,7 @@ typedef struct Day02VizRobot {
     /// a pop takes, so fast playback doesn't jitter.
     float robotPop;
 } Day02VizRobot;
+
 AOC_ASSERT_SIZE(Day02VizRobot, 24);
 
 /// Distance scoreboard, finale progress, and ambient clock.
@@ -60,12 +62,14 @@ typedef struct Day02VizHud {
     float time;
     uint32_t part;
 } Day02VizHud;
+
 AOC_ASSERT_SIZE(Day02VizHud, 24);
 
 typedef struct Day02VizParams {
     Day02VizRobot robot;
     Day02VizHud hud;
 } Day02VizParams;
+
 AOC_ASSERT_SIZE(Day02VizParams, 48);
 
 #endif  // DAY02_TYPES_H

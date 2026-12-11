@@ -42,24 +42,31 @@ struct Day05Story {
         var items: [Item] = []
         var start = 0
         var width = 1
+
         for length in 0...3 {
             for index in 0..<width
+
             where values[start + index] != .max && seen.insert(values[start + index]).inserted {
                 var presses: [(button: Int, value: UInt64)] = []
                 var prefixStart = 0
                 var prefixWidth = 1
+
                 for _ in 0..<length {
                     // Press p (0-based) is digit p of the index, base `buttons`, least significant first.
                     prefixStart += prefixWidth
                     prefixWidth *= buttons
                     let button = index / (prefixWidth / buttons) % buttons
+
                     presses.append((button, values[prefixStart + index % prefixWidth]))
                 }
+
                 items.append(Item(value: values[start + index], presses: presses))
             }
+
             start += width
             width *= buttons
         }
+
         return Self(
             items: items,
             pace: Pace([
@@ -75,17 +82,22 @@ struct Day05Story {
     static func part2(reachedRound: [UInt32], reachedFrom: [SIMD2<UInt32>]) -> Self {
         let reached = reachedRound.indices.filter { reachedRound[$0] != 0 }
             .sorted { (reachedRound[$0], $0) < (reachedRound[$1], $1) }
+
         let items = reached.map { screen in
             // Round r is r - 1 presses from 0: walk `reachedFrom` back that far.
             var presses: [(button: Int, value: UInt64)] = []
             var at = screen
+
             for _ in 1..<Int(reachedRound[screen]) {
                 presses.append((Int(reachedFrom[at].y), UInt64(at)))
                 at = Int(reachedFrom[at].x)
             }
+
             return Item(value: UInt64(screen), presses: presses.reversed())
         }
+
         let count = items.count
+
         return Self(
             items: items,
             pace: Pace([
@@ -118,28 +130,35 @@ final class Day05Scene: VisualizationScene {
 
         init(labels: [String], digits: Int, sumDigits: Int, maxPresses: Int) {
             let buttons = max(labels.count, 1)
+
             columns = buttons <= 3 ? buttons : Int(Double(buttons).squareRoot().rounded(.up))
             let rows = (buttons + columns - 1) / columns
             let longest = min(labels.map(\.count).max() ?? 1, Int(DAY05_LABEL_CHARS))
+
             keyWidth = max(2.4, Float(longest) * 6 * 0.15 + 0.8)
             self.digits = digits
             self.sumDigits = sumDigits
             let keypad = Float(columns) * (keyWidth + 0.5) + 0.5
             let counters = Float(sumDigits) * 1.1 + 5 * 6 * 0.16 + 1.6
             let left = max(keypad, Float(digits) * 1.9 + 1.2, counters) + 1.6
+
             rightX = left / 2 - 0.9
             ledY = -2.4
             keyTop = -4.7
             sumY = keyTop - Float(rows) * 2.0 - 1.4
             countY = sumY - 1.9
             let bottom = countY - 1.5
+
             tapeLeft = left / 2 + 0.9
             tapeTop = -0.9
+
             tapePitch = min(
                 1.1,
                 (tapeTop - bottom - 1.0) / Float(max(min(maxPresses, Int(DAY05_TAPE)), 1))
             )
+
             let tapeWidth = Float(DAY05_TAPE_CHARS) * 6 * tapePitch * 0.11 + 0.8
+
             panel = SIMD4(-left / 2, bottom, tapeLeft + tapeWidth + 0.5, 0)
         }
     }
@@ -150,11 +169,14 @@ final class Day05Scene: VisualizationScene {
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 0.1, distanceScale: 0.7) }
     var stepCount: Int { stepCount(part: 1) }
     var preferredStepsPerSecond: Double { 1.5 }
+
     func stepCount(part: Int) -> Int {
         Int(story(part).pace.itemSteps.rounded(.up)) + Self.finaleSteps
     }
+
     func preferredStepsPerSecond(part: Int) -> Double { part == 2 ? 2 : 1.5 }
     let mainRect = ViewRect(x: 0, y: 0, width: 0.7, height: 1)
+
     var sideViews: [SideView] {
         [
             SideView(
@@ -185,34 +207,41 @@ final class Day05Scene: VisualizationScene {
         self.solution = solution
         let gpu = solution.gpu
         let buttonCount = solution.buttons.count
+
         stories = try Self.buildStories(solution: solution)
 
         let largest = stories.flatMap(\.items).map(\.value).max() ?? 0
         let digits = max(4, String(largest).count)
+
         let sumDigits = min(
             max(5, String(stories.compactMap(\.sums.last).max() ?? 0).count),
             Int(DAY05_SUM_DIGITS)
         )
+
         layout = Layout(
             labels: solution.labels,
             digits: digits,
             sumDigits: sumDigits,
             maxPresses: stories.map(\.maxPresses).max() ?? 0
         )
+
         mainCount =
             Int(DAY05_PANEL) + digits * 7 + buttonCount * Int(DAY05_KEY)
             + Int(DAY05_TAPE * DAY05_TAPE_ROW)
             + Int(DAY05_SUM_DIGITS + DAY05_COUNT_DIGITS) * 7 + Int(DAY05_TEXT_CHARS) * 35
+
         instances = gpu.buffer(
             count: mainCount + Int(DAY05_MINI),
             of: AoCInstance.self,
             label: "panel"
         )
+
         pipeline = try gpu.kernel("day05_instances")
         labels = Self.packLabels(solution.labels, gpu: gpu)
         (items, steps, orders) = Self.packStories(stories, gpu: gpu)
 
         let panel = layout.panel
+
         bounds = SceneBounds(min: SIMD3(panel.x, panel.y, -0.8), max: SIMD3(panel.z, panel.w, 0.8))
     }
 
@@ -222,6 +251,7 @@ final class Day05Scene: VisualizationScene {
         // Part 1: every sequence's display, unsorted (part1() sorts its own copy).
         let values = gpu.buffer(count: solution.paddedCount, of: UInt64.self, label: "scene values")
         let scratch = gpu.buffer(count: MemoryLayout<Day05Result>.stride / 4, of: UInt32.self)
+
         let params = Day05Params(
             buttonCount: UInt32(buttonCount),
             sequenceCount: UInt32(solution.sequenceCount),
@@ -229,6 +259,7 @@ final class Day05Scene: VisualizationScene {
             runLength: 0,
             swapDistance: 0
         )
+
         try gpu.run("Day05 scene presses") { encoder in
             encoder.dispatch(
                 solution.playPipeline,
@@ -239,8 +270,10 @@ final class Day05Scene: VisualizationScene {
                 .value(params)
             )
         }
+
         // Part 2: the flood leaves each display's round and parent behind.
         _ = try solution.part2()
+
         return [
             Day05Story.part1(
                 values: Array(values.array.prefix(solution.sequenceCount)),
@@ -257,6 +290,7 @@ final class Day05Scene: VisualizationScene {
         gpu.buffer(
             labels.flatMap { label in
                 let bytes = Array(label.utf8.prefix(Int(DAY05_LABEL_CHARS)))
+
                 return bytes + Array(repeating: 0, count: Int(DAY05_LABEL_CHARS) - bytes.count)
             },
             label: "labels"
@@ -270,26 +304,33 @@ final class Day05Scene: VisualizationScene {
         var items: [GPUBuffer<Day05Item>] = []
         var steps: [GPUBuffer<Day05Step>] = []
         var orders: [GPUBuffer<UInt32>] = []
+
         for story in stories {
             var flat: [Day05Step] = []
             var order = [UInt32](repeating: DAY05_NONE, count: Int(DAY05_SCREEN))
+
             let records = story.items.enumerated()
                 .map { k, item in
                     if item.value < UInt64(DAY05_SCREEN) { order[Int(item.value)] = UInt32(k) }
+
                     let record = Day05Item(
                         value: item.value,
                         first: UInt32(flat.count),
                         presses: UInt32(item.presses.count)
                     )
+
                     flat += item.presses.map {
                         Day05Step(value: $0.value, button: UInt32($0.button), pad: 0)
                     }
+
                     return record
                 }
+
             items.append(gpu.buffer(records.isEmpty ? [Day05Item()] : records, label: "items"))
             steps.append(gpu.buffer(flat.isEmpty ? [Day05Step()] : flat, label: "steps"))
             orders.append(gpu.buffer(order, label: "order"))
         }
+
         return (items, steps, orders)
     }
 
@@ -301,16 +342,20 @@ final class Day05Scene: VisualizationScene {
         part: Int
     ) -> (item: Int, presses: Float, found: Int, bankedAt: Double?) {
         let story = story(part)
+
         guard let (k, progress) = story.pace.item(at: time) else {
             let last = story.items.count - 1
             let presses = last >= 0 ? Float(story.items[last].presses.count) : 0
+
             return (last, presses, story.items.count, last >= 0 ? bankTime(last, story) : nil)
         }
+
         let phases = Self.phases(story.pace.stepsPerItem(k))
         let pressed =
             phases.pressed > phases.reset ? Self.linear(progress, phases.reset, phases.pressed) : 1
         let presses = Float(story.items[k].presses.count) * pressed
         let banked = progress >= phases.bank
+
         return (
             k, presses, k + (banked ? 1 : 0),
             banked ? bankTime(k, story) : k > 0 ? bankTime(k - 1, story) : nil
@@ -329,6 +374,7 @@ final class Day05Scene: VisualizationScene {
 
     private func bankTime(_ k: Int, _ story: Day05Story) -> Double {
         let length = story.pace.stepsPerItem(k)
+
         return story.pace.start(of: k) + Double(Self.phases(length).bank) * length
     }
 
@@ -339,6 +385,7 @@ final class Day05Scene: VisualizationScene {
     func update(_ frame: FrameContext) throws {
         let part = min(max(frame.part, 1), 2)
         let params = makeParams(frame: frame, part: part)
+
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
@@ -359,6 +406,7 @@ final class Day05Scene: VisualizationScene {
         let now = state(at: time, part: part)
         let speed = max(frame.stepsPerSecond, 1e-3)
         let sumAge = now.bankedAt.map { Float((time - $0) / speed / Self.popSeconds) } ?? 9
+
         return Day05VizParams(
             panel: Day05VizPanel(
                 bounds: layout.panel,
@@ -402,17 +450,21 @@ final class Day05Scene: VisualizationScene {
         let story = story(part)
         let time = Double(step)
         let now = state(at: time, part: part)
+
         guard now.item >= 0 else {
             return ""
         }
+
         let item = story.items[now.item]
         let total = story.items.count
         let sum = story.sums[now.found]
+
         if time >= story.pace.itemSteps {
             return part == 1
                 ? "\(total) different numbers in at most three presses; their sum is \(sum)"
                 : "the search runs out of new displays: \(total) of 0…9999 are reachable; their sum is \(sum)"
         }
+
         let keys = item.presses.map { "[\(solution.labels[$0.button])]" }.joined()
         let sequence = item.presses.isEmpty ? "no presses" : keys
         let position =
@@ -425,6 +477,7 @@ final class Day05Scene: VisualizationScene {
                 ? "Every sequence starts from 0. "
                 : "Four digits at most: a press that would need a fifth does nothing. ")
             : ""
+
         return "\(intro)\(sequence) → \(item.value) · \(position) · sum \(sum)"
     }
 }

@@ -75,6 +75,7 @@ float groundNoise(float2 at) {
 
         corner[k] = random(uint(c.x + 4096) * 8192u + uint(c.y + 4096));
     }
+
     return mix(mix(corner[0], corner[1], blend.x), mix(corner[2], corner[3], blend.x), blend.y);
 }
 
@@ -131,6 +132,7 @@ struct Map {
 
             height = mix(kLavaY, height, away);
         }
+
         return float3(xz.x, height, xz.y);
     }
 
@@ -158,6 +160,7 @@ struct Map {
 
             return kEmber + (1.0f - kEmber) * exp2(-rounds);
         }
+
         return heatAfter(age) * (1.0f - 0.55f * aoc::phase(sinceFound(), 0.0f, 1.5f));
     }
 
@@ -238,6 +241,7 @@ AoCInstance location(uint node, thread const Map& map) {
 
             return box(at, float3(2.4f) * pop, mix(kGold, float3(1.0f), 0.5f * pulse));
         }
+
         return box(at, float3(1.15f) * pop * map.fade(node), resting * map.fade(node));
     }
 
@@ -325,6 +329,7 @@ AoCInstance prize(uint k, thread const Map& map) {
         return box(float3(xz.x + jitter.x, 4.2f + lift, xz.y + jitter.y), float3(5.6f, 8.4f, 5.6f),
                    mix(float3(0.45f, 0.20f, 0.95f), float3(0.15f, 0.95f, 0.85f), shimmer));
     }
+
     return box(float3(xz.x + jitter.x, (k == 1 ? 2.2f : 6.2f) + lift, xz.y + jitter.y), float3(6.1f, 0.9f, 6.1f),
                float3(0.20f, 0.19f, 0.22f));
 }
@@ -394,6 +399,7 @@ uint labelLength(thread const Map& map) {
     while (length < DAY07_LABEL_CHARS && ((map.p.goal.label[length / 4] >> (8u * (length % 4))) & 0xFFu) != 0) {
         ++length;
     }
+
     return length;
 }
 
@@ -455,12 +461,15 @@ AoCInstance label(uint k, thread const Map& map) {
 
 bool nameTagHidden(uint k, Day07Letter letter, bool isMinor, bool stays, float age, float leave) {
     constexpr float kFade = 0.35f;
+
     if (age <= 0.0f || (!stays && age >= leave + kFade)) {
         return true;
     }
+
     if (k == 0) {
         return isMinor;
     }
+
     return !aoc::glyphPixel(uchar(letter.character), (k - 1) % 5u, (k - 1) / 5u);
 }
 
@@ -489,12 +498,14 @@ AoCInstance nameTag(uint k, Day07Letter letter, thread const Map& map) {
 
     if (k == 0) {
         const float3 offset = float3(left + 2.0f, -0.8f, 0.0f);
+
         return box(center + offset * pixel, float3(6.0f, 0.4f, 9.0f) * pixel, float3(0.015f, 0.015f, 0.02f), alpha);
     }
 
     const uint pixelIndex = k - 1;
     const float3 offset = float3(left + float(pixelIndex % 5u), 0.0f, float(pixelIndex / 5u) - 3.0f);
     const float3 color = mix(float3(1.0f, 0.97f, 0.88f), kGold, aoc::phase(age, kGrow, kSettle));
+
     return box(center + offset * pixel, float3(0.95f, 0.8f, 0.95f) * pixel, color, alpha);
 }
 
@@ -503,25 +514,33 @@ AoCInstance goalOverlayBox(uint i, uint prizes, uint crosses, uint sparks, uint 
     if (i < crosses) {
         return prize(i - prizes, map);
     }
+
     if (i < sparks) {
         return cross(i - crosses, map);
     }
+
     if (i < beacons) {
         return spark(i - sparks, map);
     }
+
     if (i < plates) {
         return beacon(map);
     }
+
     if (i < labels) {
         return labelPlate(map);
     }
+
     if (i < tags) {
         return label(i - labels, map);
     }
+
     if (i < end) {
         const uint k = i - tags;
+
         return nameTag(k % DAY07_LETTER_BOXES, letters[map.p.ranges.letterFirst + k / DAY07_LETTER_BOXES], map);
     }
+
     return hidden();
 }
 
@@ -550,6 +569,7 @@ AoCInstance goalOverlayBox(uint i, uint prizes, uint crosses, uint sparks, uint 
     } else if (i < prizes) {
         const Day07Bead bead = beads[p.ranges.beadFirst + i - firstBead];
         const Day07Arm arm = arms[bead.arm];
+
         instances[i] = arm.isSpring != 0 ? springBead(bead, arm, map) : lavaBead(bead, arm, i, map);
     } else {
         instances[i] = goalOverlayBox(i, prizes, crosses, sparks, beacons, plates, labels, tags, end, letters, map);

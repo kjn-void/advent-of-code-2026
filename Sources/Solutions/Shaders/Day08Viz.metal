@@ -76,6 +76,7 @@ float copying(uint position, const device float2* steps, constant Day08VizParams
             glow = max(glow, t < 0.0f ? 0.0f : saturate(4.0f * (1.0f - t)));
         }
     }
+
     return glow;
 }
 
@@ -84,9 +85,11 @@ float3 tilePlateColor(const device Day08Tile& tile, bool isKnown, float traced, 
     if (tile.meta.color == DAY08_NO_COLOR) {
         return kNeighbor;
     }
+
     const float3 known = 0.62f * seedColor(tile.meta.color, seedLength);
     const float3 blank = kBlank * (0.28f + 0.72f * traced);
     const float3 base = isKnown ? known : blank;
+
     return mix(base, isKnown ? 1.6f * known + 0.25f : kBlank, highlight) * mix(1.0f, 0.10f, dimmed);
 }
 
@@ -95,24 +98,29 @@ AoCInstance tileGlyphBox(const device Day08Tile& tile, uint part, float3 center,
     const bool hasColor = tile.meta.color != DAY08_NO_COLOR;
     const uint column = (part - 1) % 5;
     const uint row = (part - 1) / 5;
+
     if ((hasPlate && !(isKnown && hasColor)) || !aoc::glyphPixel(uchar(tile.meta.character), column, row)) {
         return hidden();
     }
+
     const float pixel = width / 9.0f;
     const float3 offset = float3((float(column) - 2.0f) * pixel, 0.14f * width, (float(row) - 3.0f) * pixel);
     const float3 ink = hasPlate ? kInk * mix(1.0f, 0.12f, dimmed) : kCaption * mix(1.0f, 0.25f, dimmed);
+
     return box(center + offset, float3(pixel, 0.08f * width, pixel), ink);
 }
 
 bool tileHidden(const device Day08Tile& tile, uint part, float age) {
     const bool hasPlate = (tile.meta.flags & DAY08_PLATE) != 0;
     const bool absorbed = age >= tile.flight.duration && (tile.meta.flags & DAY08_ABSORBED) != 0;
+
     return age < 0.0f || (part == 0 && !hasPlate) || absorbed;
 }
 
 /// One box of a tile: the plate (0) or a pixel of its letter.
 AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2* steps, constant Day08VizParams& p) {
     const float age = p.time - tile.flight.start;
+
     if (tileHidden(tile, part, age)) {
         return hidden();
     }
@@ -140,10 +148,12 @@ AoCInstance tileBox(const device Day08Tile& tile, uint part, const device float2
     const float dimmed = isOnTrace ? 0.0f : aoc::phase(p.time, p.dimAt, p.dimAt + 1.0f);
 
     center.y += 0.35f * width * copied;
+
     if (part == 0) {
         return box(center, float3(0.92f, 0.22f, 0.92f) * width,
                    tilePlateColor(tile, isKnown, traced, highlight, dimmed, p.seedLength));
     }
+
     return tileGlyphBox(tile, part, center, width, hasPlate, isKnown, dimmed);
 }
 
@@ -208,5 +218,6 @@ AoCInstance arcBead(const device Day08Arc& arc, uint bead, constant Day08VizPara
         instances[i] = arcBead(arcs[params.arcFirst + bead / DAY08_ARC_BEADS], bead % DAY08_ARC_BEADS, params);
         return;
     }
+
     instances[i] = hidden();
 }

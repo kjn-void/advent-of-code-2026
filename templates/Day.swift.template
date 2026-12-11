@@ -23,15 +23,19 @@ public final class Day__NN__: Solution, Sendable {
 
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
+
         // Parse directly into a .storageModeShared GPU buffer (no intermediate Swift array copy).
         values = gpu.buffer(capacity: input.text.utf8.count / 2 + 1, of: UInt32.self, label: "values") { dst in
             var count = 0
+
             Parse.forEachInteger(in: input.text) {
                 dst[count] = UInt32(clamping: $0)
                 count += 1
             }
+
             return count
         }
+
         // Pre-allocate reusable output/scratch buffers here so part1()/part2() avoid per-call allocations.
         total = gpu.buffer(count: 2, of: UInt32.self, label: "total")  // {lo, hi} for 64-bit sums
         sum = try gpu.kernel("day__NN___sum")
@@ -40,9 +44,11 @@ public final class Day__NN__: Solution, Sendable {
     public func part1() throws -> String {
         total.clear()
         let params = Day__NN__Params(count: UInt32(values.count))
+
         try gpu.run("Day__NN__ part 1") { encoder in
             encoder.dispatch(sum, count: values.count, .buffer(values), .buffer(total), .value(params))
         }
+
         return "\(total.uint64())"
     }
 
@@ -80,6 +86,7 @@ final class Day__NN__Scene: VisualizationScene {
         columns = max(1, Int(Double(solution.values.count).squareRoot().rounded(.up)))
         maxValue = max(solution.values.array.max() ?? 1, 1)
         let side = Float(columns) * 1.2
+
         bounds = SceneBounds(min: SIMD3(0, 0, 0), max: SIMD3(side, 10, side))
     }
 
@@ -87,6 +94,7 @@ final class Day__NN__Scene: VisualizationScene {
         let params = Day__NN__VizParams(
             count: UInt32(solution.values.count), columns: UInt32(columns), revealed: UInt32(frame.step + 1),
             maxValue: maxValue, part: UInt32(frame.part), progress: frame.progress)
+
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline, count: solution.values.count, .buffer(solution.values), .buffer(instances), .value(params))
@@ -95,6 +103,7 @@ final class Day__NN__Scene: VisualizationScene {
 
     func caption(step: Int, part _: Int) -> String {
         guard step < solution.values.count else { return "" }
+
         return "value \(step + 1)/\(solution.values.count): \(solution.values[step])"
     }
 }

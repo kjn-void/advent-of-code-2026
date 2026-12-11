@@ -21,9 +21,11 @@ final class AoCLogin: NSObject, WKHTTPCookieStoreObserver {
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         Task { @MainActor in
             let cookies = await cookieStore.allCookies()
+
             let session = cookies.first {
                 $0.name == "session" && AoCClient.isAoCCookieDomain($0.domain)
             }
+
             if let value = session?.value, !value.isEmpty { self.onSession?(value) }
         }
     }
@@ -49,12 +51,14 @@ struct PuzzleBrowser: View {
                         systemImage: "person.badge.key"
                     )
                 }
+
                 Spacer()
                 Link("Open in Browser", destination: url)
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(10)
+
             Divider()
             PuzzleWebView(url: url, dataStore: model.login.dataStore)
         }
@@ -68,8 +72,10 @@ private struct PuzzleWebView: NSViewRepresentable {
 
     func makeNSView(context _: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+
         configuration.websiteDataStore = dataStore
         let view = WKWebView(frame: .zero, configuration: configuration)
+
         // Present as Safari: some sign-in providers refuse unknown embedded browsers.
         view.customUserAgent =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "

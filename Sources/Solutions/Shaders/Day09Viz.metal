@@ -62,6 +62,7 @@ float weight(uchar cell, uint side) {
     if (side >= 4) {
         return shapes > 0 ? 1.0f : 0.0f;
     }
+
     return shapes > 0 ? float(popcount(uint(cell & kConnects[side]))) / float(shapes) : 0.0f;
 }
 
@@ -80,6 +81,7 @@ float3 pathColor(uint root) {
     if (root == 0xFFFFFFFFu) {
         return kGhost;
     }
+
     const float hue = fract(float(aoc::hash(root * 2654435761u + 17u) >> 8) / float(1 << 24));
 
     return hueColor(hue, 0.90f, 0.95f);
@@ -95,25 +97,32 @@ AoCInstance pcbChip(uint piece, float2 tile, float dim) {
     if (piece == 0u) {
         return box(float3(tile.x, 0.22f, tile.y), float3(0.76f, 0.44f, 0.76f), float4(kChipBody * dim, 1.0f));
     }
+
     const float2 dirs[4] = {float2(0.0f, -1.0f), float2(1.0f, 0.0f), float2(0.0f, 1.0f), float2(-1.0f, 0.0f)};
     const float2 dir = dirs[piece - 1u];
     const float2 pos = tile + dir * 0.42f;
     const float2 ext = abs(dir) * 0.12f + (1.0f - abs(dir)) * 0.52f;
+
     return box(float3(pos.x, 0.08f, pos.y), float3(ext.x, 0.10f, ext.y), float4(kSilverPin * dim, 1.0f));
 }
 
 AoCInstance pcbCapacitor(uint cell, uint piece, float2 tile, float dim) {
     const float tall = 0.68f + 0.28f * random01(cell + 131u);
+
     if (piece == 0u) {
         return box(float3(tile.x, 0.5f * tall, tile.y), float3(0.58f, tall, 0.58f), float4(kCapBody * dim, 1.0f));
     }
+
     if (piece == 1u) {
         return box(float3(tile.x, tall + 0.03f, tile.y), float3(0.52f, 0.07f, 0.52f), float4(kCapTop * dim, 1.0f));
     }
+
     if (piece == 2u) {
         const float3 band = (cell & 1u) != 0 ? float3(0.08f, 0.55f, 0.65f) : float3(0.65f, 0.35f, 0.08f);
+
         return box(float3(tile.x, tall * 0.72f, tile.y), float3(0.61f, 0.11f, 0.61f), float4(band * dim, 1.0f));
     }
+
     return hidden();
 }
 
@@ -121,14 +130,18 @@ AoCInstance pcbInductor(uint cell, uint piece, float2 tile, float dim, float tim
     if (piece == 0u) {
         return box(float3(tile.x, 0.14f, tile.y), float3(0.74f, 0.28f, 0.74f), float4(kChipBody * dim, 1.0f));
     }
+
     if (piece == 1u) {
         return box(float3(tile.x, 0.36f, tile.y), float3(0.46f, 0.34f, 0.46f), float4(kCopper * 1.1f * dim, 1.0f));
     }
+
     if (piece == 2u) {
         const float blink = 0.45f + 0.55f * sin(time * 3.5f + 6.28f * random01(cell));
         const float3 led = (cell & 2u) != 0 ? float3(0.10f, 1.05f, 0.45f) : float3(1.10f, 0.65f, 0.10f);
+
         return box(float3(tile.x, 0.58f, tile.y), float3(0.16f, 0.10f, 0.16f), float4(led * blink * dim, 1.0f));
     }
+
     return hidden();
 }
 
@@ -136,12 +149,15 @@ AoCInstance pcbInductor(uint cell, uint piece, float2 tile, float dim, float tim
 AoCInstance pcbComponent(uint cell, uint piece, float2 tile, float dimFactor, constant Day09VizParams& p) {
     const uint kind = aoc::hash(cell * 7919u + 31u) % 10u;
     const float dim = mix(1.0f, 0.22f, dimFactor);
+
     if (kind < 5u) {
         return pcbChip(piece, tile, dim);
     }
+
     if (kind < 8u) {
         return pcbCapacitor(cell, piece, tile, dim);
     }
+
     return pcbInductor(cell, piece, tile, dim, p.playback.time);
 }
 
@@ -155,11 +171,13 @@ AoCInstance boardBox(uint k, constant Day09VizParams& p) {
         return box(float3(0.0f, -0.5f * kBoardDepth, 0.0f), float3(size.x + 1.4f, kBoardDepth, size.y + 1.4f),
                    float4(kBoard, 1.0f));
     }
+
     if (k == 1u || k == 2u) {
         const float z = (k == 1u ? -0.5f : 0.5f) * (size.y + 0.9f);
 
         return box(float3(0.0f, 0.02f, z), float3(size.x + 1.1f, 0.05f, rim), float4(kBoardRim, 1.0f));
     }
+
     const float x = (k == 3u ? -0.5f : 0.5f) * (size.x + 0.9f);
 
     return box(float3(x, 0.02f, 0.0f), float3(rim, 0.05f, size.y + 1.1f), float4(kBoardRim, 1.0f));
@@ -198,6 +216,7 @@ float2 loopRunState(uint place, constant Day09VizParams& p) {
             heat = max(heat, exp(-dist / 0.008f));
         }
     }
+
     return float2(lit ? 1.0f : 0.0f, heat);
 }
 
@@ -261,6 +280,7 @@ AoCInstance sparkBox(uint k, const device Day09Cut* cuts, constant Day09VizParam
             return box(float3(mid.x, y, mid.y), float3(size), float4(color, 1.0f - flight));
         }
     }
+
     return hidden();
 }
 
@@ -270,6 +290,7 @@ uint labelLength(constant Day09VizParams& p) {
     while (length < DAY09_LABEL_CHARS && ((p.label.text[length / 4u] >> (8u * (length % 4u))) & 0xFFu) != 0u) {
         ++length;
     }
+
     return length;
 }
 
@@ -326,22 +347,26 @@ TraceStyle stylePart1Trace(uint cell, uchar printed, uchar after, float uncertai
                            constant Day09VizParams& p) {
     TraceStyle s = {kCopper, 0.0f, 1.0f, 1.0f};
     const float age = p.playback.time - settledTimes[cell];
+
     if (popcount(uint(printed)) == 1) {
         s.color = kGold;
         s.dim = mix(1.0f, 0.32f, p.playback.part1Dim);
     } else if (isSettled(after) && age >= 0.0f) {
         const float heat = exp(-0.30f * age);
         const float3 warm = mix(kCopper, kAmber, smoothstep(0.0f, 0.42f, heat));
+
         s.color = mix(warm, kHot, smoothstep(0.42f, 1.0f, heat));
         s.lift = 0.65f * exp(-1.4f * age);
         s.widthBoost = 1.0f + 0.45f * exp(-1.8f * age);
         s.dim = mix(1.0f, 0.22f, p.playback.part1Dim);
     } else {
         const float shimmer = 0.85f + 0.15f * sin(p.playback.time * 4.5f + 6.28f * random01(cell));
+
         s.color = kGhost * (1.0f + 1.15f * p.playback.part1Dim * shimmer);
         s.lift = (0.18f + 0.75f * uncertainty) + 0.18f * p.playback.part1Dim * shimmer;
         s.widthBoost = 1.0f + 0.35f * p.playback.part1Dim;
     }
+
     return s;
 }
 
@@ -349,12 +374,15 @@ void applyHeroSpotlight(uint cell, uint previousPath, uint nextPath, constant Da
     if (p.hero.focus <= 0.001f || p.hero.pathRoot == 0xFFFFFFFFu) {
         return;
     }
+
     if (previousPath == p.hero.pathRoot || nextPath == p.hero.pathRoot) {
         s.lift += 0.55f * p.hero.focus;
         s.widthBoost = 1.0f + 0.28f * p.hero.focus;
         const bool isEndpoint = cell == p.hero.cellA || cell == p.hero.cellB;
+
         if (isEndpoint && p.hero.arc > 0.0f) {
             const float warn = 0.5f + 0.5f * sin(p.playback.time * 18.0f);
+
             s.color = mix(s.color, kCrimson, 0.65f * warn * p.hero.arc);
         }
     } else {
@@ -366,11 +394,13 @@ void applyLoopFinale(uint cell, const device uint* order, constant Day09VizParam
     if (p.board.loopLength == 0u || p.playback.time < p.playback.pulseStart) {
         return;
     }
+
     const uint place = order[cell];
     const float2 ham = loopRunState(place, p);
     const float loopHue = fract(float(place) / float(p.board.loopLength));
     const float3 ribbon = hueColor(loopHue, 0.92f, 1.05f);
     const float wave = 0.16f * sin(loopHue * 18.8495f - p.playback.time * 3.0f);
+
     if (ham.x > 0.0f) {
         s.color = mix(ribbon, kHot, 0.85f * ham.y);
         s.lift = max(s.lift, 0.10f + 0.12f * (0.5f + 0.5f * wave) + 0.55f * ham.y);
@@ -388,11 +418,14 @@ TraceStyle stylePart2Trace(uint cell, uint cellCount, uint prevIdx, uint nextIdx
     const uint nextPath = pathRoots[nextIdx * cellCount + cell];
     TraceStyle s = {mix(pathColor(previousPath), pathColor(nextPath), blend), 0.55f * uncertainty * (1.0f - solid),
                     1.0f, 1.0f};
+
     if (previousPath != nextPath && blend > 0.0f) {
         const float mergeFlash = sin(M_PI_F * blend);
+
         s.color = mix(s.color, kHot, 0.55f * mergeFlash);
         s.lift += 0.25f * mergeFlash;
     }
+
     applyHeroSpotlight(cell, previousPath, nextPath, p, s);
     applyLoopFinale(cell, order, p, s);
     return s;
@@ -403,12 +436,15 @@ AoCInstance overlayBox(uint i, uint boardStart, uint arcStart, uint sparkStart, 
     if (i < arcStart) {
         return boardBox(i - boardStart, p);
     }
+
     if (i < sparkStart) {
         return heroArcBead(i - arcStart, p);
     }
+
     if (i < labelStart) {
         return sparkBox(i - sparkStart, cuts, p);
     }
+
     return i < labelEnd ? labelBox(i - labelStart, p) : hidden();
 }
 
@@ -420,14 +456,17 @@ AoCInstance traceGeometry(uint piece, uint side, float2 tile, float share, float
     const float traceH = mix(0.06f, 0.15f, solid);
     const float traceW = 0.32f * mix(mix(0.62f, 1.0f, share), 1.0f, solid) * s.widthBoost;
     const float y = 0.5f * traceH + s.lift;
+
     if (piece == 0u) {
         return box(float3(tile.x, y, tile.y), float3(traceW, traceH, traceW), float4(finalColor, alpha));
     }
+
     const float2 directions[4] = {float2(0.0f, -1.0f), float2(1.0f, 0.0f), float2(0.0f, 1.0f), float2(-1.0f, 0.0f)};
     const float2 direction = directions[side];
     const float length = max(0.5f - 0.5f * traceW, 0.05f);
     const float2 center = tile + direction * (0.5f * traceW + 0.5f * length);
     const float2 extent = abs(direction) * length + (1.0f - abs(direction)) * traceW;
+
     return box(float3(center.x, y, center.y), float3(extent.x, traceH, extent.y), float4(finalColor, alpha));
 }
 
@@ -454,9 +493,11 @@ AoCInstance traceGeometry(uint piece, uint side, float2 tile, float share, float
     const uint piece = i % DAY09_CELL_BOXES;
     const float2 tile = cellWorld(cell, params);
     const uchar printed = board[cell];
+
     if ((printed & DAY09_OBSTRUCTION) != 0) {
         const float obsDim =
             params.board.part == 2u ? max(params.hero.focus * 0.7f, 0.0f) : params.playback.part1Dim * 0.35f;
+
         out[i] = pcbComponent(cell, piece, tile, obsDim, params);
         return;
     }
@@ -469,6 +510,7 @@ AoCInstance traceGeometry(uint piece, uint side, float2 tile, float share, float
     const uchar before = partFrames[prevIdx * cellCount + cell];
     const uchar after = partFrames[nextIdx * cellCount + cell];
     const float share = mix(weight(before, side), weight(after, side), blend);
+
     if (share <= 0.0f) {
         out[i] = hidden();
         return;
@@ -482,5 +524,6 @@ AoCInstance traceGeometry(uint piece, uint side, float2 tile, float share, float
         params.board.part == 1u
             ? stylePart1Trace(cell, printed, after, uncertainty, settledTimes, params)
             : stylePart2Trace(cell, cellCount, prevIdx, nextIdx, blend, solid, uncertainty, pathRoots, order, params);
+
     out[i] = traceGeometry(piece, side, tile, share, solid, style, params);
 }

@@ -36,6 +36,7 @@ public final class Day11: Solution, Sendable {
                 thread (`day11_run`) executes them in order, in 64-bit arithmetic.
                 """
         }
+
         return """
             **Count location IDs by where the program has taken them, all at once.**
 
@@ -64,13 +65,17 @@ public final class Day11: Solution, Sendable {
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
         let lines = input.text.split(whereSeparator: \.isNewline)
+
         guard !lines.isEmpty else { throw SolutionError.malformedInput("empty program") }
+
         program = gpu.buffer(try lines.map(Self.instruction), label: "program")
+
         steps = gpu.buffer(
             uninitializedCount: 2 * program.count,
             of: Day11Step.self,
             label: "steps"
         )
+
         answer = gpu.buffer(count: 1, of: Int64.self, label: "answer")
         run = try gpu.kernel("day11_run")
         countLocations = try gpu.kernel("day11_count_locations")
@@ -78,10 +83,13 @@ public final class Day11: Solution, Sendable {
 
     private static func instruction(_ line: Substring) throws -> Day11Instruction {
         let words = line.split(separator: " ")
+
         guard words.count == 5 || words.count == 9, words[0] == "acc", words[1] == "=" else {
             throw SolutionError.malformedInput("not an instruction: '\(line)'")
         }
+
         var instruction = Day11Instruction()
+
         switch (words[2], words[3], words[4]) {
         case ("acc", "+", let operand):
             instruction.sign = 1
@@ -94,14 +102,17 @@ public final class Day11: Solution, Sendable {
         default:
             throw SolutionError.malformedInput("not an instruction: '\(line)'")
         }
+
         if words.count == 9 {
             switch (words[5], words[6], words[7]) {
             case ("if", "acc", "<"): instruction.condition = DAY11_IF_LESS
             case ("if", "acc", ">"): instruction.condition = DAY11_IF_MORE
             default: throw SolutionError.malformedInput("not a condition: '\(line)'")
             }
+
             instruction.limit = Int64(try Parse.int(words[8]))
         }
+
         return instruction
     }
 
@@ -119,6 +130,7 @@ public final class Day11: Solution, Sendable {
                 .value(params)
             )
         }
+
         return "\(answer[0])"
     }
 
@@ -133,6 +145,7 @@ public final class Day11: Solution, Sendable {
                 .value(params)
             )
         }
+
         return "\(answer[0])"
     }
 }

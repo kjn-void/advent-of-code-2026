@@ -38,6 +38,7 @@ typedef struct Example03Params {
     uint32_t padding;
     uint64_t target;  ///< Rocks to drop.
 } Example03Params;
+
 AOC_ASSERT_SIZE(Example03Params, 24);
 
 /// Cycle-detection key of the chamber after one rock: next rock type (the rock count mod
@@ -47,6 +48,7 @@ typedef struct Example03Key {
     uint32_t jetIndex;
     uint32_t rows;  ///< Contour rows, at most `EXAMPLE03_CONTOUR_ROWS`.
 } Example03Key;
+
 AOC_ASSERT_SIZE(Example03Key, 16);
 
 /// Result of `example03_height`.
@@ -57,6 +59,7 @@ typedef struct Example03Answer {
     uint32_t cycleLength;  ///< ...this many rocks later.
     uint64_t height;       ///< Tower height after `target` rocks: the answer.
 } Example03Answer;
+
 AOC_ASSERT_SIZE(Example03Answer, 24);
 
 /// Total instance slots rendered each frame:
@@ -70,6 +73,7 @@ typedef struct Example03Cell {
     uint32_t rockIndex;  ///< 0-based rock index, or EXAMPLE03_NONE if empty.
     uint32_t shape;      ///< 0..4 rock shape.
 } Example03Cell;
+
 AOC_ASSERT_SIZE(Example03Cell, 8);
 
 /// Recorded fall path step for a rock (one jet push + optional drop).
@@ -79,6 +83,7 @@ typedef struct Example03FallStep {
     int32_t jetDir;       ///< -1 for '<', +1 for '>'.
     uint32_t blocked;     ///< 1 if the jet push hit a wall or settled rock.
 } Example03FallStep;
+
 AOC_ASSERT_SIZE(Example03FallStep, 16);
 
 /// Metadata for one simulated rock.
@@ -90,6 +95,7 @@ typedef struct Example03RockInfo {
     uint32_t fallOffset;   ///< Start index in the flat fall-steps buffer.
     uint32_t fallCount;    ///< Number of jet+drop iterations until landing.
 } Example03RockInfo;
+
 AOC_ASSERT_SIZE(Example03RockInfo, 24);
 
 /// `Example03VizCycle.flags` bits.
@@ -102,6 +108,7 @@ typedef struct Example03VizCounter {
     float impactAge;          ///< 0..1 right after landing or during jump pulse.
     float popAmount;          ///< 0..1 milestone/jump pop scale driver.
 } Example03VizCounter;
+
 AOC_ASSERT_SIZE(Example03VizCounter, 24);
 
 /// Visible chamber window and settled rock slice.
@@ -111,6 +118,7 @@ typedef struct Example03VizWindow {
     uint32_t windowBottom;  ///< Lowest chamber row currently shown.
     uint32_t settledCount;  ///< Number of simulated rocks visible as settled in the tower.
 } Example03VizWindow;
+
 AOC_ASSERT_SIZE(Example03VizWindow, 16);
 
 /// Active falling rock and camera timing.
@@ -120,6 +128,7 @@ typedef struct Example03VizMotion {
     float cameraY;        ///< World Y of the camera focus.
     float time;           ///< Elapsed seconds for subtle lava shimmer.
 } Example03VizMotion;
+
 AOC_ASSERT_SIZE(Example03VizMotion, 16);
 
 /// Part 2 detected cycle bands and warp-jump state.
@@ -129,6 +138,7 @@ typedef struct Example03VizCycle {
     uint32_t flags;   ///< EXAMPLE03_VIZ_* bitmask.
     uint32_t pad;
 } Example03VizCycle;
+
 AOC_ASSERT_SIZE(Example03VizCycle, 16);
 
 /// Per-frame parameters for `example03_instances`.
@@ -138,6 +148,7 @@ typedef struct Example03VizParams {
     Example03VizMotion motion;
     Example03VizCycle cycle;
 } Example03VizParams;
+
 AOC_ASSERT_SIZE(Example03VizParams, 72);
 
 #endif  // EXAMPLE03_TYPES_H

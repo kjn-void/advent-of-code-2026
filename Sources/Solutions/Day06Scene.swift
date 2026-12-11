@@ -23,6 +23,7 @@ final class Day06Scene: VisualizationScene {
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 1.0, distanceScale: 0.75) }
     var stepCount: Int { stepCount(part: 1) }
     var preferredStepsPerSecond: Double { 1 }
+
     func stepCount(part: Int) -> Int {
         Int(
             (part == 1 ? params.timeline.middleLands + 3 : params.timeline.revealStart + 3.5)
@@ -49,6 +50,7 @@ final class Day06Scene: VisualizationScene {
     private let corners: Int
 
     typealias Anchor = (id: UInt32, x: Int32, y: Int32)
+
     /// The solved grid and the order its pieces go in.
     struct Jigsaw {
         let cells: [(row: Int, col: Int)]
@@ -66,15 +68,18 @@ final class Day06Scene: VisualizationScene {
         let middle = try solution.part1()
         let located = Self.locate(solution)
         let result = solution.result[0]
+
         answers = (middle, located?.answer)
         anchors = located?.anchors ?? []
         target = located?.target ?? 0
 
         let (cells, side) = Self.cells(solution: solution, result: result)
         let lights = cells.count
+
         rings = cells.map { min($0.row, $0.col, side - $0.row, side - $0.col) }
         corners = cells.filter { Self.isCorner($0, side: side) }.count
         order = Self.jigsawOrder(cells: cells, rings: rings, side: side)
+
         pace = Pace([
             .init(items: corners, stepsPerItem: 0.7),
             .init(items: 4 * side - corners, stepsPerItem: 0.05),
@@ -86,12 +91,15 @@ final class Day06Scene: VisualizationScene {
         let pileWidth = Float(side + 1) * 0.75
         let jigsaw = Jigsaw(cells: cells, side: side, order: order, rings: rings, pace: pace)
         let placed = Self.pieces(jigsaw, ids: solution.ids.array, located: located)
+
         pieces = gpu.buffer(placed, label: "pieces")
         let edges = Self.wires(solution: solution)
+
         wires = gpu.buffer(edges.isEmpty ? [SIMD2(0, 0)] : edges, label: "wires")
 
         var params = Self.params(placed, wires: edges.count, side: side, middle: middle)
         let planeLines = Self.plane(params: &params, result: result, located: located)
+
         lines = gpu.buffer(planeLines.isEmpty ? [Day06Line()] : planeLines, label: "lines")
         self.params = params
 
@@ -99,8 +107,10 @@ final class Day06Scene: VisualizationScene {
             lights + edges.count + Int(DAY06_BOARD) + Int(DAY06_LABEL_CHARS) * 35
             + Int(DAY06_ANCHORS)
             + Int(DAY06_MAX_LINES) * (1 + Int(DAY06_TICK_CHARS) * 35)
+
         instances = gpu.buffer(count: count, of: AoCInstance.self, label: "day06 instances")
         pipeline = try gpu.kernel("day06_instances")
+
         bounds = SceneBounds(
             min: SIMD3(-half - 1.5, 0, -half - 2.5),
             max: SIMD3(half + 3 + pileWidth, 2, half + 1.5)
@@ -114,13 +124,16 @@ final class Day06Scene: VisualizationScene {
         middle: String
     ) -> Day06VizParams {
         var params = Day06VizParams()
+
         params.board.lights = UInt32(placed.count)
         params.board.wires = UInt32(wires)
         params.board.maxRing = UInt32(max(side / 2, 1))
         params.board.middle = UInt32(placed.firstIndex { $0.flags & DAY06_MIDDLE != 0 } ?? 0)
+
         params.board.target = UInt32(
             placed.firstIndex { $0.flags & DAY06_TARGET != 0 } ?? placed.count
         )
+
         params.board.halfSide = Float(side) / 2
         params.labels.middleText = SceneUtil.pack(middle)
         params.timeline.middleLands =
@@ -137,6 +150,7 @@ final class Day06Scene: VisualizationScene {
                 return (target, anchors, answer)
             }
         }
+
         return nil
     }
 
@@ -150,12 +164,15 @@ final class Day06Scene: VisualizationScene {
         let side = Int(result.grid.side)
         let distance = solution.distance.array
         let neighborRow = Int(result.grid.neighborCorner) * lights
+
         let cells = (0..<lights)
             .map { light in
                 let a = Int(distance[light])
                 let b = Int(distance[neighborRow + light])
+
                 return (row: (a + b - side) / 2, col: (a - b + side) / 2)
             }
+
         return (cells, side)
     }
 
@@ -172,30 +189,39 @@ final class Day06Scene: VisualizationScene {
         let (cells, side, order, rings, pace) = (
             jigsaw.cells, jigsaw.side, jigsaw.order, jigsaw.rings, jigsaw.pace
         )
+
         let half = Float(side) / 2
         let pileWidth = Float(side + 1) * 0.75
         var placed = [Day06Piece](repeating: Day06Piece(), count: cells.count)
+
         for (rank, light) in order.enumerated() {
             let isMiddle = rank == cells.count - 1
             var piece = Day06Piece()
+
             piece.board = SIMD2(Float(cells[light].row) - half, Float(cells[light].col) - half)
+
             piece.pile = SIMD3(
                 half + 2.5 + pileWidth * SceneUtil.random(light, 0),
                 0.12 + 1.1 * SceneUtil.random(light, 1) * SceneUtil.random(light, 2),
                 -half + Float(side) * SceneUtil.random(light, 3)
             )
+
             piece.start = Float(leadIn + pace.start(of: rank))
             piece.flight = Float(isMiddle ? 1.6 : min(max(pace.stepsPerItem(rank) * 5, 0.45), 1.4))
             piece.ring = UInt32(rings[light])
             piece.flags = isMiddle ? DAY06_MIDDLE : 0
+
             if let located, ids[light] == located.target {
                 piece.flags |= DAY06_TARGET
             }
+
             for (k, anchor) in (located?.anchors ?? []).enumerated() where ids[light] == anchor.id {
                 piece.flags |= DAY06_ANCHOR_0 << UInt32(k)
             }
+
             placed[light] = piece
         }
+
         return placed
     }
 
@@ -203,6 +229,7 @@ final class Day06Scene: VisualizationScene {
     nonisolated static func wires(solution: Day06) -> [SIMD2<UInt32>] {
         let offsets = solution.offsets.array
         let neighbors = solution.neighbors.array
+
         return (0..<solution.ids.count)
             .flatMap { light in
                 (Int(offsets[light])..<Int(offsets[light + 1]))
@@ -221,11 +248,15 @@ final class Day06Scene: VisualizationScene {
         -> [Day06Line]
     {
         var planeLines: [Day06Line] = []
+
         params.timeline.flipStart = Float(leadIn)
+
         if let located {
             planeLines = applyLocatedPlane(params: &params, result: result, located: located)
         }
+
         let flipped = params.transform.flags & DAY06_TRANSFORM_FLIPPED != 0
+
         params.timeline.turnStart = params.timeline.flipStart + (flipped ? 2.5 : 0)
         params.timeline.settleStart =
             params.timeline.turnStart
@@ -241,16 +272,19 @@ final class Day06Scene: VisualizationScene {
         located: Located
     ) -> [Day06Line] {
         let (first, second) = gridBasis(orientation: result.grid.orientation)
+
         params.transform.flags =
             first.x * second.y - second.x * first.y < 0 ? DAY06_TRANSFORM_FLIPPED : 0
         params.transform.turn = atan2(Float(first.y), Float(first.x))
         let spacing = Float(result.grid.spacing)
+
         params.transform.spacing = spacing
         let center =
             SIMD2<Float>(Float(result.grid.offsetX), Float(result.grid.offsetY))
             + spacing * params.board.halfSide
             * SIMD2(Float(first.x + second.x), Float(first.y + second.y))
         let pegs = located.anchors.map { SIMD2(Float($0.x), Float($0.y)) - center }
+
         params.transform.pegs = (pegs[0], pegs[1], pegs[2])
         params.labels.targetText = SceneUtil.pack(located.answer)
         return gridCoordinateLines(center: center, reach: spacing * params.board.halfSide + 6)
@@ -263,6 +297,7 @@ final class Day06Scene: VisualizationScene {
         let mirror = SIMD2<Int32>(orientation & 2 != 0 ? -1 : 1, orientation & 4 != 0 ? -1 : 1)
         let first = SIMD2<Int32>(swapAxes ? 0 : 1, swapAxes ? 1 : 0) &* mirror
         let second = SIMD2<Int32>(swapAxes ? 1 : 0, swapAxes ? 0 : 1) &* mirror
+
         return (first, second)
     }
 
@@ -271,12 +306,16 @@ final class Day06Scene: VisualizationScene {
         reach: Float
     ) -> [Day06Line] {
         var lines: [Day06Line] = []
+
         for (axis, alongZ) in [(0, UInt32(1)), (1, UInt32(0))] {
             let low = Int(((center[axis] - reach) / 10).rounded(.up))
             let high = Int(((center[axis] + reach) / 10).rounded(.down))
+
             for tick in stride(from: low, through: high, by: 1)
+
             where lines.count < Int(DAY06_MAX_LINES) {
                 let text = SceneUtil.pack(String(tick * 10).prefix(Int(DAY06_TICK_CHARS)))
+
                 lines.append(
                     Day06Line(
                         text: text,
@@ -287,6 +326,7 @@ final class Day06Scene: VisualizationScene {
                 )
             }
         }
+
         return lines
     }
 
@@ -299,6 +339,7 @@ final class Day06Scene: VisualizationScene {
         func walk(_ cell: (row: Int, col: Int), ring: Int) -> Int {
             let length = side - 2 * ring  // steps along one side of this ring
             let far = side - ring
+
             switch true {
             case cell.row == ring: return cell.col - ring
             case cell.col == far: return length + cell.row - ring
@@ -306,21 +347,26 @@ final class Day06Scene: VisualizationScene {
             default: return 3 * length + far - cell.row
             }
         }
+
         return cells.indices.sorted { a, b in
             let keyA = (
                 rings[a], isCorner(cells[a], side: side) ? 0 : 1, walk(cells[a], ring: rings[a])
             )
+
             let keyB = (
                 rings[b], isCorner(cells[b], side: side) ? 0 : 1, walk(cells[b], ring: rings[b])
             )
+
             return keyA < keyB
         }
     }
 
     func update(_ frame: FrameContext) throws {
         var params = params
+
         params.board.part = UInt32(frame.part)
         params.timeline.time = Float(frame.step) + frame.progress
+
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
@@ -336,20 +382,24 @@ final class Day06Scene: VisualizationScene {
 
     func caption(step: Int, part: Int) -> String {
         let time = Double(step) + 0.5
+
         return part == 1 ? jigsawCaption(time: time) : placingCaption(time: Float(time))
     }
 
     private func jigsawCaption(time: Double) -> String {
         let lights = order.count
         let ending = "the last piece is the middle: light \(answers.middle)"
+
         guard time >= Self.leadIn, let (rank, _) = pace.item(at: time - Self.leadIn) else {
             return time < Self.leadIn
                 ? "\(lights) loose pieces: the corners have 2 wires, the edges 3, the rest 4"
                 : ending
         }
+
         let ring = rings[order[rank]]
         let frame = rings.filter { $0 == 0 }.count
         let maxRing = params.board.maxRing
+
         switch true {
         case rank < corners: return "the frame: corner \(rank + 1) of \(corners), two wires each"
         case ring == 0: return "the frame: edge piece \(rank - corners + 1) of \(frame - corners)"
@@ -362,9 +412,11 @@ final class Day06Scene: VisualizationScene {
         guard let answer = answers.target else {
             return "light \(Day06.target) isn't in this input"
         }
+
         let pegs = anchors.map { "\($0.id) → \($0.x),\($0.y)" }.joined(separator: "   ")
         let degrees = Int((params.transform.turn * 180 / .pi).rounded())
         let anchorIDs = anchors.map { "\($0.id)" }.joined(separator: ", ")
+
         switch t {
         case ..<params.timeline.flipStart:
             return "the finished board; its lights must land on the pegs: \(pegs)"

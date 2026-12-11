@@ -27,5 +27,6 @@ using namespace metal;
     if (i >= params.count) {
         return;
     }
+
     aoc::atomicAdd64(total, ulong(values[i]));
 }

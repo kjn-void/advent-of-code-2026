@@ -37,6 +37,7 @@ public struct OrbitCamera: Sendable {
     /// fixed views of flat or wide content, where fitting the bounding sphere wastes most of the view.
     public mutating func fit(_ bounds: SceneBounds, view: CameraView, aspect: Float) {
         let safeAspect = max(aspect, 1e-4)
+
         frame(bounds, view: view, aspect: safeAspect)
         let toCamera = SIMD3<Float>(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
         let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), toCamera))
@@ -44,26 +45,31 @@ public struct OrbitCamera: Sendable {
         let tanY = tan(fieldOfView * 0.5)
         let tanX = tanY * safeAspect
         var needed: Float = 0
+
         for corner in 0..<8 {
             let point = SIMD3(
                 corner & 1 == 0 ? bounds.min.x : bounds.max.x,
                 corner & 2 == 0 ? bounds.min.y : bounds.max.y,
                 corner & 4 == 0 ? bounds.min.z : bounds.max.z
             )
+
             let offset = point - bounds.center
             let depth = simd_dot(offset, toCamera)
+
             needed = max(
                 needed,
                 abs(simd_dot(offset, right)) / tanX + depth,
                 abs(simd_dot(offset, up)) / tanY + depth
             )
         }
+
         distance = max(needed * view.distanceScale, 0.5)
     }
 
     /// Distance at which a sphere of `radius` around the target just fits a view `aspect` wide.
     public func fittingDistance(radius: Float, aspect: Float) -> Float {
         let horizontal = 2 * atan(tan(fieldOfView * 0.5) * max(aspect, 1e-4))
+
         return radius / sin(min(fieldOfView, horizontal) * 0.5)
     }
 
@@ -81,6 +87,7 @@ public struct OrbitCamera: Sendable {
         isFollowing = false
         let (right, up) = basis
         let scale = distance * 0.0015
+
         target += (-right * dx + up * dy) * scale
     }
 
@@ -95,22 +102,28 @@ public struct OrbitCamera: Sendable {
         guard isFollowing else {
             return
         }
+
         let amount = min(max(amount, 0), 1)
+
         target += (focus - target) * amount
+
         if let radius {
             let goal = max(fittingDistance(radius: radius, aspect: aspect) * zoomBias, 0.5)
+
             distance += (goal - distance) * amount
         }
     }
 
     public var position: SIMD3<Float> {
         let dir = SIMD3<Float>(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
+
         return target + dir * distance
     }
 
     public func viewProjection(aspect: Float) -> simd_float4x4 {
         let near = max(distance * 0.01, 0.05)
         let far = distance * 4 + 1000
+
         return Self.perspective(fovY: fieldOfView, aspect: aspect, near: near, far: far)
             * Self.lookAt(eye: position, target: target, up: SIMD3(0, 1, 0))
     }
@@ -118,6 +131,7 @@ public struct OrbitCamera: Sendable {
     private var basis: (SIMD3<Float>, SIMD3<Float>) {
         let forward = simd_normalize(target - position)
         let right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
+
         return (right, simd_cross(right, forward))
     }
 
@@ -125,6 +139,7 @@ public struct OrbitCamera: Sendable {
         let z = simd_normalize(eye - target)
         let x = simd_normalize(simd_cross(up, z))
         let y = simd_cross(z, x)
+
         return simd_float4x4(
             columns: (
                 SIMD4(x.x, y.x, z.x, 0),
@@ -140,6 +155,7 @@ public struct OrbitCamera: Sendable {
         let y = 1 / tan(fovY * 0.5)
         let x = y / aspect
         let z = far / (near - far)
+
         return simd_float4x4(
             columns: (
                 SIMD4(x, 0, 0, 0),

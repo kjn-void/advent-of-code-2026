@@ -33,6 +33,7 @@ extension Day11Instruction {
     /// "10,237 - acc".
     var body: String {
         let value = Day11Replay.grouped(operand)
+
         return mirrors ? "\(value) - acc" : "acc + \(value)"
     }
 
@@ -41,7 +42,9 @@ extension Day11Instruction {
         guard isConditional else {
             return ""
         }
+
         let sign = condition == DAY11_IF_LESS ? "<" : ">"
+
         return "if acc \(sign) \(Day11Replay.grouped(limit))"
     }
 }
@@ -61,6 +64,7 @@ struct Day11Stacks {
     /// The count at and after each step.
     private var levels: [Int64] {
         var level = leftmost
+
         return steps.map { step in
             level += step.delta
             return level
@@ -74,11 +78,13 @@ struct Day11Stacks {
     func counts(at accumulators: [Int64]) -> [Int64] {
         var next = 0
         var level = leftmost
+
         return accumulators.map { acc in
             while next < steps.count, steps[next].position <= acc {
                 level += steps[next].delta
                 next += 1
             }
+
             return level
         }
     }
@@ -91,16 +97,19 @@ struct Day11Stacks {
         }
 
         var changes = steps.map { instruction.applies(to: $0.position) ? moved($0) : $0 }
+
         if let cut = instruction.cut {
             let level = counts(at: [cut - 1])[0]
             let lower = Step(position: cut, delta: -level)
             let upper = Step(position: cut, delta: level)
+
             changes +=
                 instruction.condition == DAY11_IF_LESS
                 ? [moved(lower), upper] : [lower, moved(upper)]
         }
 
         var result = Self()
+
         result.leftmost = leftmost(after: instruction)
         result.steps =
             changes.reduce(into: [Int64: Int64]()) { $0[$1.position, default: 0] += $1.delta }
@@ -114,6 +123,7 @@ struct Day11Stacks {
         guard instruction.mirrors else {
             return leftmost
         }
+
         switch instruction.condition {
         case DAY11_IF_LESS: return 0
         case DAY11_IF_MORE: return leftmost + rightmost
@@ -137,21 +147,28 @@ struct Day11Replay {
         self.program = program
         var accumulators = [item]
         var stacks = [Day11Stacks()]
+
         for instruction in program {
             let acc = accumulators[accumulators.count - 1]
+
             accumulators.append(
                 instruction.applies(to: acc) ? instruction.moved(acc) : acc
             )
+
             stacks.append(stacks[stacks.count - 1].after(instruction))
         }
+
         self.accumulators = accumulators
         self.stacks = stacks
 
         var live = [item...item]
+
         for instruction in program.reversed() {
             let after = live[live.count - 1]
+
             live.append(Self.origins(of: after, under: instruction) ?? after)
         }
+
         self.live = live.reversed()
     }
 
@@ -163,20 +180,26 @@ struct Day11Replay {
         let ends = [
             instruction.origin(of: range.lowerBound), instruction.origin(of: range.upperBound),
         ]
+
         let mirrored = min(ends[0], ends[1])...max(ends[0], ends[1])
+
         guard let cut = instruction.cut else {
             return mirrored
         }
+
         let lowerMoves = instruction.condition == DAY11_IF_LESS
+
         let found = [
             below(cut, in: lowerMoves ? mirrored : range),
             above(cut, in: lowerMoves ? range : mirrored),
         ]
         .compactMap(\.self)
+
         guard let low = found.map(\.lowerBound).min(), let high = found.map(\.upperBound).max()
         else {
             return nil
         }
+
         return low...high
     }
 
@@ -200,9 +223,11 @@ struct Day11Replay {
         let units: [(size: Int64, name: String)] = [
             (1_000_000_000_000, "T"), (1_000_000_000, "B"), (1_000_000, "M"), (1000, "K"),
         ]
+
         guard value != 0, let unit = units.first(where: { value.isMultiple(of: $0.size) }) else {
             return grouped(value)
         }
+
         return grouped(value / unit.size) + unit.name
     }
 }

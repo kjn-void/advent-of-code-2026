@@ -14,6 +14,7 @@ extension Day07: Visualizable {
         var parser = Day07InstructionParser(text: input.text)
         let parsed = try parser.parse()
         let solution = try Day07(parsed: parsed, parser: parser, gpu: gpu)
+
         return try Day07Scene(solution: solution, names: parser.names)
     }
 }
@@ -26,6 +27,7 @@ final class Day07Scene: VisualizationScene {
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 0.95, distanceScale: 0.62) }
     var preferredStepsPerSecond: Double { 1 }
     var stepCount: Int { stepCount(part: 1) }
+
     func stepCount(part: Int) -> Int { Int(maps[part - 1].timeline.end.rounded(.up)) }
 
     /// One per part.
@@ -46,11 +48,14 @@ final class Day07Scene: VisualizationScene {
 
     nonisolated init(solution: Day07, names: [String]) throws {
         let gpu = solution.gpu
+
         self.names = names
         shovel = try solution.part1()
         rules = solution.rules.array
         let solved = Self.solve(solution, rules: rules)
+
         barrel = try? solution.part2()
+
         let maps = [
             Day07Map(around: Int(solution.shovel), solved: solved, floating: false),
             Day07Map(
@@ -59,31 +64,40 @@ final class Day07Scene: VisualizationScene {
                 floating: solution.barrel != nil
             ),
         ]
+
         self.maps = maps
 
         // Both parts' maps share the buffers, part 2's after part 1's.
         let firstNode = UInt32(maps[0].nodes.count)
         let firstArm = UInt32(maps[0].arms.count)
+
         nodes = gpu.buffer(maps[0].nodes + maps[1].nodes, label: "nodes")
+
         arms = gpu.buffer(
             maps[0].arms + maps[1].arms.map { Self.moved($0, by: firstNode) },
             label: "arms"
         )
+
         beads = gpu.buffer(
             maps[0].beads
                 + maps[1].beads.map { Day07Bead(arm: $0.arm + firstArm, along: $0.along) },
             label: "beads"
         )
+
         frames = gpu.buffer(maps[1].frames, label: "keyframes")
+
         let tags = [
             Self.letters(maps[0], names: names, firstNode: 0),
             Self.letters(maps[1], names: names, firstNode: firstNode),
         ]
+
         letters = gpu.buffer(tags[0] + tags[1], label: "letters")
+
         var params = [
             Self.params(maps[0], part: 1, after: nil, label: shovel),
             Self.params(maps[1], part: 2, after: maps[0], label: barrel),
         ]
+
         params[0].ranges.letterCount = UInt32(tags[0].count)
         params[1].ranges.letterFirst = UInt32(tags[0].count)
         params[1].ranges.letterCount = UInt32(tags[1].count)
@@ -94,6 +108,7 @@ final class Day07Scene: VisualizationScene {
             of: AoCInstance.self,
             label: "instances"
         )
+
         pipeline = try gpu.kernel("day07_instances")
     }
 
@@ -103,6 +118,7 @@ final class Day07Scene: VisualizationScene {
             Int(DAY07_GROUND_WIDTH * DAY07_GROUND_DEPTH + DAY07_PRIZE_BOXES)
             + Int(DAY07_CROSS_ARMS * DAY07_CROSS_BEADS + DAY07_FOUNTAIN)
             + 2 + Int(DAY07_LABEL_CHARS) * 35
+
         let varying =
             params.map {
                 Int(
@@ -111,12 +127,14 @@ final class Day07Scene: VisualizationScene {
                 )
             }
             .max() ?? 0
+
         return fixed + varying
     }
 
     /// `arm` with its nodes' indices shifted by `offset`.
     nonisolated static func moved(_ arm: Day07Arm, by offset: UInt32) -> Day07Arm {
         var arm = arm
+
         arm.a += offset
         arm.b += offset
         arm.target += offset
@@ -130,6 +148,7 @@ final class Day07Scene: VisualizationScene {
         let positions = solution.positions.array
         let rounds = solution.knownAt.array.map { $0 == .max ? nil : Int($0) }
         let solvedAll = solution.barrel != nil ? (try? Self.solveAll(solution)) : nil
+
         let exact = rounds.indices.map { location -> SIMD2<Double>? in
             if rounds[location] != nil {
                 return SIMD2(
@@ -137,8 +156,10 @@ final class Day07Scene: VisualizationScene {
                     Double(positions[2 * location + 1])
                 )
             }
+
             return solvedAll?[location]
         }
+
         return Day07Map.Solved(rules: rules, rounds: rounds, exact: exact)
     }
 
@@ -152,6 +173,7 @@ final class Day07Scene: VisualizationScene {
         let pivotRows = gpu.buffer(uninitializedCount: solution.rules.count, of: UInt32.self)
         let pivotOfCol = gpu.buffer(uninitializedCount: locations, of: UInt32.self)
         var activePool = solution.pool
+
         while true {
             try gpu.run("Day07 solve all") { encoder in
                 encoder.dispatch(
@@ -169,10 +191,14 @@ final class Day07Scene: VisualizationScene {
                     .value(solution.params(goal: 0, poolCapacity: activePool.count))
                 )
             }
+
             if solution.result[0].overflow == 0 { break }
+
             activePool = gpu.buffer(uninitializedCount: activePool.count * 2, of: Day07Entry.self)
         }
+
         let (coords, pinned) = (allPositions.array, allPinned.array)
+
         return (0..<locations)
             .map { loc in
                 pinned[loc] != 0
@@ -189,6 +215,7 @@ final class Day07Scene: VisualizationScene {
         map.members.enumerated()
             .flatMap { node, location in
                 let name = Array(names[location].utf8)
+
                 return name.enumerated()
                     .map { index, character in
                         Day07Letter(
@@ -208,6 +235,7 @@ final class Day07Scene: VisualizationScene {
         label: String?
     ) -> Day07VizParams {
         var params = Day07VizParams()
+
         params.goal.part = part
         params.ranges.nodeFirst = UInt32(first?.nodes.count ?? 0)
         params.ranges.nodeCount = UInt32(map.nodes.count)
@@ -225,7 +253,9 @@ final class Day07Scene: VisualizationScene {
 
     func update(_ frame: FrameContext) throws {
         var params = params[frame.part == 2 ? 1 : 0]
+
         params.timeline.time = Float(frame.step) + frame.progress
+
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
@@ -247,9 +277,11 @@ final class Day07Scene: VisualizationScene {
         let map = maps[part == 2 ? 1 : 0]
         let time = Float(step) + 0.5
         let vents = map.placedByRound.first?.count ?? 0
+
         if part == 2, barrel == nil {
             return "this input does not say where X is"
         }
+
         switch time {
         case ..<Day07Timeline.leadIn:
             return "\(map.nodes.count) locations, and only \(vents) come with coordinates"
@@ -271,24 +303,30 @@ final class Day07Scene: VisualizationScene {
         guard round > 1 else {
             return "round 1: the locations with coordinates erupt"
         }
+
         let new = map.placedByRound[round - 1]
         let known = map.placedByRound.prefix(round).reduce(0) { $0 + $1.count }
         let progress = "\(known) of \(map.nodes.count) known"
+
         if new.count == 1, let sentence = sentence(placing: new[0]) {
             return "round \(round): \(sentence)   (\(progress))"
         }
+
         return "round \(round): the lava reaches \(new.count) more locations   (\(progress))"
     }
 
     private func springCaption(_ map: Day07Map, time: Float) -> String {
         let timeline = map.timeline
         let known = map.nodes.count - map.floatingCount
+
         if time < timeline.springStart {
             return
                 "the lava stalls at \(known) of \(map.nodes.count): no rule can place any of the rest"
         }
+
         let progress = (time - timeline.springStart) / Day07Timeline.springs
         let frame = Self.keyframe(at: progress)
+
         return "\(map.springCount) rules pull like springs: \(map.settled[frame]) of "
             + "\(map.pinnedCount) in place, \(map.looseCount) will never be pinned down"
     }
@@ -296,6 +334,7 @@ final class Day07Scene: VisualizationScene {
     /// The keyframe showing at `progress` through the springs (as in Day07Viz.metal).
     static func keyframe(at progress: Float) -> Int {
         let eased = pow(min(max(progress, 0), 1), DAY07_KEYFRAME_EASE)
+
         return min(Int(eased * Float(Day07Map.keyframes)), Day07Map.keyframes)
     }
 
@@ -303,7 +342,9 @@ final class Day07Scene: VisualizationScene {
         guard let rule = rules.first(where: { Int($0.target) == location }) else {
             return nil
         }
+
         let (name, a, b) = (names[location], names[Int(rule.a)], names[Int(rule.b)])
+
         func signed(_ value: Int32) -> String { value < 0 ? "\(value)" : "+\(value)" }
         return rule.a == rule.b
             ? "\(name) is \(signed(rule.offset.x)),\(signed(rule.offset.y)) from \(a)"

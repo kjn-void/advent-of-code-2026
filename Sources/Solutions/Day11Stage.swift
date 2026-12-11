@@ -19,6 +19,7 @@ struct Day11View {
         let spans = (from: 1 / from.scale, to: 1 / to.scale)
         let isZooming = abs(spans.from - spans.to) > 1e-6 * spans.from
         let traveled = isZooming ? (spans.from - 1 / scale) / (spans.from - spans.to) : amount
+
         return Self(center: from.center + (to.center - from.center) * traveled, scale: scale)
     }
 }
@@ -40,6 +41,7 @@ struct Day11Moment {
     init(time: Float, lines: Int) {
         self.time = time
         let position = time - Float(Self.leadIn)
+
         line = min(max(Int(position.rounded(.down)), 0), lines - 1)
         progress = min(max(position - Float(line), 0), 1)
         ended = max(position - Float(lines), 0)
@@ -50,10 +52,12 @@ struct Day11Moment {
     var hasLanded: Bool { progress >= 0.70 }
     /// How far the view has gone to the next line's.
     var panned: Float { simd_smoothstep(0.72, 1, progress) }
+
     /// How strongly the line's condition is shown.
     var highlight: Float {
         simd_smoothstep(0.02, 0.14, progress) - simd_smoothstep(0.70, 0.80, progress)
     }
+
     /// The flash on landing.
     var flash: Float { hasLanded ? exp(-14 * (progress - 0.70)) : 0 }
 }
@@ -75,7 +79,9 @@ struct Day11Stage {
         guard abs(center.x) - size.x / 2 < Self.reach + 4 else {
             return
         }
+
         var instance = AoCInstance()
+
         instance.position = center
         instance.scale = size
         instance.color = color
@@ -89,6 +95,7 @@ struct Day11Stage {
         color: SIMD4<Float> = ink
     ) {
         var label = Day11Label()
+
         label.center = center
         label.color = color
         label.head = SceneUtil.pack(text)
@@ -103,13 +110,16 @@ struct Day11Stage {
     /// The floor, and a ruler along its front edge.
     mutating func aisle(_ view: Day11View) {
         box(SIMD3(0, -0.65, 0.2), SIMD3(2 * Self.reach, 1.3, 6.4), SIMD4(0.045, 0.055, 0.085, 1))
+
         for (tick, isMajor) in Self.ticks(view) {
             let x = view.x(Double(tick))
+
             box(
                 SIMD3(x, 0.02, isMajor ? 2.75 : 3.1),
                 SIMD3(isMajor ? 0.07 : 0.035, 0.06, isMajor ? 1.2 : 0.5),
                 isMajor ? Self.quiet : 0.5 * Self.quiet + SIMD4(0, 0, 0, 0.5)
             )
+
             if isMajor, abs(x) < 14 {
                 text(
                     Day11Replay.short(tick),
@@ -128,13 +138,16 @@ struct Day11Stage {
         let edge = Double(reach) / view.scale
         let first = Int64(((view.center - edge) / Double(minor)).rounded(.up))
         let last = max(Int64(((view.center + edge) / Double(minor)).rounded(.down)), first)
+
         return (first...last).map { ($0 * minor, ($0 * minor).isMultiple(of: spacing)) }
     }
 
     /// The smallest 1, 2 or 5 followed by zeros that is at least `least`.
     static func tickSpacing(for least: Double) -> Int64 {
         var power: Int64 = 1
+
         while Double(power) * 10 < least { power *= 10 }
+
         return [1, 2, 5, 10].map { $0 * power }.first { Double($0) >= least } ?? power * 10
     }
 
@@ -142,14 +155,18 @@ struct Day11Stage {
     mutating func shelves(_ view: Day11View) {
         let levels: [Float] = [1.3, 2.6, 3.9]
         let steel = SIMD4<Float>(0.10, 0.13, 0.20, 1)
+
         for level in levels {
             box(SIMD3(0, level, -2.3), SIMD3(2 * Self.reach, 0.1, 1.2), steel)
         }
+
         for (acc, isMajor) in Self.ticks(view) {
             let x = view.x(Double(acc))
+
             if isMajor {
                 box(SIMD3(x, 2.1, -2.3), SIMD3(0.16, 4.2, 1.3), steel)
             }
+
             for (index, level) in levels.dropLast().enumerated() {
                 parcel(Int(truncatingIfNeeded: acc) &+ index, at: SIMD3(x + 0.45, level, -2.3))
             }
@@ -159,10 +176,13 @@ struct Day11Stage {
     /// One of the other parcels, or an empty place.
     private mutating func parcel(_ number: Int, at place: SIMD3<Float>) {
         let size = 0.25 + 0.45 * SceneUtil.random(number, 0)
+
         guard SceneUtil.random(number, 1) < 0.6 else {
             return
         }
+
         let shade = 0.10 + 0.10 * SceneUtil.random(number, 2)
+
         box(
             place + SIMD3(0, 0.05 + size / 2, 0),
             SIMD3(0.45, size, 0.6),
@@ -180,16 +200,20 @@ struct Day11Stage {
         guard let cut = instruction.cut, strength > 0.01 else {
             return
         }
+
         let x = min(max(view.x(Double(cut) - 0.5), -Self.reach), Self.reach)
         let isLower = instruction.condition == DAY11_IF_LESS
         let range = isLower ? (-Self.reach, x) : (x, Self.reach)
         var tint = color
+
         tint.w = 0.20 * strength
+
         box(
             SIMD3((range.0 + range.1) / 2, 0.06, 0.2),
             SIMD3(max(range.1 - range.0, 0.01), 0.08, 6.2),
             tint
         )
+
         tint.w = 0.35 * strength
         box(SIMD3(x, 1.6, 0), SIMD3(0.06, 3.2, 3.6), tint)
     }
@@ -199,6 +223,7 @@ struct Day11Stage {
     /// The line of the program being run.
     mutating func sign(_ instruction: Day11Instruction, color: SIMD4<Float>) {
         let y: Float = instruction.isConditional ? 9.3 : 8.7
+
         text(instruction.body, at: SIMD3(0, y, -2), pixel: 0.14)
         text(instruction.guardText, at: SIMD3(0, 7.8, -2), pixel: 0.105, color: color)
     }
@@ -206,8 +231,10 @@ struct Day11Stage {
     /// One small box per line of the program along the bottom: what it did, and which one is up.
     mutating func progressBar(_ colors: [SIMD4<Float>], current: Int?) {
         let pitch = 21 / Float(max(colors.count, 1))
+
         for (line, color) in colors.enumerated() {
             let isCurrent = line == current
+
             box(
                 SIMD3((Float(line) + 0.5) * pitch - 10.5, -3.35, 3),
                 SIMD3(0.7 * pitch, isCurrent ? 0.6 : 0.26, 0.1),
@@ -223,12 +250,16 @@ struct Day11Stage {
         let wood = SIMD4<Float>(0.62, 0.36, 0.14, 1)
         let plank = SIMD4<Float>(0.80, 0.52, 0.24, 1)
         let center = base + SIMD3(0, 0.85, 0)
+
         box(center, SIMD3(1.6, 1.6, 1.6), wood)
+
         for side: Float in [-1, 1] {
             box(center + SIMD3(0.72 * side, 0, 0), SIMD3(0.24, 1.74, 1.74), plank)
             box(center + SIMD3(0, 0.72 * side, 0), SIMD3(1.74, 0.24, 1.74), plank)
         }
+
         box(center + SIMD3(0, 0, 0.82), SIMD3(1.2, 0.62, 0.06), SIMD4(0.95, 0.92, 0.82, 1))
+
         text(
             "\(number)",
             at: center + SIMD3(0, 0, 0.88),
@@ -240,18 +271,23 @@ struct Day11Stage {
     /// The hinge the crate swings over, the arm that holds it, and the way it goes.
     mutating func crane(pivot: Float, reach: Float, angle: Float) {
         box(SIMD3(pivot, 0.4, 0), SIMD3(0.3, 0.8, 0.9), Self.folds)
+
         for dot in 1..<24 {
             let place = Self.swing(reach, .pi * Float(dot) / 24)
             let isBehind = .pi * Float(dot) / 24 < angle
+
             box(
                 SIMD3(pivot + place.x, place.y + 0.85, 0),
                 SIMD3(repeating: 0.10),
                 isBehind ? Self.folds : 0.65 * Self.folds + SIMD4(0, 0, 0, 0.35)
             )
         }
+
         let hand = Self.swing(reach, angle)
+
         for link in 1..<14 {
             let along = Float(link) / 14
+
             box(
                 SIMD3(pivot + along * hand.x, 0.8 + along * (hand.y + 0.05), 0),
                 SIMD3(0.14, 0.14, 0.14),

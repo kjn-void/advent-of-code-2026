@@ -12,6 +12,7 @@ struct PlaybackChapterTests {
         let bounds = SceneBounds(min: .zero, max: SIMD3(1, 1, 1))
         let stepCount = 100
         let preferredStepsPerSecond = 7.0
+
         func chapters(part _: Int) -> [Chapter] {
             [
                 Chapter(.intro, start: 0, stepsPerSecond: 10),
@@ -19,6 +20,7 @@ struct PlaybackChapterTests {
                 Chapter(.ending, start: 90, stepsPerSecond: 5),
             ]
         }
+
         func update(_: FrameContext) throws {}
     }
 
@@ -26,7 +28,9 @@ struct PlaybackChapterTests {
         guard GPU.isAvailable else {
             return
         }
+
         let playback = Playback()
+
         playback.reset(for: ChapterScene())
         #expect(playback.chapter?.name == .intro)
         #expect(playback.stepsPerSecond == 7)  // the scene's preferred speed, not the intro's 10
@@ -43,7 +47,9 @@ struct PlaybackChapterTests {
         guard GPU.isAvailable else {
             return
         }
+
         let playback = Playback()
+
         playback.speedOverrides = [.intro: 30, .main: 200]
         playback.reset(for: ChapterScene())
         #expect(playback.stepsPerSecond == 30)
@@ -71,6 +77,7 @@ struct PlaybackChapterTests {
         let instanceCount = 0
         let bounds = SceneBounds(min: .zero, max: SIMD3(1, 1, 1))
         let stepCount = 100
+
         func preferredStepsPerSecond(part: Int) -> Double { part == 1 ? 3 : 30 }
         func update(_: FrameContext) throws {}
     }
@@ -81,7 +88,9 @@ struct PlaybackChapterTests {
         guard GPU.isAvailable else {
             return
         }
+
         let playback = Playback()
+
         playback.reset(for: TwoPartScene(), key: "day 1")
         #expect(playback.stepsPerSecond == 3)
         #expect(playback.preferredStepsPerSecond == 3)

@@ -26,6 +26,7 @@ typedef struct Day05Button {
     uint32_t bDigits;
     uint32_t pad;
 } Day05Button;
+
 AOC_ASSERT_SIZE(Day05Button, 40);
 
 typedef struct Day05Params {
@@ -35,6 +36,7 @@ typedef struct Day05Params {
     uint32_t runLength;      ///< Bitonic stage: length of the runs being merged.
     uint32_t swapDistance;   ///< Bitonic step: compare-exchange distance.
 } Day05Params;
+
 AOC_ASSERT_SIZE(Day05Params, 20);
 
 /// What `day05_sum_distinct` leaves for the CPU: the sum of distinct values as two 64-bit halves
@@ -45,6 +47,7 @@ typedef struct Day05Result {
     uint32_t overflow;
     uint32_t pad;
 } Day05Result;
+
 AOC_ASSERT_SIZE(Day05Result, 24);
 
 // ---- Visualization (Day05Viz.metal) ----
@@ -79,6 +82,7 @@ typedef struct Day05Item {
     uint32_t first;
     uint32_t presses;
 } Day05Item;
+
 AOC_ASSERT_SIZE(Day05Item, 16);
 
 /// One press of an item's sequence: the button and the display after it.
@@ -87,6 +91,7 @@ typedef struct Day05Step {
     uint32_t button;
     uint32_t pad;
 } Day05Step;
+
 AOC_ASSERT_SIZE(Day05Step, 16);
 
 /// Front-panel geometry, keypad counts, and horizontal anchors.
@@ -101,6 +106,7 @@ typedef struct Day05VizPanel {
     float centerX;         ///< Center of the LED, keypad and sum column.
     float rightX;          ///< Right edge of the sum and count digits.
 } Day05VizPanel;
+
 AOC_ASSERT_SIZE(Day05VizPanel, 48);
 
 /// Active playback state, running sum, and animation clock.
@@ -115,6 +121,7 @@ typedef struct Day05VizState {
     float finale;         ///< 0...1 once every number is found.
     float time;
 } Day05VizState;
+
 AOC_ASSERT_SIZE(Day05VizState, 40);
 
 /// Vertical panel anchors and receipt spacing (Day05Scene.Layout).
@@ -128,6 +135,7 @@ typedef struct Day05VizMetrics {
     float tapePitch;  ///< Height of one receipt row.
     float pad;
 } Day05VizMetrics;
+
 AOC_ASSERT_SIZE(Day05VizMetrics, 32);
 
 /// Per-frame parameters for `day05_instances`.
@@ -137,6 +145,7 @@ typedef struct Day05VizParams {
     Day05VizMetrics metrics;
     uint32_t pad[2];
 } Day05VizParams;
+
 AOC_ASSERT_SIZE(Day05VizParams, 128);
 
 #endif  // DAY05_TYPES_H

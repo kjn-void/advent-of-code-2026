@@ -109,11 +109,13 @@ bool decodeJumpLine(uint i, uint width, uint height, thread uint& direction, thr
         line = i % height;
         return true;
     }
+
     if (i < 2 * (width + height)) {
         direction = i - 2 * height < width ? 1u : 3u;  // down, up
         line = (i - 2 * height) % width;
         return true;
     }
+
     return false;
 }
 
@@ -126,6 +128,7 @@ bool decodeJumpLine(uint i, uint width, uint height, thread uint& direction, thr
     const uint height = p.size.height;
     uint direction = 0;
     uint line = 0;
+
     if (!decodeJumpLine(i, width, height, direction, line)) {
         return;
     }
@@ -158,6 +161,7 @@ bool decodeJumpLine(uint i, uint width, uint height, thread uint& direction, thr
         } else if (ahead == kObstacle) {
             entry = cell;
         }
+
         jumps[direction * cells + cell] = entry;
         ahead = kFree;
     }
@@ -215,6 +219,7 @@ bool decodeJumpLine(uint i, uint width, uint height, thread uint& direction, thr
             state = (state & ~3u) | ((direction + 1) & 3);
         } else {
             state = (nextCell << 2) | direction;
+
             if (firstVisit[nextCell] == EXAMPLE02_NONE) {
                 firstVisit[nextCell] = tick + 1;
                 candidates[found] = nextCell;
@@ -227,6 +232,7 @@ bool decodeJumpLine(uint i, uint width, uint height, thread uint& direction, thr
             status = 1;
             break;
         }
+
         ticks[tick] = state;
     }
 

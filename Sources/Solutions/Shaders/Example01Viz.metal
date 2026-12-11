@@ -43,27 +43,36 @@ constant float3 kGold = float3(1.00f, 0.84f, 0.30f);
 
 int digitAt(const device uchar* bytes, uint i, uint count, bool spelled, thread uint& wordLength) {
     const uchar c = bytes[i];
+
     wordLength = 1;
+
     if (c >= '0' && c <= '9') {
         return int(c - '0');
     }
+
     if (!spelled) {
         return -1;
     }
+
     for (uint w = 0; w < 9; ++w) {
         const uint len = kWordLength[w];
+
         if (i + len > count || c != kWords[w][0]) {
             continue;
         }
+
         bool match = true;
+
         for (uint k = 1; k < len && match; ++k) {
             match = bytes[i + k] == kWords[w][k];
         }
+
         if (match) {
             wordLength = len;
             return int(w + 1);
         }
     }
+
     return -1;
 }
 
@@ -78,19 +87,24 @@ struct LineInfo {
 LineInfo lineInfo(uint line, const device uchar* bytes, const device uint* lineStart, const device uint* first,
                   const device uint* last, constant Example01VizParams& p) {
     LineInfo info;
+
     info.start = lineStart[line];
     const uint end = line + 1 < p.lineCount ? lineStart[line + 1] - 1 : p.byteCount - 1;  // the '\n'
+
     info.length = end - info.start;
     info.hasDigits = first[line] != kNone;
     info.firstPos = info.firstLen = info.lastPos = info.lastLen = 0;
     info.tens = info.ones = 0;
+
     if (info.hasDigits) {
         const bool spelled = p.spelledDigits != 0;
+
         info.tens = digitAt(bytes, first[line], p.byteCount, spelled, info.firstLen);
         info.ones = digitAt(bytes, last[line], p.byteCount, spelled, info.lastLen);
         info.firstPos = first[line] - info.start;
         info.lastPos = last[line] - info.start;
     }
+
     return info;
 }
 
@@ -98,10 +112,12 @@ LineInfo lineInfo(uint line, const device uchar* bytes, const device uint* lineS
 bool inAnyToken(const device uchar* bytes, uint start, uint c, uint count, bool spelled) {
     for (uint back = 0; back <= 4 && back <= c; ++back) {
         uint len;
+
         if (digitAt(bytes, start + c - back, count, spelled, len) >= 0 && len > back) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -110,12 +126,14 @@ void explode(thread float3& pos, thread float& size, thread float3& color, uint 
     if (dt <= 0.0f) {
         return;
     }
+
     const uint h1 = aoc::hash(seed);
     const uint h2 = aoc::hash(h1);
     const uint h3 = aoc::hash(h2);
     const float3 r = float3(float(h1 & 0xffffu), float(h2 & 0xffffu), float(h3 & 0xffffu)) / 65535.0f;
     const float3 dir = normalize(float3(r.x - 0.5f, r.y * 0.9f + 0.3f, (r.z - 0.5f) * 1.6f));
     const float speed = 30.0f + 30.0f * r.y;
+
     pos += dir * speed * dt + float3(0.0f, -45.0f, 0.0f) * dt * dt;
     size *= saturate(1.0f - dt * 1.6f);
     color = mix(color, float3(1.0f, 0.65f, 0.15f), saturate(dt * 3.0f));
@@ -128,6 +146,7 @@ float glyphX(float c, float length) {
 
 AoCInstance hiddenInst() {
     AoCInstance inst;
+
     inst.position = float3(0.0f);
     inst.scale = float3(0.0f);
     inst.color = float4(0.0f);
@@ -136,6 +155,7 @@ AoCInstance hiddenInst() {
 
 AoCInstance makeInst(float3 pos, float size, float3 color) {
     AoCInstance inst;
+
     inst.position = pos;
     inst.scale = float3(0.92f, 0.92f, 1.6f) * size;
     inst.color = float4(color, 1.0f);
@@ -155,15 +175,19 @@ void animateActiveChar(LineInfo info, uint c, uint outIndex, float t, const devi
     if (inAnyToken(bytes, info.start, c, p.byteCount, p.spelledDigits != 0)) {
         color = mix(color, kBlue, highlight);
     }
+
     if (inFirst || inLast) {
         const float3 target = inFirst && inLast ? kGold : (inFirst ? kGreen : kOrange);
+
         color = mix(color, target, highlight);
         size *= 1.0f - aoc::phase(t, 0.56f, 0.64f);
         pos.y += 2.0f * highlight;
         return;
     }
+
     const bool inside = info.hasDigits && c >= info.firstPos && c < info.lastPos + info.lastLen;
     const float redAt = inside ? 0.38f : 0.20f;
+
     color = mix(color, kRed, aoc::phase(t, redAt, redAt + 0.06f));
     explode(pos, size, color, outIndex, (t - (redAt + 0.06f)) * 3.0f);
 }
@@ -174,13 +198,17 @@ AoCInstance lineCharInst(uint slot, uint col, uint row, uint outIndex, LineInfo 
     const uint k = slot / p.maxLineLength;
     const uint c = slot % p.maxLineLength;
     const uint line = p.line + k;
+
     if (line >= p.lineCount) {
         return hiddenInst();
     }
+
     const LineInfo info = k == 0 ? cur : lineInfo(line, bytes, lineStart, first, last, p);
+
     if (c >= info.length || !aoc::glyphPixel(bytes[info.start + c], col, row)) {
         return hiddenInst();
     }
+
     const float t = p.progress;
     const float3 pixelOffset = float3(float(col), float(6 - row), 0.0f);
     const float slotPos = float(k) + 1.0f - aoc::phase(t, 0.0f, kArrived);
@@ -191,6 +219,7 @@ AoCInstance lineCharInst(uint slot, uint col, uint row, uint outIndex, LineInfo 
     if (k == 0) {
         animateActiveChar(info, c, outIndex, t, bytes, p, pos, size, color);
     }
+
     return makeInst(pos, size, color);
 }
 
@@ -198,10 +227,13 @@ AoCInstance resultDigitInst(bool tens, uint col, uint row, LineInfo cur, float t
     if (!cur.hasDigits || t < 0.56f) {
         return hiddenInst();
     }
+
     const uint digit = uint(tens ? cur.tens : cur.ones);
+
     if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
         return hiddenInst();
     }
+
     const float tokenPos = tens ? float(cur.firstPos) + float(cur.firstLen) * 0.5f - 0.5f
                                 : float(cur.lastPos) + float(cur.lastLen) * 0.5f - 0.5f;
     const float3 start = float3(glyphX(tokenPos, float(cur.length)), 2.0f, 0.0f);
@@ -212,24 +244,30 @@ AoCInstance resultDigitInst(bool tens, uint col, uint row, LineInfo cur, float t
     const float slide = aoc::phase(t, 0.66f, 0.76f);
     const float fly = aoc::phase(t, 0.76f, kArrive);
     float3 pos = mix(mix(start, paired, slide), total, fly) + pixelOffset * (1.0f - 0.6f * fly);
+
     pos.z += 3.0f * sin(slide * M_PI_F);
     const float size = aoc::phase(t, 0.56f, 0.64f) * (1.0f - fly * 0.6f) * (t < kArrive ? 1.0f : 0.0f);
+
     return makeInst(pos, size, mix(tens ? kGreen : kOrange, kGold, fly));
 }
 
 uint countDecimalDigits(uint value) {
     uint digits = 1;
+
     for (; value >= 10; value /= 10) {
         ++digits;
     }
+
     return digits;
 }
 
 uint decimalDigitAt(uint value, uint d, uint digits) {
     uint divisor = 1;
+
     for (uint i = d + 1; i < digits; ++i) {
         divisor *= 10;
     }
+
     return (value / divisor) % 10;
 }
 
@@ -239,13 +277,17 @@ AoCInstance totalDigitInst(uint d, uint col, uint row, constant Example01VizPara
     const uint gain = p.totalAfter - p.totalBefore;
     const uint value = p.totalBefore + min(gain, uint(float(gain) * count + 0.5f));
     const uint digits = countDecimalDigits(value);
+
     if (d >= digits) {
         return hiddenInst();
     }
+
     const uint digit = decimalDigitAt(value, d, digits);
+
     if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
         return hiddenInst();
     }
+
     const float grow = aoc::easeOutBack(aoc::linear(t, kArrive, kZoomedIn));
     const float pop = t < kCounted ? grow : aoc::springBack(aoc::linear(t, kCounted, 1.0f));
     const float scale = 1.0f + (kPopScale - 1.0f) * pop;
@@ -255,12 +297,14 @@ AoCInstance totalDigitInst(uint d, uint col, uint row, constant Example01VizPara
     const float3 pixelOffset = float3(float(col), float(6 - row), 0.0f);
 
     float3 pos = float3(glyphX(float(d), float(digits)), kTotalY, 0.0f) + pixelOffset;
+
     pos = center + (pos - center) * scale;
     pos.y += 2.5f * hop * scale;
     pos.z += 6.0f * saturate(pop);
 
     const float ticking = t >= kArrive && t < kCounted ? 1.0f : 0.0f;
     const float3 color = mix(kGold, float3(1.0f, 0.97f, 0.85f), saturate(0.85f * ticking + 0.6f * hop + 0.4f * pop));
+
     return makeInst(pos, scale, color);
 }
 

@@ -73,6 +73,7 @@ struct Day03Tests {
 
     @Test func emptyMapHasNoSquares() throws {
         let solution = try Day03(input: Input(""), gpu: .shared)
+
         #expect(try solution.part1() == "0")
         #expect(try solution.part2() == "0")
     }
@@ -87,6 +88,7 @@ struct Day03Tests {
     @Test func matchesCPUReference() throws {
         var state: UInt64 = 0x2545_f491_4f6c_dd1d
         let size = 61
+
         let rows = (0..<size)
             .map { _ in
                 String(
@@ -97,8 +99,10 @@ struct Day03Tests {
                         }
                 )
             }
+
         let solution = try Day03(input: Input(rows.joined(separator: "\n")), gpu: .shared)
         let expected = Self.bruteForce(rows)
+
         #expect(try solution.part1() == "\(expected.aligned)")
         #expect(try solution.part2() == "\(expected.any)")
     }
@@ -107,9 +111,11 @@ struct Day03Tests {
     func matchesCPUReferenceOnRealInput() throws {
         let input = try #require(realInput(Day03.id))
         let solution = try Day03(input: input, gpu: .shared)
+
         let expected = Self.bruteForce(
             input.text.split(whereSeparator: \.isNewline).map(String.init)
         )
+
         #expect(try solution.part1() == "\(expected.aligned)")
         #expect(try solution.part2() == "\(expected.any)")
     }
@@ -119,12 +125,14 @@ struct Day03Tests {
         let input = Input("#.#.#\n.....\n#.#.#\n.....\n#.#.#")
         let solution = try Day03(input: input, gpu: .shared)
         let trees = solution.trees.array
+
         let all = Day03Sweep.allSquares(
             trees: trees,
             grid: solution.grid.array,
             width: solution.width,
             height: solution.height
         )
+
         let aligned = Day03Sweep(
             squares: all.filter { $0.w == 0 },
             rotated: false,
@@ -132,6 +140,7 @@ struct Day03Tests {
             width: solution.width,
             height: solution.height
         )
+
         let rotated = Day03Sweep(
             squares: all,
             rotated: true,
@@ -139,6 +148,7 @@ struct Day03Tests {
             width: solution.width,
             height: solution.height
         )
+
         #expect("\(aligned.squares.count)" == (try solution.part1()))
         #expect("\(rotated.squares.count)" == (try solution.part2()))
         #expect(aligned.groupSizes == [2, 4])  // four small, one large
@@ -151,6 +161,7 @@ struct Day03Tests {
 
     @Test func finaleScoreAgeSettlesInsteadOfRepopping() {
         let groups = 3
+
         let firstFinaleStep = Day03Scene.scoreAge(
             step: groups,
             progress: 0.2,
@@ -158,6 +169,7 @@ struct Day03Tests {
             score: 5,
             speed: 1
         )
+
         let secondFinaleStep = Day03Scene.scoreAge(
             step: groups + 1,
             progress: 0.2,
@@ -165,6 +177,7 @@ struct Day03Tests {
             score: 5,
             speed: 1
         )
+
         let thirdFinaleStep = Day03Scene.scoreAge(
             step: groups + 2,
             progress: 0.2,
@@ -172,6 +185,7 @@ struct Day03Tests {
             score: 5,
             speed: 1
         )
+
         #expect(secondFinaleStep > firstFinaleStep)
         #expect(thirdFinaleStep > secondFinaleStep)
         #expect(secondFinaleStep >= 1)
@@ -179,15 +193,20 @@ struct Day03Tests {
 
     @Test @MainActor func sceneRendersEveryPhase() throws {
         let renderer = try Renderer(gpu: .shared)
+
         for text in ["#.#.#\n.....\n#.#.#\n.....\n#.#.#", "", "#", ".#..\n#..#\n..#."] {
             let scene = try Day03.makeScene(input: Input(text), gpu: .shared)
+
             renderer.scene = scene
             renderer.playback.reset(for: scene)
+
             for part in [1, 2] {
                 renderer.playback.part = part
                 let steps = Double(scene.stepCount(part: part))
+
                 // Start, mid-draw, as a size counts, the last size and the finale.
                 for position in [0, 0.3, 0.7, 0.5 * steps, steps - 1.2, steps - 0.1]
+
                 where position >= 0 {
                     renderer.playback.position = position
                     _ = scene.caption(step: Int(position), part: part)
@@ -203,11 +222,14 @@ struct Day03Tests {
         let cells = rows.map { $0.map { $0 == "#" } }
         let height = cells.count
         let width = cells.first?.count ?? 0
+
         func tree(_ x: Int, _ y: Int) -> Bool {
             x >= 0 && y >= 0 && x < width && y < height && cells[y][x]
         }
+
         var aligned = 0
         var any = 0
+
         for y in 0..<height {
             for x in 0..<width where cells[y][x] {
                 for dy in 0..<height {
@@ -217,12 +239,15 @@ struct Day03Tests {
                         else {
                             continue
                         }
+
                         any += 1
+
                         if dy == 0 { aligned += 1 }
                     }
                 }
             }
         }
+
         return (aligned, any)
     }
 }

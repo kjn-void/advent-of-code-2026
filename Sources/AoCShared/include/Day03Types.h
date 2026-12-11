@@ -13,6 +13,7 @@ typedef struct Day03Params {
     int32_t width;
     int32_t height;
 } Day03Params;
+
 AOC_ASSERT_SIZE(Day03Params, 12);
 
 // Instance layout of day03_instances: three ranges, one per view.
@@ -35,6 +36,7 @@ typedef struct Day03VizView {
     simd_float2 center;
     simd_float2 halfSize;
 } Day03VizView;
+
 AOC_ASSERT_SIZE(Day03VizView, 16);
 
 /// Forest map dimensions and bead capacity.
@@ -45,6 +47,7 @@ typedef struct Day03VizMap {
     /// Squares the bead ranges have room for.
     uint32_t beadSquares;
 } Day03VizMap;
+
 AOC_ASSERT_SIZE(Day03VizMap, 16);
 
 /// Active and fading square-size groups during the sweep.
@@ -66,6 +69,7 @@ typedef struct Day03VizSweep {
     /// Finale progress in [0, 1] (0 during the sweep).
     float finale;
 } Day03VizSweep;
+
 AOC_ASSERT_SIZE(Day03VizSweep, 32);
 
 /// Score board counter and ambient clock.
@@ -80,6 +84,7 @@ typedef struct Day03VizHud {
     uint32_t part;
     uint32_t pad;
 } Day03VizHud;
+
 AOC_ASSERT_SIZE(Day03VizHud, 24);
 
 typedef struct Day03VizParams {
@@ -88,6 +93,7 @@ typedef struct Day03VizParams {
     Day03VizSweep sweep;
     Day03VizHud hud;
 } Day03VizParams;
+
 AOC_ASSERT_SIZE(Day03VizParams, 88);
 
 #endif  // DAY03_TYPES_H

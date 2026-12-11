@@ -103,6 +103,7 @@ public final class Day10: Solution, Sendable {
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
         let layout = try Day10Layout(input.text)
+
         map = gpu.buffer(layout.cells, label: "map")
         stepTo = gpu.buffer(layout.stepTo, label: "stepTo")
         regions = gpu.buffer(layout.regions, label: "regions")
@@ -114,20 +115,24 @@ public final class Day10: Solution, Sendable {
         queue = gpu.buffer(uninitializedCount: layout.distanceCount, of: UInt32.self)
         compartmentIndex = gpu.buffer(uninitializedCount: layout.distanceCount, of: UInt32.self)
         compartmentSize = gpu.buffer(uninitializedCount: layout.robots.count, of: UInt32.self)
+
         nearestShelterDistance = gpu.buffer(
             uninitializedCount: layout.robots.count,
             of: UInt32.self
         )
+
         subsetCosts = gpu.buffer(uninitializedCount: layout.subsetCount, of: UInt32.self)
         fewestInstructions = gpu.buffer(count: layout.regions.count, of: UInt32.self)
         result = gpu.buffer(count: 1, of: Day10Result.self)
         failure = gpu.buffer(count: 1, of: UInt32.self)
         pairTable = gpu.buffer(uninitializedCount: layout.pairTableSize, of: UInt32.self)
         pairFrontier = gpu.buffer(uninitializedCount: 2 * layout.largestPairStates, of: UInt32.self)
+
         layers = gpu.buffer(
             uninitializedCount: 3 * Self.stateCapacity * max(layout.mostRobots, 1),
             of: UInt16.self
         )
+
         slotOwner = gpu.buffer(uninitializedCount: Self.ownerSlots, of: UInt32.self)
         distances = try gpu.kernel("day10_distances")
         assign = try gpu.kernel("day10_assign")
@@ -139,8 +144,10 @@ public final class Day10: Solution, Sendable {
 
     public func part1() throws -> String {
         failure.clear()
+
         try gpu.run("Day10 part 1") { encoder in
             dispatchDistances(encoder)
+
             encoder.dispatch(
                 assign,
                 count: regions.count * assign.maxTotalThreadsPerThreadgroup,
@@ -152,16 +159,20 @@ public final class Day10: Solution, Sendable {
                 .buffer(fewestInstructions),
                 .value(params)
             )
+
             multiply(encoder)
         }
+
         return try answer()
     }
 
     public func part2() throws -> String {
         failure.clear()
+
         try gpu.run("Day10 part 2") { encoder in
             dispatchDistances(encoder)
             dispatchPairs(encoder)
+
             encoder.dispatch(
                 broadcast,
                 count: broadcast.maxTotalThreadsPerThreadgroup,
@@ -179,8 +190,10 @@ public final class Day10: Solution, Sendable {
                 .buffer(failure),
                 .value(params)
             )
+
             multiply(encoder)
         }
+
         return try answer()
     }
 
@@ -188,6 +201,7 @@ public final class Day10: Solution, Sendable {
         guard !pairs.isEmpty else {
             return
         }
+
         encoder.dispatch(
             pairsSmall,
             count: pairs.count * pairsSmall.maxTotalThreadsPerThreadgroup,
@@ -204,6 +218,7 @@ public final class Day10: Solution, Sendable {
             .buffer(failure),
             .value(params)
         )
+
         encoder.dispatch(
             pairsLarge,
             count: pairsLarge.maxTotalThreadsPerThreadgroup,
@@ -227,6 +242,7 @@ public final class Day10: Solution, Sendable {
         guard !robots.isEmpty else {
             return
         }
+
         encoder.dispatch(
             distances,
             count: robots.count,
@@ -257,6 +273,7 @@ public final class Day10: Solution, Sendable {
 
     private func answer() throws -> String {
         let answer = result[0]
+
         switch answer.status {
         case DAY10_UNREACHABLE:
             throw SolutionError.malformedInput("some robot cannot reach a shelter of its own")

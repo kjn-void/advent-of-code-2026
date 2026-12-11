@@ -37,14 +37,19 @@ struct Day01Tests {
 
     @Test func ambiguousOrInvalidInputIsRejected() throws {
         let tie = try Day01(input: "1\n1\n2\n2\n3\n4\n", gpu: .shared)
+
         #expect(throws: SolutionError.self) { try tie.part1() }
         let rareTie = try Day01(input: "1\n1\n2\n2\n3\n4\n4\n", gpu: .shared)
+
         #expect(throws: SolutionError.self) { try rareTie.part2() }
         let tooFew = try Day01(input: "", gpu: .shared)
+
         #expect(throws: SolutionError.self) { try tooFew.part1() }
+
         #expect(throws: SolutionError.self) {
             try Day01(input: Input("\(Day01.maxID + 1)"), gpu: .shared)
         }
+
         #expect(throws: SolutionError.self) { try Day01(input: "-5\n", gpu: .shared) }
         #expect(throws: SolutionError.self) { try Day01(input: "12\nabc\n", gpu: .shared) }
     }
@@ -55,9 +60,11 @@ struct Day01Tests {
         let input = try #require(realInput(Day01.id))
         let solution = try Day01(input: input, gpu: .shared)
         let tally = Dictionary(input.integers.map { ($0, 1) }, uniquingKeysWith: +)
+
         let byCount = tally.sorted {
             $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key)
         }
+
         #expect(try solution.part1() == "\(byCount.prefix(3).map(\.key).reduce(1, *))")
         #expect(try solution.part2() == "\(byCount.suffix(3).map(\.key).reduce(1, *))")
     }
@@ -65,18 +72,23 @@ struct Day01Tests {
     /// The scene renders mid-race and through the finale for both parts, and survives empty input.
     @Test @MainActor func sceneRendersEveryPhase() throws {
         let renderer = try Renderer(gpu: .shared)
+
         for text in [try #require(Day01.exampleInput), "", "7\n"] {
             let scene = try Day01.makeScene(input: Input(text), gpu: .shared)
+
             renderer.scene = scene
             renderer.playback.reset(for: scene)
+
             for part in [1, 2] {
                 renderer.playback.part = part
                 // Start, mid-race, and the finale's flight, smash, impact and product.
                 let steps = Double(scene.stepCount(part: part))
+
                 for position in [0, 0.5, 0.9, 0.93, 0.95, 0.97, 0.999].map({ $0 * steps }) {
                     renderer.playback.position = position
                     _ = scene.caption(step: Int(position), part: part)
                     let image = try renderer.snapshot(width: 64, height: 36)
+
                     #expect(image.width == 64)
                 }
             }

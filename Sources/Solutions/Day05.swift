@@ -80,34 +80,43 @@ public final class Day05: Solution, Sendable {
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
         let parsed = try Self.parse(input.text)
+
         buttons = gpu.buffer(parsed.map(\.button), label: "buttons")
         labels = parsed.map(\.label)
         let buttonCount = parsed.count
+
         sequenceCount = 1 + buttonCount * (1 + buttonCount * (1 + buttonCount))
+
         guard sequenceCount <= 1 << 30 else {
             throw SolutionError.malformedInput("\(buttonCount) buttons is too many")
         }
+
         paddedCount = 1 << (Int.bitWidth - (sequenceCount - 1).leadingZeroBitCount)
         values = gpu.buffer(uninitializedCount: paddedCount, of: UInt64.self, label: "values")
+
         result = gpu.buffer(
             count: MemoryLayout<Day05Result>.stride / 4,
             of: UInt32.self,
             label: "result"
         )
+
         playPipeline = try gpu.kernel("day05_play")
         playSortSumPipeline = try gpu.kernel("day05_play_sort_sum")
         sortPipeline = try gpu.kernel("day05_sort")
         sumPipeline = try gpu.kernel("day05_sum_distinct")
+
         reachedRound = gpu.buffer(
             uninitializedCount: Int(DAY05_SCREEN),
             of: UInt32.self,
             label: "reachedRound"
         )
+
         reachedFrom = gpu.buffer(
             uninitializedCount: Int(DAY05_SCREEN),
             of: SIMD2<UInt32>.self,
             label: "reachedFrom"
         )
+
         floodPipeline = try gpu.kernel("day05_flood")
     }
 
@@ -115,21 +124,28 @@ public final class Day05: Solution, Sendable {
     static func parse(_ text: String) throws -> [(label: String, button: Day05Button)] {
         var buttons: [(label: String, button: Day05Button)] = []
         var rest = Substring(text)
+
         while let open = rest.firstIndex(of: "[") {
             guard rest[..<open].allSatisfy(\.isWhitespace) else {
                 throw SolutionError.malformedInput("unexpected text: \(rest[..<open].prefix(20))")
             }
+
             guard let close = rest[open...].firstIndex(of: "]") else {
                 throw SolutionError.malformedInput("unclosed button: \(rest[open...].prefix(20))")
             }
+
             let label = rest[rest.index(after: open)..<close]
+
             buttons.append((String(label), try button(label)))
             rest = rest[rest.index(after: close)...]
         }
+
         guard rest.allSatisfy(\.isWhitespace) else {
             throw SolutionError.malformedInput("unexpected text: \(rest.prefix(20))")
         }
+
         guard !buttons.isEmpty else { throw SolutionError.malformedInput("no buttons") }
+
         return buttons
     }
 
@@ -139,11 +155,16 @@ public final class Day05: Solution, Sendable {
             guard (1...19).contains(digits.count), digits.allSatisfy(\.isASCIIDigit),
                 let value = UInt64(digits)
             else { throw SolutionError.malformedInput("bad number in button [\(label)]") }
+
             var power: UInt64 = 1
+
             for _ in digits { power *= 10 }
+
             return (value, UInt32(digits.count), power)
         }
+
         var button = Day05Button()
+
         switch label {
         case "oct": button.kind = UInt32(DAY05_OCT)
         case "bksp": button.kind = UInt32(DAY05_BKSP)
@@ -156,17 +177,20 @@ public final class Day05: Solution, Sendable {
             } else if let op = label.first, op == "*" || op == "/" {
                 button.kind = UInt32(op == "*" ? DAY05_MUL : DAY05_DIV)
                 (button.a, button.aDigits, button.pow10a) = try number(label.dropFirst())
+
                 guard button.a != 0 || op == "*" else { throw SolutionError.malformedInput("[/0]") }
             } else {
                 button.kind = UInt32(DAY05_APPEND)
                 (button.a, button.aDigits, button.pow10a) = try number(label)
             }
         }
+
         return button
     }
 
     public func part1() throws -> String {
         result.clear()
+
         let params = Day05Params(
             buttonCount: UInt32(buttons.count),
             sequenceCount: UInt32(sequenceCount),
@@ -174,6 +198,7 @@ public final class Day05: Solution, Sendable {
             runLength: 0,
             swapDistance: 0
         )
+
         try gpu.run("Day05 part 1") { encoder in
             if paddedCount <= min(1024, playSortSumPipeline.maxTotalThreadsPerThreadgroup) {
                 encoder.dispatch(
@@ -187,9 +212,11 @@ public final class Day05: Solution, Sendable {
                 encodePlaySortSum(into: encoder, params: params)
             }
         }
+
         guard result[4] == 0 else {
             throw SolutionError.malformedInput("a reachable value overflows 64 bits")
         }
+
         return "\(UInt128(result.uint64(at: 0)) + UInt128(result.uint64(at: 2)) << 32)"
     }
 
@@ -202,16 +229,22 @@ public final class Day05: Solution, Sendable {
             .buffer(result),
             .value(params)
         )
+
         var stage = params
+
         stage.runLength = 2
+
         while stage.runLength <= stage.paddedCount {
             stage.swapDistance = stage.runLength / 2
+
             while stage.swapDistance > 0 {
                 encoder.dispatch(sortPipeline, count: paddedCount, .buffer(values), .value(stage))
                 stage.swapDistance /= 2
             }
+
             stage.runLength *= 2
         }
+
         encoder.dispatch(
             sumPipeline,
             count: sequenceCount,
@@ -224,6 +257,7 @@ public final class Day05: Solution, Sendable {
     public func part2() throws -> String {
         reachedRound.clear()
         result.clear()
+
         let params = Day05Params(
             buttonCount: UInt32(buttons.count),
             sequenceCount: 0,
@@ -231,6 +265,7 @@ public final class Day05: Solution, Sendable {
             runLength: 0,
             swapDistance: 0
         )
+
         try gpu.run("Day05 part 2") { encoder in
             // Exactly one threadgroup: the search's rounds are separated by threadgroup barriers.
             encoder.dispatch(
@@ -243,6 +278,7 @@ public final class Day05: Solution, Sendable {
                 .buffer(reachedFrom)
             )
         }
+
         return "\(result.uint64())"
     }
 }

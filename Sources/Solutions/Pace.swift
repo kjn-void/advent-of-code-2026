@@ -24,28 +24,36 @@ struct Pace {
     func item(at time: Double) -> (index: Int, progress: Float)? {
         var time = max(time, 0)
         var first = 0
+
         for segment in segments {
             let span = Double(segment.items) * segment.stepsPerItem
+
             if time < span {
                 let position = time / segment.stepsPerItem
                 let index = min(Int(position), segment.items - 1)
+
                 return (first + index, Float(position - Double(index)))
             }
+
             time -= span
             first += segment.items
         }
+
         return nil
     }
 
     /// Timeline steps one item takes.
     func stepsPerItem(_ index: Int) -> Double {
         var first = 0
+
         for segment in segments {
             if index < first + segment.items {
                 return segment.stepsPerItem
             }
+
             first += segment.items
         }
+
         return segments.last?.stepsPerItem ?? 1
     }
 
@@ -53,13 +61,16 @@ struct Pace {
     func start(of index: Int) -> Double {
         var time = 0.0
         var first = 0
+
         for segment in segments {
             if index < first + segment.items {
                 return time + Double(index - first) * segment.stepsPerItem
             }
+
             time += Double(segment.items) * segment.stepsPerItem
             first += segment.items
         }
+
         return time
     }
 }

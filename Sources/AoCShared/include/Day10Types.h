@@ -31,6 +31,7 @@ typedef struct Day10Region {
     uint32_t openCount;     ///< Cells a robot may stand on (upper bound on each compartment).
     uint32_t pairOffset;    ///< First entry of its pair tables, openCount^2 per pair of robots.
 } Day10Region;
+
 AOC_ASSERT_SIZE(Day10Region, 40);
 
 /// Two robots of one region whose broadcast distance table `day10_pairs_*` fills.
@@ -40,6 +41,7 @@ typedef struct Day10Pair {
     uint32_t second;
     uint32_t tableOffset;  ///< First of its openCount^2 reserved entries in `pairTable`.
 } Day10Pair;
+
 AOC_ASSERT_SIZE(Day10Pair, 16);
 
 /// One robot: where it starts (a cell of its region) and where its distance map lives.
@@ -49,6 +51,7 @@ typedef struct Day10Robot {
     uint32_t distanceOffset;  ///< First of its region's cells in `distance`, `compartmentIndex`, `queue`.
     uint32_t pad;
 } Day10Robot;
+
 AOC_ASSERT_SIZE(Day10Robot, 16);
 
 typedef struct Day10Params {
@@ -59,6 +62,7 @@ typedef struct Day10Params {
     uint32_t stateCapacity;  ///< Search states one layer may hold.
     uint32_t pad;
 } Day10Params;
+
 AOC_ASSERT_SIZE(Day10Params, 24);
 
 /// Day10Result.status after `day10_product`.
@@ -73,6 +77,7 @@ typedef struct Day10Result {
     uint32_t status;
     uint32_t pad;
 } Day10Result;
+
 AOC_ASSERT_SIZE(Day10Result, 16);
 
 // ---- Visualization (Day10Scene.swift, Day10Viz.metal) ----
@@ -106,6 +111,7 @@ typedef struct Day10VizGrid {
     uint32_t robotCount;
     uint32_t maxDistance;  ///< Furthest reachable cell distance in this region (for Part 1 frost wave).
 } Day10VizGrid;
+
 AOC_ASSERT_SIZE(Day10VizGrid, 32);
 
 /// Playback chapter timing and move range for one region.
@@ -119,6 +125,7 @@ typedef struct Day10VizChapter {
     uint32_t answer;      ///< Region's optimal step count for this part.
     float viewRadius;     ///< Camera radius while this region is in focus (sizes screen-constant marks).
 } Day10VizChapter;
+
 AOC_ASSERT_SIZE(Day10VizChapter, 32);
 
 /// Combined region geometry and playback chapter for one region.
@@ -126,6 +133,7 @@ typedef struct Day10VizRegion {
     Day10VizGrid grid;
     Day10VizChapter chapter;
 } Day10VizRegion;
+
 AOC_ASSERT_SIZE(Day10VizRegion, 64);
 
 /// One harvesting robot's recorded path slice for a part.
@@ -138,6 +146,7 @@ typedef struct Day10VizRobot {
     uint32_t shelterCell;
     uint32_t pad[2];
 } Day10VizRobot;
+
 AOC_ASSERT_SIZE(Day10VizRobot, 32);
 
 /// One shelter's world coordinates and arrival time (in timeline steps).
@@ -146,6 +155,7 @@ typedef struct Day10VizShelter {
     float arriveTime;
     uint32_t region;
 } Day10VizShelter;
+
 AOC_ASSERT_SIZE(Day10VizShelter, 16);
 
 /// 3D floating product banner text and placement.
@@ -156,6 +166,7 @@ typedef struct Day10VizLabel {
     float scale;      ///< Pixel size in world units.
     float pad;
 } Day10VizLabel;
+
 AOC_ASSERT_SIZE(Day10VizLabel, 32);
 
 /// Per-frame scene counts, active broadcast pulse, and clock.
@@ -169,6 +180,7 @@ typedef struct Day10VizCounts {
     float time;             ///< Current timeline position in steps.
     float finale;           ///< [0, 1] archipelago celebration intensity.
 } Day10VizCounts;
+
 AOC_ASSERT_SIZE(Day10VizCounts, 32);
 
 /// Per-frame parameters of `day10_instances`.
@@ -176,6 +188,7 @@ typedef struct Day10VizParams {
     Day10VizLabel label;
     Day10VizCounts counts;
 } Day10VizParams;
+
 AOC_ASSERT_SIZE(Day10VizParams, 64);
 
 #endif  // DAY10_TYPES_H

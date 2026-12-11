@@ -10,6 +10,7 @@
 typedef struct Day04Params {
     uint32_t count;  ///< Number of barcodes (part 1) or colors in the joined barcode (part 2).
 } Day04Params;
+
 AOC_ASSERT_SIZE(Day04Params, 4);
 
 // ---- Visualization ----
@@ -54,6 +55,7 @@ typedef struct Day04VizLayout {
     uint32_t maxLength;   ///< Longest barcode: a container's slot on the dock and the pier.
     uint32_t colorCount;  ///< Colors in all barcodes: part 2's joined barcode.
 } Day04VizLayout;
+
 AOC_ASSERT_SIZE(Day04VizLayout, 24);
 
 /// Part 1: active barcode and period trial on the dock.
@@ -65,6 +67,7 @@ typedef struct Day04VizTrial {
     uint32_t clashTo;    ///  multiple of `trial`), or DAY04_NONE when the trial fits.
     float progress;      ///< Progress through the trial, 0..1.
 } Day04VizTrial;
+
 AOC_ASSERT_SIZE(Day04VizTrial, 24);
 
 /// Part 1: container animation on the dock and stacked containers on the pier.
@@ -76,6 +79,7 @@ typedef struct Day04VizPier {
     float placedDrop;  ///< The newest container's drop onto its pile, 0..1 (1: landed).
     uint32_t bays;     ///< Piles per row on the pier.
 } Day04VizPier;
+
 AOC_ASSERT_SIZE(Day04VizPier, 24);
 
 /// Part 2: one thread's tape over its raster (main view): the joined barcode `period` colors per
@@ -90,6 +94,7 @@ typedef struct Day04VizTape {
     uint32_t rowCount;
     uint32_t pad;
 } Day04VizTape;
+
 AOC_ASSERT_SIZE(Day04VizTape, 32);
 
 /// Part 2: the race of every thread (minimap).
@@ -102,6 +107,7 @@ typedef struct Day04VizRace {
     uint32_t best;           ///< The answer.
     float bestLane;          ///< The atomic minimum's line, as a period, rising to `best`; < 0: hidden.
 } Day04VizRace;
+
 AOC_ASSERT_SIZE(Day04VizRace, 32);
 
 /// Score board and ambient effects.
@@ -115,6 +121,7 @@ typedef struct Day04VizBoard {
     float finale;          ///< 0..1 after the last barcode / at the answer.
     float time;
 } Day04VizBoard;
+
 AOC_ASSERT_SIZE(Day04VizBoard, 32);
 
 /// Per-frame parameters for `day04_instances`.
@@ -126,6 +133,7 @@ typedef struct Day04VizParams {
     Day04VizTape tape;
     Day04VizBoard board;
 } Day04VizParams;
+
 AOC_ASSERT_SIZE(Day04VizParams, 168);
 
 #endif  // DAY04_TYPES_H

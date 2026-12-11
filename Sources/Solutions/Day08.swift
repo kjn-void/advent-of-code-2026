@@ -24,6 +24,7 @@ public final class Day08: Solution, Sendable {
         let shift =
             part == 1
             ? "" : " Part 2 only adds 100000000000000 to the start; the kernel is the same."
+
         return """
             **Never build the string; follow each password letter back to the seed.**\(shift)
 
@@ -51,26 +52,33 @@ public final class Day08: Solution, Sendable {
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
         let lines = input.text.split(whereSeparator: \.isNewline)
+
         guard lines.count == 3 else {
             throw SolutionError.malformedInput("expected a seed, a start and a length")
         }
+
         let letters = Array(try Self.field("Seed:", in: lines[0]).utf8)
         let start = try Parse.int(Self.field("Password start:", in: lines[1]))
         let length = try Parse.int(Self.field("Password length:", in: lines[2]))
+
         // Step 2 copies letters 2 and 3, which a one-letter seed does not have yet.
         guard letters.count >= 2, letters.allSatisfy({ $0 < 0x80 }) else {
             throw SolutionError.malformedInput("the seed needs at least two ASCII letters")
         }
+
         guard (1..<Self.positionLimit).contains(start), (1...Self.lengthLimit).contains(length)
         else {
             throw SolutionError.malformedInput("password start or length out of range")
         }
+
         seed = gpu.buffer(letters, label: "seed")
+
         params = Day08Params(
             start: UInt64(start),
             length: UInt32(length),
             seedLength: UInt32(letters.count)
         )
+
         password = gpu.buffer(uninitializedCount: length, of: UInt8.self, label: "password")
         trace = try gpu.kernel("day08_trace")
     }
@@ -79,6 +87,7 @@ public final class Day08: Solution, Sendable {
         guard line.hasPrefix(name) else {
             throw SolutionError.malformedInput("expected '\(name)' in '\(line)'")
         }
+
         return line.dropFirst(name.count).trimmingWhitespace()
     }
 
@@ -96,7 +105,9 @@ public final class Day08: Solution, Sendable {
     /// The password that starts `shift` letters after the input's password start.
     private func password(shift: UInt64) throws -> String {
         var params = params
+
         params.start += shift
+
         try gpu.run("Day08 password") { encoder in
             encoder.dispatch(
                 trace,
@@ -106,9 +117,11 @@ public final class Day08: Solution, Sendable {
                 .value(params)
             )
         }
+
         guard let text = String(bytes: password.contents, encoding: .utf8) else {
             throw SolutionError.malformedInput("the seed is not plain ASCII")
         }
+
         return text
     }
 }

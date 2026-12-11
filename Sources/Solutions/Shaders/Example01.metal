@@ -22,9 +22,11 @@ int digitAt(const device uchar* bytes, uint i, uint count, bool spelled, thread 
     const uchar first = bytes[i];
 
     wordLength = 1;
+
     if (first >= '0' && first <= '9') {
         return int(first - '0');
     }
+
     if (!spelled) {
         return -1;
     }
@@ -42,6 +44,7 @@ int digitAt(const device uchar* bytes, uint i, uint count, bool spelled, thread 
         for (uint k = 1; k < length && match; ++k) {
             match = bytes[i + k] == kWords[word][k];
         }
+
         if (match) {
             wordLength = length;
             return int(word + 1);  // "one" is 1

@@ -25,6 +25,7 @@ public enum Benchmark {
 
         init(samples: [Duration], gpuTotal: Duration) {
             let sorted = samples.sorted()
+
             iterations = sorted.count
             min = sorted.first ?? .zero
             median = sorted.isEmpty ? .zero : sorted[sorted.count / 2]
@@ -80,12 +81,14 @@ public enum Benchmark {
             part2: try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu).part2() },
             both: try measure(gpu, options) {
                 let fresh = try type.init(input: input, gpu: gpu)
+
                 _ = try fresh.part1()
                 _ = try fresh.part2()
             }
         )
 
         let solution = try type.init(input: input, gpu: gpu)
+
         let stream = Stream(
             part1: try measure(gpu, options) { _ = try solution.part1() },
             part2: try measure(gpu, options) { _ = try solution.part2() },
@@ -94,6 +97,7 @@ public enum Benchmark {
                 _ = try solution.part2()
             }
         )
+
         return Result(id: type.id, title: type.title, single: single, stream: stream)
     }
 
@@ -105,13 +109,16 @@ public enum Benchmark {
         let clock = ContinuousClock()
         var samples: [Duration] = []
         var spent = Duration.zero
+
         while samples.count < options.minIterations
             || (spent < options.budget && samples.count < options.maxIterations)
         {
             let elapsed = try clock.measure(body)
+
             samples.append(elapsed)
             spent += elapsed
         }
+
         return Stats(samples: samples, gpuTotal: gpu.gpuTime)
     }
 
@@ -121,6 +128,7 @@ public enum Benchmark {
     public static func table(_ results: [Result]) -> String {
         let single = asciiTable([singleHeader] + results.map(singleRow))
         let stream = asciiTable([streamHeader] + results.map(streamRow))
+
         return
             "Single run (fresh instance per iteration: parse, allocate, solve, free)\n\(single)\n\n"
             + "Stream (one instance, buffers reused; only the part runs)\n\(stream)"
@@ -130,6 +138,7 @@ public enum Benchmark {
         "Puzzle", "Parse", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Parse + both",
         "Iterations",
     ]
+
     static let streamHeader = [
         "Puzzle", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Both", "Iterations",
     ]
@@ -137,6 +146,7 @@ public enum Benchmark {
     static func singleRow(_ result: Result) -> [String] {
         let run = result.single
         let fewest = [run.parse, run.part1, run.part2, run.both].map(\.iterations).min() ?? 0
+
         return [
             result.id.description,
             format(run.parse.median),
@@ -149,6 +159,7 @@ public enum Benchmark {
     static func streamRow(_ result: Result) -> [String] {
         let stream = result.stream
         let fewest = [stream.part1, stream.part2, stream.both].map(\.iterations).min() ?? 0
+
         return [
             result.id.description,
             format(stream.part1.median), format(stream.part1.gpuMean),
@@ -169,14 +180,18 @@ public enum Benchmark {
         let widths = rows[0].indices.map { col in rows.map { $0[col].count }.max() ?? 0 }
         let border =
             "+" + widths.map { String(repeating: "-", count: $0 + 2) }.joined(separator: "+") + "+"
+
         let lines = rows.map { row in
             let cells = row.enumerated()
                 .map { col, cell in
                     let fill = String(repeating: " ", count: widths[col] - cell.count)
+
                     return col == 0 ? cell + fill : fill + cell
                 }
+
             return "| " + cells.joined(separator: " | ") + " |"
         }
+
         return ([border, lines[0], border] + lines.dropFirst() + [border]).joined(separator: "\n")
     }
 
@@ -186,6 +201,7 @@ public enum Benchmark {
         machine: String = Machine.description
     ) -> String {
         var out = "# Benchmark Summary — \(machine)\n\n"
+
         out += "Release build. Median wall-clock time per call, mean GPU execution time, and the "
         out += "smallest iteration count of the row's phases.\n\n"
         out += "## Single run\n\n"
@@ -202,6 +218,7 @@ public enum Benchmark {
     static func markdownTable(_ rows: [[String]]) -> String {
         let header = rows[0]
         let rule = header.indices.map { $0 == 0 ? "--------" : "------:" }
+
         return ([header, rule] + rows.dropFirst())
             .map { "| " + $0.joined(separator: " | ") + " |\n" }
             .joined()
@@ -209,6 +226,7 @@ public enum Benchmark {
 
     static func format(_ d: Duration) -> String {
         let ns = Double(d.components.seconds) * 1e9 + Double(d.components.attoseconds) / 1e9
+
         switch ns {
         case 0: return "-"
         case ..<1e3: return String(format: "%.0f ns", ns)
@@ -223,15 +241,20 @@ public enum Benchmark {
 public enum Machine {
     public static var description: String {
         var size = 0
+
         sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
         var buffer = [CChar](repeating: 0, count: max(size, 1))
+
         sysctlbyname("machdep.cpu.brand_string", &buffer, &size, nil, 0)
+
         let cpu =
             String(
                 validating: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
                 as: UTF8.self
             ) ?? ""
+
         let os = ProcessInfo.processInfo.operatingSystemVersion
+
         return "\(cpu.isEmpty ? "Unknown CPU" : cpu) (macOS \(os.majorVersion).\(os.minorVersion))"
     }
 }

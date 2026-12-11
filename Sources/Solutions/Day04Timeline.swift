@@ -58,23 +58,29 @@ struct Day04Race: Sendable {
         self.count = count
         self.clashes = clashes
         let fits = clashes.indices.filter { clashes[$0] >= count }.map { $0 + 1 }
+
         self.fits = fits
         let answer = fits.first ?? count
+
         self.answer = answer
         sortedClashes = clashes.sorted()
         func clash(_ p: Int) -> Int { clashes[p - 1] }
         let small = Array(2..<max(2, min(9, answer)))
         let demo = small.max { (clash($0), -$0) < (clash($1), -$1) } ?? (answer > 1 ? 1 : nil)
+
         self.demo = demo
         let nearMiss = (1..<max(answer, 1)).max { (clash($0), $0) < (clash($1), $1) }
+
         self.nearMiss = nearMiss
 
         // The demo: a beat, then every color up to the clash.
         var builder = KeyframeBuilder(count: count, colors: colors)
+
         if let demo {
             builder.addBeat(1.5, at: 0)
             builder.stepThrough(from: 0, to: clash(demo))
         }
+
         demoKeys = builder.keys
         raceStart = builder.time
 
@@ -83,11 +89,13 @@ struct Day04Race: Sendable {
         builder.keys = [SIMD2(builder.time, 0)]
         builder.advance(1.5, value: 0)
         var nearStepping = builder.time
+
         if let nearMiss, clash(nearMiss) < count {
             builder.advance(6, value: Double(nearMiss))
             nearStepping = builder.time
             builder.stepThrough(from: nearMiss, to: clash(nearMiss))
         }
+
         switchTime = builder.time
         builder.advance(12, value: Double(count))
         raceKeys = builder.keys
@@ -119,6 +127,7 @@ struct Day04Race: Sendable {
                 time += i < colors.count && colors[i] == 0 ? 0.4 : 1.2
                 keys.append(SIMD2(time, Double(i + 1)))
             }
+
             keys[keys.count - 1] = SIMD2(time, Double(last) + 0.8)
             advance(2.5, value: Double(last) + 0.8)
         }
@@ -129,9 +138,11 @@ struct Day04Race: Sendable {
         guard let first = keys.first, time > first.x else {
             return keys.first?.y ?? 0
         }
+
         for (a, b) in zip(keys, keys.dropFirst()) where time < b.x {
             return a.y + (b.y - a.y) * (time - a.x) / (b.x - a.x)
         }
+
         return keys.last!.y
     }
 
@@ -143,16 +154,20 @@ struct Day04Race: Sendable {
         // First index whose clash is past `checked`.
         var low = 0
         var high = sortedClashes.count
+
         while low < high {
             let mid = (low + high) / 2
+
             if sortedClashes[mid] < checked { low = mid + 1 } else { high = mid }
         }
+
         return sortedClashes.count - low
     }
 
     func state(at time: Double) -> State {
         if time < raceStart, let demo {
             let clash = clash(demo)
+
             return State(
                 phase: .demo,
                 thread: demo,
@@ -164,10 +179,12 @@ struct Day04Race: Sendable {
                 stepping: true
             )
         }
+
         if time < bestStart {
             let clock = Self.value(raceKeys, at: time)
             let thread = time < switchTime ? nearMiss ?? answer : answer
             let clash = clash(thread)
+
             return State(
                 phase: .race,
                 thread: thread,
@@ -179,9 +196,11 @@ struct Day04Race: Sendable {
                 stepping: time >= nearStepping && time < switchTime
             )
         }
+
         let rise = min(max((time - bestStart - 0.5) / 2, 0), 1)
         let eased = rise * rise * (3 - 2 * rise)
         let top = Double(fits.last ?? count) + 0.5
+
         return State(
             phase: time < end ? .best : .done,
             thread: answer,

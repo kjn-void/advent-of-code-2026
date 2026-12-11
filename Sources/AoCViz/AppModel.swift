@@ -42,6 +42,7 @@ final class AppModel {
     var isShowingPuzzleBrowser = false
     private var loadGeneration: UInt64 = 0
     private var puzzleLoadGeneration: [PuzzleID: UInt64] = [:]
+
     var selection: PuzzleID? {
         didSet { if selection != oldValue { Task { await load() } } }
     }
@@ -56,6 +57,7 @@ final class AppModel {
     init(launch: LaunchOptions) {
         self.launch = launch
         defaultSource = launch.example ? .example : .puzzle
+
         do {
             renderer = try Renderer(gpu: gpu)
             rendererError = nil
@@ -63,7 +65,9 @@ final class AppModel {
             renderer = nil
             rendererError = "Renderer unavailable: \(error)"
         }
+
         let initial = launch.puzzle.flatMap(Registry.solution(named:)) ?? Registry.all.first
+
         selection = initial?.id
         login.onSession = { [weak self] cookie in self?.sessionFound(cookie) }
         Task { await load() }
@@ -74,6 +78,7 @@ final class AppModel {
         guard cookie != loginSession else {
             return
         }
+
         loginSession = cookie
         Task { await fetchMissingInputs() }
     }
@@ -82,23 +87,30 @@ final class AppModel {
     /// cached yet. Inputs never change, so after this the cookie is only needed for new days.
     func fetchMissingInputs() async {
         let missing = uncachedUnlockedPuzzles()
+
         guard !missing.isEmpty else {
             loginStatus = "Logged in. All unlocked inputs are already downloaded."
             return
         }
+
         var failures: [String] = []
+
         for (index, type) in missing.enumerated() {
             loginStatus = "Logged in. Downloading input \(index + 1)/\(missing.count) (\(type.id))…"
+
             do {
                 _ = try await store.load(type.id, session: loginSession)
             } catch {
                 failures.append("\(type.id): \(error)")
             }
         }
+
         let fetched = missing.count - failures.count
+
         loginStatus =
             "Logged in. Downloaded \(fetched) input\(fetched == 1 ? "" : "s")."
             + (failures.isEmpty ? "" : " Failed: " + failures.joined(separator: "; "))
+
         // Show the selected puzzle's real input if it was waiting for one.
         if let id = selection, states[id]?.error != nil || !hasScene {
             await load()
@@ -107,8 +119,10 @@ final class AppModel {
 
     private func uncachedUnlockedPuzzles() -> [any Solution.Type] {
         var seen = Set<String>()
+
         return Registry.all.filter { type in
             let id = type.id
+
             return seen.insert("\(id.year)/\(id.aocDay)").inserted && !store.hasCachedInput(for: id)
                 && Date.now >= AoCClient.unlockDate(day: id.aocDay, year: id.year)
         }
@@ -129,6 +143,7 @@ final class AppModel {
         guard source != self.source(for: type) else {
             return
         }
+
         sources[type.id] = source
         states[type.id] = nil
         Task { await load() }
@@ -138,6 +153,7 @@ final class AppModel {
         guard let scene = renderer?.scene else {
             return ""
         }
+
         return scene.caption(step: playback.step, part: playback.part)
     }
 
@@ -146,9 +162,12 @@ final class AppModel {
         guard let type = selectedType else {
             return
         }
+
         let id = type.id
+
         loadGeneration &+= 1
         let generation = loadGeneration
+
         puzzleLoadGeneration[id] = generation
 
         states[id, default: PuzzleState()].isSolving = true
@@ -159,11 +178,13 @@ final class AppModel {
         else {
             return
         }
+
         guard isCurrentLoad(generation, for: id) else {
             return
         }
 
         await buildScene(type, input: input)
+
         guard isCurrentLoad(generation, for: id) else {
             return
         }
@@ -180,6 +201,7 @@ final class AppModel {
             if source(for: type) == .example, let example = type.exampleInput {
                 return Input(example)
             }
+
             return try await store.load(type.id, refresh: refresh, session: loginSession)
         } catch {
             handleInputError(error, for: type.id, generation: generation, refresh: refresh)
@@ -196,14 +218,17 @@ final class AppModel {
         if puzzleLoadGeneration[id] == generation {
             states[id, default: PuzzleState()].isSolving = false
         }
+
         guard loadGeneration == generation else {
             return
         }
+
         // A failed re-download leaves the cached input as it was: keep showing it.
         if refresh, hasScene {
             sceneError = "Re-download failed: \(error). Still showing the cached input."
             return
         }
+
         states[id, default: PuzzleState()].error =
             if case AoCClient.FetchError.missingSession = error {
                 "No puzzle input yet. Press the Puzzle button (compass) and log in to Advent of Code, "
@@ -211,6 +236,7 @@ final class AppModel {
             } else {
                 "Input: \(error)"
             }
+
         clearScene()
     }
 
@@ -218,9 +244,11 @@ final class AppModel {
         if loadGeneration == generation {
             return true
         }
+
         if puzzleLoadGeneration[id] == generation {
             states[id, default: PuzzleState()].isSolving = false
         }
+
         return false
     }
 
@@ -231,6 +259,7 @@ final class AppModel {
     ) async {
         let id = type.id
         let gpu = gpu
+
         let result =
             await Task.detached { () -> Result<SolveReport, SolveFailure> in
                 Result {
@@ -239,14 +268,17 @@ final class AppModel {
                 .mapError(SolveFailure.init)
             }
             .value
+
         guard puzzleLoadGeneration[id] == generation else {
             return
         }
+
         switch result {
         case .success(let report): states[id, default: PuzzleState()].report = report
 
         case .failure(let error): states[id, default: PuzzleState()].error = error.description
         }
+
         states[id, default: PuzzleState()].isSolving = false
     }
 
@@ -256,30 +288,39 @@ final class AppModel {
         guard let renderer else {
             return
         }
+
         guard let visual = type as? any Visualizable.Type else {
             sceneError = "\(type.id) has no visualization yet (conform it to Visualizable)."
             clearScene()
             return
         }
+
         let generation = loadGeneration
         let gpu = gpu
+
         let built =
             await Task.detached { () -> Result<any VisualizationScene, SolveFailure> in
                 Result { try visual.makeScene(input: input, gpu: gpu) }.mapError(SolveFailure.init)
             }
             .value
+
         guard loadGeneration == generation else {
             return
         }
+
         do {
             let scene = try built.get()
+
             renderer.scene = scene
             renderer.onError = { [weak self] error in self?.sceneError = "\(error)" }
             renderer.playback.speedOverrides = launch.speeds
             renderer.playback.followsChapterSpeeds = launch.sceneSpeeds
+
             if isFirstScene { renderer.playback.part = launch.part }
+
             renderer.playback.reset(for: scene, key: "\(type.id)")
             hasScene = true
+
             if isFirstScene {
                 isFirstScene = false
                 startFirstScene(renderer.playback)
@@ -295,20 +336,25 @@ final class AppModel {
         guard launch.hold > 0 || launch.quitAtEnd else {
             return
         }
+
         playback.isPlaying = launch.hold == 0
         let hold = launch.hold
         let quitAtEnd = launch.quitAtEnd
+
         Task {
             if hold > 0 {
                 try? await Task.sleep(for: .seconds(hold))
                 playback.isPlaying = true
             }
+
             guard quitAtEnd else {
                 return
             }
+
             while playback.isPlaying || playback.position < Double(playback.stepCount) {
                 try? await Task.sleep(for: .milliseconds(50))
             }
+
             try? await Task.sleep(for: .seconds(1))  // let the last frame be seen (and recorded)
             NSApp.terminate(nil)
         }

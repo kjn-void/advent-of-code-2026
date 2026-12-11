@@ -47,6 +47,7 @@ inline void atomicAdd64(device metal::atomic_uint* pair, ulong value) {
     const uint hi = uint(value >> 32);
     const uint old = metal::atomic_fetch_add_explicit(&pair[0], lo, metal::memory_order_relaxed);
     const uint carry = (old + lo < old) ? 1u : 0u;
+
     if (hi + carry != 0u) {
         metal::atomic_fetch_add_explicit(&pair[1], hi + carry, metal::memory_order_relaxed);
     }
@@ -56,6 +57,7 @@ inline void atomicAdd64(device metal::atomic_uint* pair, ulong value) {
 /// Safe with non-uniform dispatches: only active lanes participate.
 inline void reduceAdd(uint value, device metal::atomic_uint* counter) {
     const uint total = metal::simd_sum(value);
+
     if (metal::simd_is_first()) {
         metal::atomic_fetch_add_explicit(counter, total, metal::memory_order_relaxed);
     }
@@ -66,6 +68,7 @@ inline void reduceAdd(uint value, device metal::atomic_uint* counter) {
 /// otherwise call `atomicAdd64` per lane.
 inline void reduceAdd64(uint value, device metal::atomic_uint* pair) {
     const uint total = metal::simd_sum(value);
+
     if (metal::simd_is_first()) {
         atomicAdd64(pair, ulong(total));
     }
@@ -98,6 +101,7 @@ inline float3 idColor(uint id) {
     const float hue = float(h & 0xffffu) / 65535.0f;
     const float3 k = float3(1.0f, 2.0f / 3.0f, 1.0f / 3.0f);
     const float3 p = metal::abs(metal::fract(float3(hue) + k) * 6.0f - 3.0f);
+
     return metal::mix(float3(1.0f), metal::saturate(p - 1.0f), 0.65f) * 0.9f;
 }
 
@@ -107,6 +111,7 @@ inline float3 heatColor(float t) {
     const float3 a = float3(0.10f, 0.16f, 0.45f);
     const float3 b = float3(0.10f, 0.65f, 0.60f);
     const float3 c = float3(0.98f, 0.85f, 0.25f);
+
     return t < 0.5f ? metal::mix(a, b, t * 2.0f) : metal::mix(b, c, (t - 0.5f) * 2.0f);
 }
 
@@ -186,12 +191,14 @@ constant uchar kFont5x7[68][7] = {
     {0b10001, 0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100},  // Y
     {0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111},  // Z
 };
+
 constant uchar kFontSymbols[6] = {'*', '/', '-', '>', '+', ','};
 
 /// Whether pixel (`col` 0-4 from the left, `row` 0-6 from the top) of glyph `c` is set.
 /// Covers '0'-'9', 'a'-'z', 'A'-'Z' and `* / - > + ,`; anything else is blank.
 inline bool glyphPixel(uchar c, uint col, uint row) {
     int index = -1;
+
     if (c >= '0' && c <= '9') {
         index = int(c - '0');
     } else if (c >= 'a' && c <= 'z') {
@@ -203,6 +210,7 @@ inline bool glyphPixel(uchar c, uint col, uint row) {
             index = c == kFontSymbols[k] ? 36 + k : index;
         }
     }
+
     return index >= 0 && ((kFont5x7[index][row] >> (4 - col)) & 1u) != 0;
 }
 
@@ -225,6 +233,7 @@ inline float easeOutBack(float x) {
     const float c1 = 1.70158f;
     const float c3 = c1 + 1.0f;
     const float y = x - 1.0f;
+
     return 1.0f + c3 * y * y * y + c1 * y * y;
 }
 
@@ -237,6 +246,7 @@ inline float springBack(float x) {
 
 inline float easeOutCubic(float x) {
     const float y = 1.0f - x;
+
     return 1.0f - y * y * y;
 }
 

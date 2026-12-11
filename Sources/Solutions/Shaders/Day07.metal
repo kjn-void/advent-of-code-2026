@@ -59,8 +59,10 @@ inline uint inverse(uint a) {
         if ((exponent & 1u) != 0) {
             power = multiply(power, a);
         }
+
         a = multiply(a, a);
     }
+
     return power;
 }
 
@@ -70,10 +72,12 @@ inline void initResolve(PosPtr pos, KnownPtr known, uint locations, uint tid, ui
                         threadgroup atomic_uint* inexact) {
     for (uint location = tid; location < locations; location += threads) {
         const bool isOrigin = location == DAY07_ORIGIN;
+
         atomic_store_explicit(&known[location], isOrigin ? 0u : kUnknown, memory_order_relaxed);
         atomic_store_explicit(&pos[2 * location], 0, memory_order_relaxed);
         atomic_store_explicit(&pos[2 * location + 1], 0, memory_order_relaxed);
     }
+
     if (tid == 0) {
         atomic_store_explicit(&placed[0], 0u, memory_order_relaxed);
         atomic_store_explicit(&placed[1], 0u, memory_order_relaxed);
@@ -88,15 +92,19 @@ inline void applyRule(Day07Rule rule, uint round, PosPtr pos, KnownPtr known, th
     if (atomic_load_explicit(&known[rule.target], memory_order_relaxed) < round) {
         return;
     }
+
     if (atomic_load_explicit(&known[rule.a], memory_order_relaxed) >= round ||
         atomic_load_explicit(&known[rule.b], memory_order_relaxed) >= round) {
         return;
     }
+
     for (uint axis = 0; axis < 2; ++axis) {
         const int sum = atomic_load_explicit(&pos[2 * rule.a + axis], memory_order_relaxed) +
                         atomic_load_explicit(&pos[2 * rule.b + axis], memory_order_relaxed);
+
         atomic_store_explicit(&pos[2 * rule.target + axis], (sum >> 1) + rule.offset[axis], memory_order_relaxed);
     }
+
     atomic_store_explicit(&known[rule.target], round, memory_order_relaxed);
     atomic_store_explicit(placedSlot, 1u, memory_order_relaxed);
 }
@@ -106,22 +114,28 @@ inline void verifyResolvedRules(const device Day07Rule* rules, uint ruleCount, P
                                 uint threads, threadgroup atomic_uint* conflicts, threadgroup atomic_uint* inexact) {
     for (uint i = tid; i < ruleCount; i += threads) {
         const Day07Rule rule = rules[i];
+
         if (atomic_load_explicit(&known[rule.a], memory_order_relaxed) == kUnknown ||
             atomic_load_explicit(&known[rule.b], memory_order_relaxed) == kUnknown) {
             continue;
         }
+
         bool agrees = true;
         bool exact = true;
+
         for (uint axis = 0; axis < 2; ++axis) {
             const int sum = atomic_load_explicit(&pos[2 * rule.a + axis], memory_order_relaxed) +
                             atomic_load_explicit(&pos[2 * rule.b + axis], memory_order_relaxed);
             const int actual = atomic_load_explicit(&pos[2 * rule.target + axis], memory_order_relaxed);
+
             agrees = agrees && actual == (sum >> 1) + rule.offset[axis];
             exact = exact && (sum & 1) == 0;
         }
+
         if (!agrees) {
             atomic_fetch_add_explicit(conflicts, 1u, memory_order_relaxed);
         }
+
         if (!exact) {
             atomic_fetch_add_explicit(inexact, 1u, memory_order_relaxed);
         }
@@ -140,13 +154,17 @@ inline void runResolve(const device Day07Rule* rules, PosPtr pos, KnownPtr known
     for (uint round = 1;; ++round) {
         const uint slot = round % 3u;
         const uint nextSlot = (round + 1u) % 3u;
+
         if (tid == 0) {
             atomic_store_explicit(&placed[nextSlot], 0u, memory_order_relaxed);
         }
+
         for (uint i = tid; i < params.ruleCount; i += threads) {
             applyRule(rules[i], round, pos, known, &placed[slot]);
         }
+
         threadgroup_barrier(roundFence);
+
         if (atomic_load_explicit(&placed[slot], memory_order_relaxed) == 0) {
             break;
         }
@@ -157,6 +175,7 @@ inline void runResolve(const device Day07Rule* rules, PosPtr pos, KnownPtr known
 
     if (tid == 0) {
         const uint goal = params.goal;
+
         result->x = atomic_load_explicit(&pos[2 * goal], memory_order_relaxed);
         result->y = atomic_load_explicit(&pos[2 * goal + 1], memory_order_relaxed);
         result->found = atomic_load_explicit(&known[goal], memory_order_relaxed) != kUnknown ? 1u : 0u;
@@ -190,6 +209,7 @@ inline void sortTermPair(thread uint& columnA, thread uint& coefficientA, thread
     if (columnA > columnB) {
         const uint swapColumn = columnA;
         const uint swapCoefficient = coefficientA;
+
         columnA = columnB;
         coefficientA = coefficientB;
         columnB = swapColumn;
@@ -212,6 +232,7 @@ inline uint buildRuleEntries(Day07Rule rule, uint goal, uint goalColumn, thread 
         addMinusTerm(columnOf(rule.a, goal, goalColumn), column0, coefficient0, column1, coefficient1, column2,
                      coefficient2);
     }
+
     if (rule.b != DAY07_ORIGIN) {
         addMinusTerm(columnOf(rule.b, goal, goalColumn), column0, coefficient0, column1, coefficient1, column2,
                      coefficient2);
@@ -225,6 +246,7 @@ inline uint buildRuleEntries(Day07Rule rule, uint goal, uint goalColumn, thread 
         column2 = 0xFFFFFFFFu;
         coefficient2 = 0u;
     }
+
     if (coefficient1 == 0u) {
         column1 = column2;
         coefficient1 = coefficient2;
@@ -233,13 +255,16 @@ inline uint buildRuleEntries(Day07Rule rule, uint goal, uint goalColumn, thread 
     }
 
     const uint len = uint(coefficient0 != 0u) + uint(coefficient1 != 0u) + uint(coefficient2 != 0u);
+
     if (len >= 2u) {
         sortTermPair(column0, coefficient0, column1, coefficient1);
     }
+
     if (len == 3u) {
         sortTermPair(column1, coefficient1, column2, coefficient2);
         sortTermPair(column0, coefficient0, column1, coefficient1);
     }
+
     return len;
 }
 
@@ -261,6 +286,7 @@ inline uint mergeEliminate(const device Day07Entry* pivot, uint pivotLength, uin
             if (difference != 0) {
                 dst[out++] = Day07Entry{pivotEntry.column, difference};
             }
+
             ++pivotNext;
             ++otherNext;
         } else if (otherEntry.column < pivotEntry.column) {
@@ -271,16 +297,19 @@ inline uint mergeEliminate(const device Day07Entry* pivot, uint pivotLength, uin
             ++pivotNext;
         }
     }
+
     while (otherNext < otherLength) {
         const Day07Entry otherEntry = other[otherNext++];
 
         dst[out++] = Day07Entry{otherEntry.column, multiply(otherEntry.coefficient, pivotLead)};
     }
+
     while (pivotNext < pivotLength) {
         const Day07Entry pivotEntry = pivot[pivotNext++];
 
         dst[out++] = Day07Entry{pivotEntry.column, subtract(0u, multiply(pivotEntry.coefficient, otherLead))};
     }
+
     return out;
 }
 
@@ -296,6 +325,7 @@ inline void eliminateOneRow(uint row, Day07Row pivot, uint pivotLead, const devi
 
     if (maxNewLen > 0) {
         dstOffset = atomic_fetch_add_explicit(poolTop, maxNewLen, memory_order_relaxed);
+
         if (maxNewLen > poolCapacity || dstOffset > poolCapacity - maxNewLen) {
             atomic_store_explicit(overflow, 1u, memory_order_relaxed);
             return;
@@ -336,9 +366,11 @@ inline void writeRuleToPool(uint base, uint len, uint column0, uint coefficient0
     if (len >= 1u) {
         pool[base] = Day07Entry{column0, coefficient0};
     }
+
     if (len >= 2u) {
         pool[base + 1u] = Day07Entry{column1, coefficient1};
     }
+
     if (len >= 3u) {
         pool[base + 2u] = Day07Entry{column2, coefficient2};
     }
@@ -356,10 +388,12 @@ inline void initSparseRows(const device Day07Rule* rules, device Day07Row* rows,
         const uint len = buildRuleEntries(rule, params.goal, goalColumn, column0, coefficient0, column1, coefficient1,
                                           column2, coefficient2);
         const uint base = r * 3u;
+
         writeRuleToPool(base, len, column0, coefficient0, column1, coefficient1, column2, coefficient2, pool);
         rows[r] = Day07Row{base, len, residue(2 * rule.offset.x), residue(2 * rule.offset.y)};
         setFirstColumn(r, len > 0 ? column0 : emptyColumn, tgFirstColumn, deviceFirstColumn, useTg);
     }
+
     if (recordPivots) {
         for (uint c = lane; c < params.locationCount; c += simdWidth) {
             pivotOfCol[c] = kRetired;
@@ -378,19 +412,23 @@ inline LaneMinColumn scanLaneMinColumn(uint rowCount, uint goalColumn, const dev
                                        threadgroup uint* tgFirstColumn, device uint* deviceFirstColumn, bool useTg,
                                        uint lane, uint simdWidth) {
     LaneMinColumn best = {goalColumn, 0u, 0xFFFFFFFFu, 0xFFFFFFFFu};
+
     for (uint r = lane; r < rowCount; r += simdWidth) {
         const uint c = getFirstColumn(r, tgFirstColumn, deviceFirstColumn, useTg);
+
         if (c < best.col) {
             best = {c, 1u, rows[r].length, r};
         } else if (c == best.col && c < goalColumn) {
             ++best.count;
             const uint len = rows[r].length;
+
             if (len < best.bestLen) {
                 best.bestLen = len;
                 best.bestRow = r;
             }
         }
     }
+
     return best;
 }
 
@@ -409,6 +447,7 @@ inline void eliminateColumnLane(uint minColumn, uint pivotRow, LaneMinColumn loc
         if (getFirstColumn(r, tgFirstColumn, deviceFirstColumn, useTg) != minColumn) {
             continue;
         }
+
         if (r == pivotRow) {
             setFirstColumn(r, kRetired, tgFirstColumn, deviceFirstColumn, useTg);
         } else {
@@ -422,6 +461,7 @@ inline void recordPivotIfRequested(bool recordPivots, uint lane, uint minColumn,
                                    device uint* pivotOfCol, threadgroup uint* outPivotCount) {
     if (recordPivots && lane == 0) {
         const uint pIdx = *outPivotCount;
+
         pivotRows[pIdx] = pivotRow;
         pivotOfCol[minColumn] = pivotRow;
         *outPivotCount = pIdx + 1u;
@@ -436,27 +476,33 @@ inline bool sparseForwardStep(uint rowCount, uint goalColumn, uint emptyColumn, 
     const LaneMinColumn local =
         scanLaneMinColumn(rowCount, goalColumn, rows, tgFirstColumn, deviceFirstColumn, useTg, lane, simdWidth);
     const uint minColumn = simd_min(local.col);
+
     if (minColumn >= goalColumn) {
         done = true;
         return true;
     }
+
     const bool hasMin = local.col == minColumn;
     const uint totalMatches = simd_sum(hasMin ? local.count : 0u);
     const uint pivotLen = simd_min(hasMin ? local.bestLen : 0xFFFFFFFFu);
     const uint pivotRow = simd_min(hasMin && local.bestLen == pivotLen ? local.bestRow : 0xFFFFFFFFu);
 
     recordPivotIfRequested(recordPivots, lane, minColumn, pivotRow, pivotRows, pivotOfCol, outPivotCount);
+
     if (totalMatches == 1u) {
         if (lane == 0) {
             setFirstColumn(pivotRow, kRetired, tgFirstColumn, deviceFirstColumn, useTg);
         }
+
         simdgroup_barrier(useTg ? mem_flags::mem_threadgroup : mem_flags::mem_device);
         return true;
     }
+
     if (hasMin) {
         eliminateColumnLane(minColumn, pivotRow, local, rowCount, emptyColumn, rows, pool, tgFirstColumn,
                             deviceFirstColumn, useTg, poolCapacity, poolTop, overflow, lane, simdWidth);
     }
+
     simdgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     return atomic_load_explicit(overflow, memory_order_relaxed) == 0;
 }
@@ -477,7 +523,9 @@ inline bool runSparseForward(const device Day07Rule* rules, device Day07Row* row
         atomic_store_explicit(overflow, rowCount * 3u > params.poolCapacity ? 1u : 0u, memory_order_relaxed);
         *outPivotCount = 0u;
     }
+
     simdgroup_barrier(mem_flags::mem_threadgroup);
+
     if (atomic_load_explicit(overflow, memory_order_relaxed) != 0) {
         return false;
     }
@@ -487,6 +535,7 @@ inline bool runSparseForward(const device Day07Rule* rules, device Day07Row* row
     simdgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
     bool done = false;
+
     while (!done) {
         if (!sparseForwardStep(rowCount, goalColumn, emptyColumn, rows, pool, tgFirstColumn, deviceFirstColumn,
                                pivotRows, pivotOfCol, recordPivots, useTg, params.poolCapacity, poolTop, overflow,
@@ -494,6 +543,7 @@ inline bool runSparseForward(const device Day07Rule* rules, device Day07Row* row
             return false;
         }
     }
+
     return true;
 }
 
@@ -519,6 +569,7 @@ inline uint mergeSubstitute(const device Day07Entry* tail, uint tailLen, uint sk
             if (difference != 0) {
                 dst[out++] = Day07Entry{tailEntry.column, difference};
             }
+
             ++tailNext;
             ++subNext;
         } else if (tailEntry.column < subEntry.column) {
@@ -529,17 +580,21 @@ inline uint mergeSubstitute(const device Day07Entry* tail, uint tailLen, uint sk
             ++subNext;
         }
     }
+
     while (tailNext < tailLen) {
         if (tailNext != skipIdx) {
             dst[out++] = tail[tailNext];
         }
+
         ++tailNext;
     }
+
     while (subNext < subLen) {
         const Day07Entry subEntry = subTail[subNext++];
 
         dst[out++] = Day07Entry{subEntry.column, subtract(0u, multiply(factor, subEntry.coefficient))};
     }
+
     return out;
 }
 
@@ -559,6 +614,7 @@ inline uint mergeSubstitute(const device Day07Entry* tail, uint tailLen, uint sk
     if (params.locationCount <= kMaxLocalLocations) {
         runResolve(rules, tgPos, tgKnown, result, params, tid, threads, mem_flags::mem_threadgroup, placed, &conflicts,
                    &inexact);
+
         for (uint location = tid; location < params.locationCount; location += threads) {
             atomic_store_explicit(&knownAt[location], atomic_load_explicit(&tgKnown[location], memory_order_relaxed),
                                   memory_order_relaxed);
@@ -590,9 +646,11 @@ inline void resetElimRound(threadgroup atomic_uint* tgColCount, threadgroup atom
         tgColKey[c] = kNone;
         tgColPivot[c] = kNone;
     }
+
     for (uint w = tid; w < kForbiddenWords; w += threads) {
         atomic_store_explicit(&tgForbidden[w], 0u, memory_order_relaxed);
     }
+
     if (tid == 0) {
         atomic_store_explicit(tgAnyActive, 0u, memory_order_relaxed);
     }
@@ -603,14 +661,17 @@ inline void voteRowColumns(const device Day07Entry* cur, uint myLen, uint column
                            threadgroup atomic_uint* tgAnyActive) {
     const uint rowKey = (myLen << 16) | tid;
     bool hasNonTarget = false;
+
     for (uint k = 0u; k < myLen; ++k) {
         const uint c = cur[k].column;
+
         if (c < columnCount) {
             atomic_fetch_add_explicit(&tgColCount[c], 1u, memory_order_relaxed);
             atomic_fetch_min_explicit(&tgBestRow[c], rowKey, memory_order_relaxed);
             hasNonTarget = true;
         }
     }
+
     if (hasNonTarget) {
         atomic_store_explicit(tgAnyActive, 1u, memory_order_relaxed);
     }
@@ -622,8 +683,10 @@ inline void claimBestColumn(const device Day07Entry* cur, uint myLen, uint colum
                             thread uint& claimedKey, thread uint& claimedEntry) {
     for (uint k = 0u; k < myLen; ++k) {
         const uint c = cur[k].column;
+
         if (c < columnCount && (atomic_load_explicit(&tgBestRow[c], memory_order_relaxed) & 0xFFFFu) == tid) {
             const uint key = (atomic_load_explicit(&tgColCount[c], memory_order_relaxed) << 16) | c;
+
             if (key < claimedKey) {
                 claimedKey = key;
                 claimedColumn = c;
@@ -631,6 +694,7 @@ inline void claimBestColumn(const device Day07Entry* cur, uint myLen, uint colum
             }
         }
     }
+
     if (claimedColumn != kNone) {
         tgColKey[claimedColumn] = claimedKey;
         tgColPivot[claimedColumn] = tid;
@@ -641,20 +705,25 @@ inline void filterAndForbidClaim(const device Day07Entry* cur, uint myLen, uint 
                                  uint claimedKey, threadgroup uint* tgColKey, threadgroup uint* tgColPivot,
                                  threadgroup atomic_uint* tgForbidden) {
     bool pass = true;
+
     for (uint k = 0u; k < myLen; ++k) {
         const uint otherColumn = cur[k].column;
+
         if (otherColumn != claimedColumn && otherColumn < columnCount && tgColKey[otherColumn] < claimedKey) {
             pass = false;
             break;
         }
     }
+
     if (!pass) {
         tgColPivot[claimedColumn] = kNone;
         claimedColumn = kNone;
         return;
     }
+
     for (uint k = 0u; k < myLen; ++k) {
         const uint otherColumn = cur[k].column;
+
         if (otherColumn != claimedColumn && otherColumn < columnCount) {
             atomic_fetch_or_explicit(&tgForbidden[otherColumn >> 5], 1u << (otherColumn & 31u), memory_order_relaxed);
         }
@@ -667,21 +736,26 @@ inline void retireChosenPivot(uint tid, uint rowBase, uint myBuf, uint myLen, ui
                               thread bool& myActive) {
     const bool isForbidden = (atomic_load_explicit(&tgForbidden[claimedColumn >> 5], memory_order_relaxed) &
                               (1u << (claimedColumn & 31u))) != 0u;
+
     if (isForbidden) {
         tgColPivot[claimedColumn] = kNone;
         return;
     }
+
     const device Day07Entry* cur = pool + rowBase + myBuf * kRowCapacity;
     const uint dstOff = rowBase + (myBuf ^ 1u) * kRowCapacity;
     device Day07Entry* dst = pool + dstOff;
     const uint inverseLead = inverse(cur[claimedEntry].coefficient);
     uint out = 0u;
+
     for (uint k = 0u; k < myLen; ++k) {
         if (k != claimedEntry) {
             const Day07Entry e = cur[k];
+
             dst[out++] = Day07Entry{e.column, multiply(e.coefficient, inverseLead)};
         }
     }
+
     rows[tid] = Day07Row{dstOff, out, multiply(myRhsX, inverseLead), multiply(myRhsY, inverseLead)};
     myActive = false;
 }
@@ -690,11 +764,13 @@ inline uint findFirstPivotHit(const device Day07Entry* cur, uint myLen, uint col
                               thread uint& pivotRow) {
     for (uint k = 0u; k < myLen; ++k) {
         const uint c = cur[k].column;
+
         if (c < columnCount && tgColPivot[c] != kNone) {
             pivotRow = tgColPivot[c];
             return k;
         }
     }
+
     return kNone;
 }
 
@@ -706,17 +782,22 @@ inline void substituteChosenPivots(uint rowBase, uint columnCount, device Day07R
         const device Day07Entry* cur = pool + rowBase + myBuf * kRowCapacity;
         uint pivotRow = kNone;
         const uint hitIdx = findFirstPivotHit(cur, myLen, columnCount, tgColPivot, pivotRow);
+
         if (hitIdx == kNone) {
             break;
         }
+
         const Day07Row pivot = rows[pivotRow];
+
         if ((myLen - 1u) + pivot.length > kRowCapacity) {
             atomic_store_explicit(tgOverflow, 1u, memory_order_relaxed);
             myActive = false;
             break;
         }
+
         const uint factor = cur[hitIdx].coefficient;
         const uint nextBuf = myBuf ^ 1u;
+
         myLen = mergeSubstitute(cur, myLen, hitIdx, pool + pivot.offset, pivot.length, factor,
                                 pool + rowBase + nextBuf * kRowCapacity);
         myRhsX = subtract(myRhsX, multiply(factor, pivot.rhsX));
@@ -728,6 +809,7 @@ inline void substituteChosenPivots(uint rowBase, uint columnCount, device Day07R
 inline void writeEliminateResult(device Day07Result* result, uint goalX, uint goalY, bool found, uint conflicts) {
     const int x = signedValue(goalX);
     const int y = signedValue(goalY);
+
     result->x = x;
     result->y = y;
     result->found = found ? 1u : 0u;
@@ -740,17 +822,22 @@ inline uint countLargeConflicts(uint rowCount, uint goalColumn, uint goalX, uint
                                 const device Day07Entry* pool, threadgroup uint* tgFirstColumn,
                                 device uint* firstColumns, bool useTg, uint lane, uint simdWidth) {
     uint localConflicts = 0u;
+
     for (uint r = lane; r < rowCount; r += simdWidth) {
         const uint c = getFirstColumn(r, tgFirstColumn, firstColumns, useTg);
+
         if (c == kRetired) {
             continue;
         }
+
         const Day07Row row = rows[r];
         const uint coeff = c == goalColumn ? pool[row.offset].coefficient : 0u;
+
         if (multiply(coeff, goalX) != row.rhsX || multiply(coeff, goalY) != row.rhsY) {
             ++localConflicts;
         }
     }
+
     return simd_sum(localConflicts);
 }
 
@@ -758,10 +845,12 @@ inline uint findSubIndex(const device Day07Entry* tail, uint tailLen, const devi
                          const device uint* pivotOfCol) {
     for (uint k = 0; k < tailLen; ++k) {
         const uint pr = pivotOfCol[tail[k].column];
+
         if (pr != kRetired && rows[pr].length > 1u) {
             return k;
         }
     }
+
     return kRetired;
 }
 
@@ -770,19 +859,24 @@ inline bool reducePivotTail(thread uint& tailOff, thread uint& tailLen, thread u
                             const device uint* pivotOfCol) {
     for (;;) {
         const uint subIdx = findSubIndex(pool + tailOff, tailLen, rows, pivotOfCol);
+
         if (subIdx == kRetired) {
             return true;
         }
+
         const Day07Entry targetEntry = pool[tailOff + subIdx];
         const Day07Row pivot = rows[pivotOfCol[targetEntry.column]];
         const uint needed = (tailLen - 1u) + (pivot.length - 1u);
+
         if (needed > poolCapacity || top > poolCapacity - needed) {
             return false;
         }
+
         rhsX = subtract(rhsX, multiply(targetEntry.coefficient, pivot.rhsX));
         rhsY = subtract(rhsY, multiply(targetEntry.coefficient, pivot.rhsY));
         const uint mergedLen = mergeSubstitute(pool + tailOff, tailLen, subIdx, pool + pivot.offset + 1u,
                                                pivot.length - 1u, targetEntry.coefficient, pool + top);
+
         tailOff = top;
         tailLen = mergedLen;
         top += needed;
@@ -794,9 +888,11 @@ inline bool finalizePivotRow(uint r, uint pivotColumn, uint inverseLead, uint ta
                              device Day07Entry* pool, const device uint* pivotOfCol, device int* allPositions,
                              device uint* allPinned) {
     uint freeCount = 0u;
+
     for (uint k = 0; k < tailLen; ++k) {
         const Day07Entry e = pool[tailOff + k];
         const uint pr = pivotOfCol[e.column];
+
         if (pr != kRetired) {
             rhsX = subtract(rhsX, multiply(e.coefficient, rows[pr].rhsX));
             rhsY = subtract(rhsY, multiply(e.coefficient, rows[pr].rhsY));
@@ -804,32 +900,43 @@ inline bool finalizePivotRow(uint r, uint pivotColumn, uint inverseLead, uint ta
             ++freeCount;
         }
     }
+
     rhsX = multiply(rhsX, inverseLead);
     rhsY = multiply(rhsY, inverseLead);
+
     if (freeCount == 0u) {
         rows[r] = Day07Row{rows[r].offset, 1u, rhsX, rhsY};
         const int x = signedValue(rhsX);
         const int y = signedValue(rhsY);
+
         if (abs(x) <= kMaxCoordinate && abs(y) <= kMaxCoordinate) {
             allPositions[2 * pivotColumn] = x;
             allPositions[2 * pivotColumn + 1] = y;
             allPinned[pivotColumn] = 1u;
         }
+
         return true;
     }
+
     const uint needed = 1u + freeCount;
+
     if (needed > poolCapacity || top > poolCapacity - needed) {
         return false;
     }
+
     const uint dst = top;
     uint out = 0u;
+
     pool[dst + out++] = Day07Entry{pivotColumn, 1u};
+
     for (uint k = 0; k < tailLen; ++k) {
         const Day07Entry e = pool[tailOff + k];
+
         if (pivotOfCol[e.column] == kRetired) {
             pool[dst + out++] = Day07Entry{e.column, multiply(e.coefficient, inverseLead)};
         }
     }
+
     rows[r] = Day07Row{dst, out, rhsX, rhsY};
     top += needed;
     return true;
@@ -848,7 +955,9 @@ inline bool runElimRound(uint tid, uint threads, uint rowBase, uint columnCount,
         voteRowColumns(pool + rowBase + myBuf * kRowCapacity, myLen, columnCount, tid, tgColCount, tgBestRow,
                        tgAnyActive);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
+
     if (atomic_load_explicit(tgAnyActive, memory_order_relaxed) == 0u) {
         return false;
     }
@@ -856,28 +965,33 @@ inline bool runElimRound(uint tid, uint threads, uint rowBase, uint columnCount,
     uint claimedColumn = kNone;
     uint claimedKey = kNone;
     uint claimedEntry = kNone;
+
     if (myActive) {
         claimBestColumn(pool + rowBase + myBuf * kRowCapacity, myLen, columnCount, tid, tgColCount, tgBestRow, tgColKey,
                         tgColPivot, claimedColumn, claimedKey, claimedEntry);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (claimedColumn != kNone) {
         filterAndForbidClaim(pool + rowBase + myBuf * kRowCapacity, myLen, columnCount, claimedColumn, claimedKey,
                              tgColKey, tgColPivot, tgForbidden);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (claimedColumn != kNone) {
         retireChosenPivot(tid, rowBase, myBuf, myLen, myRhsX, myRhsY, claimedColumn, claimedEntry, rows, pool,
                           tgColPivot, tgForbidden, myActive);
     }
+
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
     if (myActive) {
         substituteChosenPivots(rowBase, columnCount, rows, pool, tgColPivot, tgOverflow, myBuf, myLen, myRhsX, myRhsY,
                                myActive);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return true;
 }
@@ -888,7 +1002,9 @@ inline void checkRowAgreement(uint rowBase, uint myBuf, uint myLen, uint myRhsX,
     if (!myActive) {
         return;
     }
+
     const uint coeff = myLen == 1u ? pool[rowBase + myBuf * kRowCapacity].coefficient : 0u;
+
     if (multiply(coeff, tgSolution[0]) != myRhsX || multiply(coeff, tgSolution[1]) != myRhsY) {
         atomic_fetch_add_explicit(tgConflicts, 1u, memory_order_relaxed);
     }
@@ -901,18 +1017,22 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
     if (myActive && myLen == 1u) {
         atomic_fetch_min_explicit(tgGoalRow, tid, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     const uint goalRow = atomic_load_explicit(tgGoalRow, memory_order_relaxed);
     const bool found = goalRow != kNone;
+
     if (found && tid == goalRow) {
         const uint scale = inverse(pool[rowBase + myBuf * kRowCapacity].coefficient);
+
         tgSolution[0] = multiply(myRhsX, scale);
         tgSolution[1] = multiply(myRhsY, scale);
     } else if (!found && tid == 0) {
         tgSolution[0] = 0u;
         tgSolution[1] = 0u;
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     checkRowAgreement(rowBase, myBuf, myLen, myRhsX, myRhsY, myActive, pool, tgSolution, tgConflicts);
@@ -937,6 +1057,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
         if (tid == 0) {
             result->overflow = 1u;
         }
+
         return;
     }
 
@@ -967,6 +1088,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
     if (myActive) {
         const Day07Rule rule = rules[tid];
         uint column0 = 0u, coefficient0 = 0u, column1 = 0u, coefficient1 = 0u, column2 = 0u, coefficient2 = 0u;
+
         myLen = buildRuleEntries(rule, params.goal, columnCount, column0, coefficient0, column1, coefficient1, column2,
                                  coefficient2);
         writeRuleToPool(rowBase, myLen, column0, coefficient0, column1, coefficient1, column2, coefficient2, pool);
@@ -982,6 +1104,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
         if (tid == 0) {
             result->overflow = 1u;
         }
+
         return;
     }
 
@@ -1006,6 +1129,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
         if (lane == 0) {
             result->overflow = 1u;
         }
+
         return;
     }
 
@@ -1024,17 +1148,21 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
     const bool found = goalRow != kNone;
     uint goalX = 0u;
     uint goalY = 0u;
+
     if (found && lane == 0) {
         const Day07Row row = rows[goalRow];
         const uint scale = inverse(pool[row.offset].coefficient);
+
         goalX = multiply(row.rhsX, scale);
         goalY = multiply(row.rhsY, scale);
     }
+
     goalX = simd_broadcast_first(goalX);
     goalY = simd_broadcast_first(goalY);
 
     const uint totalConflicts = countLargeConflicts(rowCount, goalColumn, goalX, goalY, rows, pool, tgFirstColumn,
                                                     firstColumns, useTg, lane, simdWidth);
+
     if (lane == 0) {
         writeEliminateResult(result, goalX, goalY, found, totalConflicts);
     }
@@ -1058,6 +1186,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
         if (lane == 0) {
             result->overflow = 1u;
         }
+
         return;
     }
 
@@ -1066,6 +1195,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
         allPositions[2 * c] = 0;
         allPositions[2 * c + 1] = 0;
     }
+
     simdgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
     if (lane == 0) {
@@ -1088,6 +1218,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
                 break;
             }
         }
+
         result->overflow = overflowed ? 1u : 0u;
     }
 }

@@ -102,6 +102,7 @@ bool glyphPixel(uchar character, uint column, uint row) {
     if (character == '<') {
         return aoc::glyphPixel('>', 4 - column, row);
     }
+
     return aoc::glyphPixel(character, column, row);
 }
 
@@ -138,6 +139,7 @@ bool glyphPixel(uchar character, uint column, uint row) {
         inst.scale.z *= 1.04f;  // In front where it overlaps what stays.
         move(inst, params);
     }
+
     inst.position.x -= params.viewX;
     instances[i] = abs(inst.position.x) - 0.5f * inst.scale.x > kFarthest ? hidden() : inst;
 }

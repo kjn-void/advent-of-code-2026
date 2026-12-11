@@ -12,11 +12,13 @@ using namespace metal;
     if (i >= params.count) {
         return;
     }
+
     const float t = float(values[i]) / float(params.maxValue);
     const bool shown = i < params.revealed;
     const float height = shown ? 0.2f + 9.8f * t : 0.1f;
 
     AoCInstance inst;
+
     inst.position = float3(float(i % params.columns) * 1.2f, height * 0.5f, float(i / params.columns) * 1.2f);
     inst.scale = float3(1.0f, height, 1.0f);
     inst.color = float4(shown ? aoc::heatColor(t) : float3(0.2f), 1.0f);

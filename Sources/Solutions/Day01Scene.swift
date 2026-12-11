@@ -41,6 +41,7 @@ final class Day01Scene: VisualizationScene {
     let bounds: SceneBounds
     var instanceCount: Int { instances.count }
     var stepCount: Int { stepCount(part: 1) }
+
     func stepCount(part: Int) -> Int { (part == 1 ? lines : tour.end) + finaleSteps }
     var preferredStepsPerSecond: Double { speeds.main }
 
@@ -53,6 +54,7 @@ final class Day01Scene: VisualizationScene {
             Chapter(.ending, start: part == 1 ? lines : tour.end, stepsPerSecond: speeds.ending),
         ]
     }
+
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 0.1, distanceScale: 0.68) }
 
     private let pipeline: any MTLComputePipelineState
@@ -114,10 +116,12 @@ final class Day01Scene: VisualizationScene {
             places = gpu.buffer(standings.places ?? [], label: "places")
             placeStart = gpu.buffer(standings.placeStarts, label: "placeStart")
             fieldSizes = gpu.buffer(standings.field.map(UInt32.init), label: "field")
+
             occurrenceLines = gpu.buffer(
                 occurrences.flatMap { $0.map(UInt32.init) },
                 label: "occurrenceLines"
             )
+
             occurrenceStart = gpu.buffer(
                 occurrences.reduce(into: [UInt32(0)]) { $0.append($0.last! + UInt32($1.count)) },
                 label: "occurrenceStart"
@@ -155,10 +159,13 @@ final class Day01Scene: VisualizationScene {
 
     nonisolated init(solution: Day01) throws {
         let gpu = solution.gpu
+
         pipeline = try gpu.kernel("day01_instances")
         let ids = solution.ids.array
+
         lines = ids.count
         let indexed = Self.indexLines(ids)
+
         lineSlots = indexed.lineSlots
         slotIDs = indexed.slotIDs
         occurrences = indexed.occurrences
@@ -169,12 +176,14 @@ final class Day01Scene: VisualizationScene {
             boardSize: Self.boardSize,
             maxPlaceEntries: Self.maxPlaceEntries
         )
+
         boards = standings.board
         field = standings.field
         finalOrder = standings.finalOrder
         finalCounts = standings.counts
 
         let ranked = [true, false].map { (try? solution.topThree(mostCommon: $0).ids) ?? [] }
+
         winners = ranked.map { Set($0.compactMap { indexed.slotOf[UInt32($0)] }) }
         answers = Self.formatAnswers(ranked, counts: solution.counts)
         idDigits = max(1, String(slotIDs.max() ?? 0).count)
@@ -182,6 +191,7 @@ final class Day01Scene: VisualizationScene {
         finales = Self.buildFinales(order: finalOrder, slotIDs: slotIDs, winners: winners)
 
         let pacing = Self.makePacing(lines: lines, racers: finalOrder.count)
+
         speeds = pacing.speeds
         introLines = pacing.introLines
         finaleSteps = pacing.finaleSteps
@@ -193,14 +203,18 @@ final class Day01Scene: VisualizationScene {
         boardInstances = Int(
             DAY01_MAX_ROWS * DAY01_ROW_ELEMENTS + Int32(Self.boardSize) * DAY01_RANK_LABEL_ELEMENTS
         )
+
         let minimapInstances = minimap == nil ? 0 : slotIDs.count + 2
+
         finale = try gpu.kernel("day01_finale")
         finaleBase = boardInstances + minimapInstances
+
         instances = gpu.buffer(
             count: finaleBase + Int(DAY01_FINALE_ELEMENTS),
             of: AoCInstance.self,
             label: "race"
         )
+
         (boardWidth, bounds) = Self.makeBounds(
             racerCount: slotIDs.count,
             idDigits: idDigits,
@@ -217,10 +231,13 @@ final class Day01Scene: VisualizationScene {
                 ? raceRows(time: state.time, line: state.line)
                 : tourRows(top: state.top))
         let params = makeBoardParams(rowCount: rows.count, state: state)
+
         // setBytes needs at least one element; unused rows are skipped by `rowCount`.
         if rows.isEmpty { rows.append(Day01Row()) }
+
         let bytes = rows.withUnsafeBytes { Array($0) }
         let stride = MemoryLayout<AoCInstance>.stride
+
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
@@ -229,6 +246,7 @@ final class Day01Scene: VisualizationScene {
                 .buffer(instances),
                 .value(params)
             )
+
             if let minimap {
                 encoder.dispatch(
                     minimap,
@@ -242,6 +260,7 @@ final class Day01Scene: VisualizationScene {
                     .value(makeMinimapParams(state: state, highlight: params.highlight))
                 )
             }
+
             encoder.dispatch(
                 finale,
                 count: Int(DAY01_FINALE_ELEMENTS),
@@ -266,6 +285,7 @@ extension Day01Scene {
         var slotOf: [UInt32: Int] = [:]
         var slotIDs: [UInt32] = []
         var occurrences: [[Int]] = []
+
         let lineSlots = ids.enumerated()
             .map { line, id in
                 let slot =
@@ -276,9 +296,11 @@ extension Day01Scene {
                         occurrences.append([])
                         return slotIDs.count - 1
                     }()
+
                 occurrences[slot].append(line)
                 return slot
             }
+
         return (slotOf, slotIDs, occurrences, lineSlots)
     }
 
@@ -305,7 +327,9 @@ extension Day01Scene {
                 guard places.count == 3, Set(places.map { order[$0] }) == winners[part] else {
                     return nil
                 }
+
                 let ids = places.map { slotIDs[order[$0]] }
+
                 return Finale(
                     ids: ids,
                     places: places.map(Float.init),
@@ -332,12 +356,14 @@ extension Day01Scene {
         // Part 2: 3 s on the front of the field, then down it at up to 200 places/s (at least 1 s),
         // a moment at the end of the line, and the finale.
         let bottom = Float(max(racers - Self.boardSize, 0))
+
         let tour = Tour(
             hold: Int((speeds.intro * 3).rounded()),
             pan: Int((speeds.main * max(1, Double(bottom) / 200)).rounded()),
             settle: Int((speeds.main * 0.4).rounded()),
             bottom: bottom
         )
+
         return (speeds, introLines, finaleSteps, tour)
     }
 
@@ -351,11 +377,13 @@ extension Day01Scene {
         let labels = Float(String(racerCount).count * 6 + 6)
         let width = max(Float(idDigits * 6 + 2 + 48 + 4 + 3 * 6), 112 - labels)
         let right = hasMinimap ? width + Self.minimapOrigin.x + Self.minimapSize.x + 4 : width
+
         // Above the board: room for the finale's equation and the product's overshoot.
         let bounds = SceneBounds(
             min: SIMD3(-labels, -Float(Self.boardSize - 1) * Self.rowHeight - 2, -2),
             max: SIMD3(right, Self.equationY + 22, 4)
         )
+
         return (width, bounds)
     }
 }
@@ -376,16 +404,20 @@ extension Day01Scene {
     /// Part 2: the board's top place at timeline position `time` (eased pan down the field).
     private func viewTop(_ time: Float) -> Float {
         let x = min(max((time - Float(tour.hold)) / Float(max(tour.pan, 1)), 0), 1)
+
         return tour.bottom * x * x * (3 - 2 * x)
     }
 
     /// Board row of `slot` after `line`, or `boardSize` (just below the board) when it is not on it.
     private func rank(of slot: Int, after line: Int) -> Float {
         let size = Self.boardSize
+
         guard line >= 0 else {
             return Float(size)
         }
+
         let board = boards[(line * size)..<((line + 1) * size)]
+
         return board.firstIndex(of: Int32(slot)).map { Float($0 - line * size) } ?? Float(size)
     }
 
@@ -401,16 +433,21 @@ extension Day01Scene {
         var rank = rank(of: slot, after: first - 1)
         var velocity: Float = 0
         var previous = rank
+
         for j in max(first, 0)...line {
             let next = self.rank(of: slot, after: j)
+
             if next != previous {
                 let steps = overtakeSteps(at: j)
                 let x = min(max((time - Float(j)) / steps, 0), 1)
+
                 rank += (next - previous) * x * x * (3 - 2 * x)
                 velocity += (next - previous) * 6 * x * (1 - x) / steps
             }
+
             previous = next
         }
+
         return (rank, velocity)
     }
 
@@ -420,17 +457,26 @@ extension Day01Scene {
         let from = max(line - Int(overtakeSteps(at: line).rounded(.up)) - 1, 0)
         let board = boards[(line * size)..<((line + 1) * size)]
         var candidates: [Int] = []
+
         for slot in boards[(from * size)..<((line + 1) * size)]
+
         where slot >= 0 && !candidates.contains(Int(slot)) {
             candidates.append(Int(slot))
         }
+
         var rows: [Day01Row] = []
+
         for slot in candidates {
             let (rank, velocity) = displayedRank(of: slot, time: time, line: line)
+
             guard rank > -0.999, rank < Float(size) - 0.001 else { continue }
+
             let seen = occurrences[slot].partitioningIndex { $0 > line }
+
             guard seen > 0 else { continue }
+
             let place = board.firstIndex(of: Int32(slot)).map { $0 - line * size + 1 } ?? 0
+
             rows.append(
                 Day01Row(
                     id: slotIDs[slot],
@@ -444,6 +490,7 @@ extension Day01Scene {
                 )
             )
         }
+
         return Array(rows.sorted { $0.rank < $1.rank }.prefix(Int(DAY01_MAX_ROWS)))
     }
 
@@ -452,11 +499,14 @@ extension Day01Scene {
         guard !finalOrder.isEmpty else {
             return []
         }
+
         let first = max(Int(top) - 1, 0)
         let last = min(Int(top) + Self.boardSize + 1, finalOrder.count - 1)
+
         return (first...last)
             .map { place in
                 let slot = finalOrder[place]
+
                 return Day01Row(
                     id: slotIDs[slot],
                     count: UInt32(finalCounts[slot]),
@@ -477,6 +527,7 @@ extension Day01Scene {
         let racers = lines == 0 ? 0 : (part == 1 ? field[line] : finalOrder.count)
         let finaleStart = Float(part == 1 ? lines : tour.end)
         let finaleProgress = min(max((time - finaleStart) / Float(finaleSteps), 0), 1)
+
         return FrameState(
             time: time,
             part: part,
@@ -533,6 +584,7 @@ extension Day01Scene {
         let ids = state.answer?.ids ?? [0, 0, 0]
         let from = (state.answer?.places ?? [0, 0, 0]).map { $0 - state.top }  // board rows in view
         let product = state.answer?.product ?? 0
+
         return Day01FinaleParams(
             progress: state.answer == nil ? 0 : state.finaleProgress,
             ids: (ids[0], ids[1], ids[2]),
@@ -552,23 +604,31 @@ extension Day01Scene {
         guard lines > 0 else {
             return ""
         }
+
         if part == 2 {
             let places = finalOrder.count
+
             if step >= tour.end {
                 return "last three (least common): \(answers[1])"
             }
+
             if step < tour.hold {
                 return "final standings: \(places) IDs, the front of the field"
             }
+
             let top = Int(viewTop(Float(step)))
             let shown = "places \(top + 1)–\(min(top + Self.boardSize, places)) of \(places)"
+
             return step < tour.panEnd ? "down the field: \(shown)" : "the end of the line: \(shown)"
         }
+
         guard step < lines else {
             return "front three (most common): \(answers[0])"
         }
+
         let slot = lineSlots[step]
         let count = occurrences[slot].partitioningIndex { $0 > step }
+
         return
             "line \(step + 1)/\(lines): ID \(slotIDs[slot]), now \(count)× · \(field[step]) IDs in the race"
     }
@@ -595,23 +655,33 @@ private struct RaceStandings {
         var seenCount = 0
         let totalEntries = lineSlots.indices.reduce(0) { $0 + min($1 + 1, racers) }
         var table: [UInt32]? = totalEntries <= maxPlaceEntries ? [] : nil
+
         table?.reserveCapacity(totalEntries)
         board.reserveCapacity(lineSlots.count * size)
+
         for slot in lineSlots {
             let count = counts[slot]
+
             if count == 0 { seenCount += 1 }
+
             field.append(seenCount)
+
             if count > 0, let index = buckets[count].firstIndex(of: slot) {
                 buckets[count].remove(at: index)
             }
+
             counts[slot] = count + 1
+
             if buckets.count <= count + 1 { buckets.append([]) }
+
             buckets[count + 1].append(slot)
 
             var front: [Int32] = []
+
             for count in buckets.indices.reversed() where count > 0 && front.count < size {
                 front += buckets[count].prefix(size - front.count).map(Int32.init)
             }
+
             board += front + [Int32](repeating: -1, count: size - front.count)
 
             if table != nil {
@@ -619,6 +689,7 @@ private struct RaceStandings {
                 table? += Self.standingTable(buckets: buckets, seenCount: seenCount)
             }
         }
+
         places = table
         finalOrder = buckets.indices.reversed().filter { $0 > 0 }.flatMap { buckets[$0] }
     }
@@ -626,12 +697,14 @@ private struct RaceStandings {
     private static func standingTable(buckets: [[Int]], seenCount: Int) -> [UInt32] {
         var standing = [UInt32](repeating: 0, count: seenCount)
         var place: UInt32 = 0
+
         for count in buckets.indices.reversed() where count > 0 {
             for slot in buckets[count] {
                 standing[slot] = place
                 place += 1
             }
         }
+
         return standing
     }
 }

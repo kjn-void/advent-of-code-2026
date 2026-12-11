@@ -53,9 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.activate()
+
         guard LaunchOptions.current.windowSize != nil else {
             return
         }
+
         // SwiftUI creates (and may restore the frame of) its window after launch: size the window
         // once it first becomes key.
         NotificationCenter.default.addObserver(
@@ -64,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] notification in
             let window = notification.object as? NSWindow
+
             MainActor.assumeIsolated { self?.sizeOnce(window) }
         }
     }
@@ -74,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isSized, let window, let size = LaunchOptions.current.windowSize else {
             return
         }
+
         isSized = true
         window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
         window.center()
@@ -93,6 +97,7 @@ struct SnapshotOptions {
 
     init(_ arguments: [String]) throws {
         var iterator = arguments.makeIterator()
+
         while let argument = iterator.next() {
             try apply(argument, iterator: &iterator)
         }
@@ -122,12 +127,14 @@ struct SnapshotOptions {
             guard puzzle == nil else {
                 throw VizError.usage("more than one puzzle given (\(argument))")
             }
+
             puzzle = argument
         }
     }
 
     private static func requireValue(_ raw: String?, flag: String) throws -> String {
         guard let raw else { throw VizError.usage("\(flag) requires a path") }
+
         return raw
     }
 
@@ -135,6 +142,7 @@ struct SnapshotOptions {
         guard let raw, let parsed = Double(raw), parsed.isFinite, parsed >= 0 else {
             throw VizError.usage("--at requires a non-negative number")
         }
+
         return parsed
     }
 
@@ -142,15 +150,18 @@ struct SnapshotOptions {
         guard let raw, let parsed = Int(raw), [1, 2].contains(parsed) else {
             throw VizError.usage("--part must be 1 or 2")
         }
+
         return parsed
     }
 
     private static func parseSize(_ raw: String?) throws -> (Int, Int) {
         let rawParts = (raw ?? "").split(separator: "x", omittingEmptySubsequences: false)
+
         guard rawParts.count == 2, let w = Int(rawParts[0]), w > 0, let h = Int(rawParts[1]), h > 0
         else {
             throw VizError.usage("--size must be WxH with positive integers")
         }
+
         return (w, h)
     }
 }
@@ -164,22 +175,27 @@ func loadSnapshotInput(
         guard let text = type.exampleInput else {
             throw VizError.usage("\(type.id) has no example input")
         }
+
         return Input(text)
     }
+
     if let inputFile = options.inputFile {
         return try store.load(file: inputFile)
     }
+
     return try await store.load(type.id)
 }
 
 @MainActor
 func snapshot(_ arguments: [String]) async throws {
     let options = try SnapshotOptions(arguments)
+
     guard let name = options.puzzle, let type = Registry.solution(named: name) else {
         throw VizError.usage(
             "usage: aoc2026-viz --snapshot <puzzle> [--at N] [--part N] [--example] [--out f.png]"
         )
     }
+
     guard let visual = type as? any Visualizable.Type else {
         throw VizError.usage("\(type.id) is not Visualizable")
     }
@@ -188,6 +204,7 @@ func snapshot(_ arguments: [String]) async throws {
     let input = try await loadSnapshotInput(for: type, options: options, store: InputStore())
     let renderer = try Renderer(gpu: gpu)
     let scene = try visual.makeScene(input: input, gpu: gpu)
+
     renderer.scene = scene
     renderer.playback.part = options.part
     renderer.playback.reset(for: scene)
@@ -198,6 +215,7 @@ func snapshot(_ arguments: [String]) async throws {
         try renderer.snapshot(width: options.size.0, height: options.size.1),
         to: options.out
     )
+
     print("\(options.out): \(scene.caption(step: renderer.playback.step, part: options.part))")
 }
 
@@ -219,6 +237,7 @@ enum VizError: Error, CustomStringConvertible {
 /// Writes `cgImage` as a PNG to `path`.
 func writePNG(_ cgImage: CGImage, to path: String) throws {
     let url = URL(filePath: path) as CFURL
+
     guard
         let destination = CGImageDestinationCreateWithURL(
             url,
@@ -229,7 +248,9 @@ func writePNG(_ cgImage: CGImage, to path: String) throws {
     else {
         throw VizError.cannotWrite(path)
     }
+
     CGImageDestinationAddImage(destination, cgImage, nil)
+
     guard CGImageDestinationFinalize(destination) else { throw VizError.cannotWrite(path) }
 }
 
@@ -238,6 +259,7 @@ func exportIcon(_ arguments: [String]) throws {
     var out: String?
     var size = AppIcon.canvas
     var iterator = arguments.makeIterator()
+
     while let argument = iterator.next() {
         switch argument {
         case "--size":
@@ -245,6 +267,7 @@ func exportIcon(_ arguments: [String]) throws {
             else {
                 throw VizError.usage("--size must be a positive number of pixels")
             }
+
             size = CGFloat(parsed)
 
         case let option where option.hasPrefix("-"):
@@ -254,11 +277,15 @@ func exportIcon(_ arguments: [String]) throws {
             guard out == nil else {
                 throw VizError.usage("more than one output path given (\(argument))")
             }
+
             out = argument
         }
     }
+
     let path = out ?? "icon.png"
+
     guard let image = AppIcon.render(size: size) else { throw VizError.iconRendering }
+
     try writePNG(image, to: path)
     print("\(path): \(image.width)x\(image.height)")
 }
@@ -266,6 +293,7 @@ func exportIcon(_ arguments: [String]) throws {
 // Keep this top-level code synchronous: a top-level `await` turns it into an async main, and
 // SwiftUI's App.main() then never connects to the window server.
 let arguments = Array(CommandLine.arguments.dropFirst())
+
 if let index = arguments.firstIndex(of: "--icon") {
     do {
         try MainActor.assumeIsolated { try exportIcon(Array(arguments[(index + 1)...])) }
@@ -275,9 +303,12 @@ if let index = arguments.firstIndex(of: "--icon") {
         exit(1)
     }
 }
+
 if let index = arguments.firstIndex(of: "--snapshot") {
     var rest = arguments
+
     rest.remove(at: index)
+
     Task { @MainActor in
         do {
             try await snapshot(rest)
@@ -287,14 +318,17 @@ if let index = arguments.firstIndex(of: "--snapshot") {
             exit(1)
         }
     }
+
     dispatchMain()
 }
+
 do {
     _ = try LaunchOptions(arguments)
 } catch {
     FileHandle.standardError.write(Data("error: \(error)\n".utf8))
     exit(2)
 }
+
 // AppKit treats bare arguments ("e1") as files to open; that "open" fails silently and SwiftUI
 // then skips the default WindowGroup window, leaving a running app with no window at all.
 UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])

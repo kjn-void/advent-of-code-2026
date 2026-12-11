@@ -29,8 +29,10 @@ struct Day08Dive {
                 firsts = [1]
             } else {
                 (runs, firsts) = ([], [])
+
                 for position in Set(positions).sorted() {
                     let low = max(position - margin, 1)
+
                     if let last = runs.last, low <= last.upperBound + 1 {
                         runs[runs.count - 1] = last.lowerBound...(position + margin)
                     } else {
@@ -39,19 +41,24 @@ struct Day08Dive {
                     }
                 }
             }
+
             let tiles = runs.reduce(0) { $0 + $1.count }
+
             width = Float(tiles) * cell + Float(runs.count - 1) * clusterGap
         }
 
         /// Where along the strip the letter at `position` is, centered on 0.
         func x(_ position: Int) -> Float {
             var left = -width / 2
+
             for run in runs {
                 if run.contains(position) {
                     return left + (Float(position - run.lowerBound) + 0.5) * cell
                 }
+
                 left += Float(run.count) * cell + clusterGap
             }
+
             return 0
         }
     }
@@ -68,7 +75,9 @@ struct Day08Dive {
     init(chains: Day08Chains) {
         self.chains = chains
         let hops = chains.hops
+
         answer = Day08Answer(traceStart: Self.leadIn, hopTime: Self.hopTime, hops: hops)
+
         strips = (0...hops)
             .map { level in
                 Strip(
@@ -77,12 +86,15 @@ struct Day08Dive {
                     seedLength: level == hops ? chains.seed.count : nil
                 )
             }
+
         for level in strips.indices {
             addStrip(level)
         }
+
         for letter in chains.positions.indices {
             addChain(letter)
         }
+
         stage.tiles += answer.word(
             chains,
             from: chains.positions.map { SIMD4(place($0[0], level: 0), Self.tileWidth) },
@@ -99,6 +111,7 @@ struct Day08Dive {
     private func hop(_ chain: [Int], from level: Int) -> (level: Int, start: Float) {
         let isLast = level + 2 == chain.count
         let next = isLast ? answer.hops : level + 1
+
         return (next, answer.hopStart(next - 1))
     }
 
@@ -108,6 +121,7 @@ struct Day08Dive {
         let start = level == 0 ? 0.2 : answer.hopStart(level - 1) + 0.3
         let used = Set(chains.positions.filter { level < $0.count - 1 }.map { $0[level] })
         let lands = answer.hopStart(level - 1) + Self.flightTime
+
         for (run, first) in zip(strips[level].runs, strips[level].firsts) {
             for position in run where isSeed || !used.contains(position) {
                 var tile = Day08Tile(
@@ -118,13 +132,17 @@ struct Day08Dive {
                     color: isSeed ? position - 1 : nil,
                     flags: DAY08_PLATE | DAY08_POPS | (isSeed ? DAY08_KNOWN : 0)
                 )
+
                 if isSeed {
                     tile.meta.litAt = lands
                     tile.meta.revealAt = answer.reveal(level)
                 }
+
                 stage.tiles.append(tile)
             }
+
             let origin = place(first, level: level) + SIMD3(-0.2, 0, -1.4)
+
             stage.tiles += Day08Tile.caption(
                 isSeed ? "SEED" : Day08Scene.grouped(first),
                 at: origin,
@@ -140,6 +158,7 @@ struct Day08Dive {
         let chain = chains.positions[letter]
         let color = chains.color(letter)
         let raised = SIMD3<Float>(0, 0.3, 0)
+
         var top = Day08Tile(
             home: SIMD4(place(chain[0], level: 0), Self.tileWidth),
             start: 0.6 + 0.06 * Float(letter),
@@ -148,14 +167,17 @@ struct Day08Dive {
             color: color,
             flags: DAY08_PLATE | DAY08_POPS
         )
+
         top.meta.litAt = top.flight.start
         top.meta.revealAt = answer.reveal(0)
         stage.tiles.append(top)
+
         for level in chain.indices.dropLast() {
             let next = hop(chain, from: level)
             let from = place(chain[level], level: level) + raised
             let to = place(chain[level + 1], level: next.level)
             let swing = swing(letter, from: level, to: next.level)
+
             var tile = Day08Tile(
                 home: SIMD4(to, Self.tileWidth),
                 start: next.start,
@@ -164,12 +186,14 @@ struct Day08Dive {
                 color: color,
                 flags: DAY08_PLATE | (next.level == answer.hops ? DAY08_ABSORBED : 0)
             )
+
             tile.flight.from = SIMD4(from, Self.tileWidth)
             tile.flight.lift = swing.lift
             tile.flight.sway = swing.sway
             tile.meta.litAt = next.start
             tile.meta.revealAt = answer.reveal(next.level)
             stage.tiles.append(tile)
+
             stage.arcs.append(
                 Day08Arc(
                     from: from,
@@ -197,12 +221,16 @@ struct Day08Dive {
         else {
             return (1.5, 0)
         }
+
         let group = chains.positions.indices.filter { other in
             let chain = chains.positions[other]
+
             return chain.count > level + 2 && run.contains(chain[level + 1])
         }
+
         let rank = Float(group.firstIndex(of: letter) ?? 0)
         let turned = level.isMultiple(of: 2) ? rank : Float(group.count - 1) - rank
+
         return (1.5 + 0.16 * turned, 0.46 * turned)
     }
 
@@ -211,11 +239,14 @@ struct Day08Dive {
     /// The level being looked at, gliding along with the hops.
     private func level(at time: Float) -> Float {
         let position = (time - answer.traceStart) / Self.hopTime
+
         guard position > 0 else {
             return 0
         }
+
         let hop = min(position.rounded(.down), Float(answer.hops))
         let glide = simd_smoothstep(0.1, 0.85, position - hop)
+
         return min(hop + glide, Float(answer.hops))
     }
 
@@ -226,6 +257,7 @@ struct Day08Dive {
 
     func focus(at time: Float) -> SIMD3<Float> {
         let bottom = Float(answer.hops) * Self.drop
+
         return simd_mix(
             level(at: time) * Self.drop + SIMD3(0, 0, -0.5),
             simd_mix(wordCenter, bottom, SIMD3(repeating: 0.42)),
@@ -240,6 +272,7 @@ struct Day08Dive {
         let width = simd_mix(strips[below].width, strips[next].width, level - Float(below))
         let close = max(width / 2 / 1.5, 9)
         let whole = simd_distance(Float(answer.hops) * Self.drop, wordCenter) * 0.5 + 1.5
+
         return simd_mix(close, whole, overview(at: time))
     }
 }

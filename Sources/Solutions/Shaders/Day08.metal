@@ -23,6 +23,7 @@ static ulong stepOf(ulong offset) {
             low = middle + 1;
         }
     }
+
     return low;
 }
 
@@ -55,5 +56,6 @@ static ulong stepOf(ulong offset) {
 
         position = 2 * step - indexInStep;
     }
+
     password[i] = seed[position - 1];
 }

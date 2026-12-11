@@ -28,12 +28,15 @@ private struct Sidebar: View {
         List(selection: $model.selection) {
             let days = Registry.entries.filter { $0.id.kind == .day }
             let examples = Registry.entries.filter { $0.id.kind == .example }
+
             Section("Advent of Code \(String(AoCClient.year))") {
                 if days.isEmpty {
                     Text("No days yet — run scripts/new-day.sh 1").foregroundStyle(.secondary)
                 }
+
                 ForEach(days) { row($0.type) }
             }
+
             Section("Examples") {
                 ForEach(examples) { row($0.type) }
             }
@@ -42,12 +45,15 @@ private struct Sidebar: View {
 
     private func row(_ type: any Solution.Type) -> some View {
         let state = model.state(for: type.id)
+
         return HStack {
             VStack(alignment: .leading) {
                 Text(type.id.description).font(.headline)
                 Text(type.title).font(.caption).foregroundStyle(.secondary)
             }
+
             Spacer()
+
             if state.isSolving {
                 ProgressView().controlSize(.small)
             } else if state.error != nil {
@@ -73,8 +79,10 @@ private struct PuzzleDetail: View {
                 } else {
                     Color.black
                 }
+
                 AnswerPanel(type: type, state: model.state(for: type.id))
                     .padding(12)
+
                 if let message = model.sceneError ?? model.rendererError {
                     Text(message)
                         .padding(8)
@@ -83,6 +91,7 @@ private struct PuzzleDetail: View {
                         .padding()
                 }
             }
+
             if model.hasScene {
                 TimelineBar(model: model, playback: model.playback)
             }
@@ -108,13 +117,16 @@ private struct PuzzleDetail: View {
                     .pickerStyle(.segmented)
                     .help("Visualize the puzzle's worked example or your real input")
                 }
+
                 Button("Algorithm", systemImage: "info.circle") { isShowingAlgorithm.toggle() }
                     .help("How the selected part is solved (⌘I)")
                     .keyboardShortcut("i")
                     .popover(isPresented: $isShowingAlgorithm, arrowEdge: .bottom) {
                         AlgorithmView(type: type, playback: model.playback)
                     }
+
                 Button("Reset View", systemImage: "scope") { model.renderer?.resetCamera() }
+
                 Button("Re-download Input", systemImage: "arrow.down.circle") {
                     Task { await model.load(refresh: true) }
                 }
@@ -122,6 +134,7 @@ private struct PuzzleDetail: View {
                     "Download this puzzle's input from adventofcode.com again (needs login or AOC_SESSION)"
                 )
                 .disabled(model.source(for: type) == .example)
+
                 Button("Puzzle", systemImage: "safari") { model.isShowingPuzzleBrowser = true }
                     .help(
                         "Open the puzzle page. Log in there and the app downloads all missing inputs."
@@ -141,6 +154,7 @@ private struct AlgorithmView: View {
             HStack {
                 Text("How part \(playback.part) is solved").font(.headline)
                 Spacer()
+
                 Picker("Part", selection: $playback.part) {
                     Text("Part 1").tag(1)
                     Text("Part 2").tag(2)
@@ -149,7 +163,9 @@ private struct AlgorithmView: View {
                 .labelsHidden()
                 .frame(width: 150)
             }
+
             Divider()
+
             if let text = type.algorithm(part: playback.part) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(Self.lines(of: text).enumerated()), id: \.offset) { _, line in
@@ -183,6 +199,7 @@ private struct AlgorithmView: View {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace
         )
+
         return (try? AttributedString(markdown: line, options: options)) ?? AttributedString(line)
     }
 }
@@ -196,6 +213,7 @@ private struct AnswerPanel: View {
             if let report = state.report {
                 answer("Part 1", report.part1)
                 answer("Part 2", report.part2)
+
                 Text(
                     "parse \(report.parse.pretty)"
                         + (report.runs > 1 ? " · fastest of ≥ \(report.runs) runs" : "")
@@ -223,6 +241,7 @@ private struct AnswerPanel: View {
         HStack(alignment: .firstTextBaseline) {
             Text(label).font(.caption).foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .leading)
+
             switch part.answer {
             case .success(let value):
                 Text(value).font(.title3.monospacedDigit().bold()).textSelection(.enabled)
@@ -230,6 +249,7 @@ private struct AnswerPanel: View {
             case .failure(let error):
                 Text(error.description).foregroundStyle(.orange)
             }
+
             Text(part.elapsed.pretty).font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -251,6 +271,7 @@ private struct TimelineBar: View {
                 .font(.system(.callout, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
+
             HStack(spacing: 12) {
                 Picker("Part", selection: $playback.part) {
                     Text("Part 1").tag(1)
@@ -271,6 +292,7 @@ private struct TimelineBar: View {
                     playback.position = max(0, Double(playback.step - 1))
                 }
                 .labelStyle(.iconOnly)
+
                 Button("Next step", systemImage: "forward.frame.fill") {
                     playback.position = max(
                         0,
@@ -289,11 +311,13 @@ private struct TimelineBar: View {
                 // "Keyboard navigation" off (plain controls are skipped then).
                 .focusable(interactions: .edit)
                 .focused($focusedSlider, equals: .timeline)
+
                 Text("\(min(playback.step + 1, playback.stepCount))/\(playback.stepCount)")
                     .font(.caption.monospacedDigit())
                     .frame(minWidth: 70, alignment: .trailing)
 
                 Image(systemName: "tortoise").foregroundStyle(.secondary)
+
                 Slider(value: speedExponent, in: speedRange) { editing in
                     if editing { arrowTarget = .speed }
                 }
@@ -302,7 +326,9 @@ private struct TimelineBar: View {
                 .focusable(interactions: .edit)
                 .focused($focusedSlider, equals: .speed)
                 .frame(width: 110)
+
                 Image(systemName: "hare").foregroundStyle(.secondary)
+
                 // %g alone switches to exponents at 100 ("1e+02/s").
                 Text(
                     String(
@@ -329,6 +355,7 @@ private struct TimelineBar: View {
         }
         .onDisappear {
             if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+
             keyMonitor = nil
         }
     }
@@ -337,6 +364,7 @@ private struct TimelineBar: View {
     /// starts in the middle (unless `--speed` cues or an earlier setting say otherwise).
     private var speedRange: ClosedRange<Double> {
         let middle = log10(max(playback.preferredStepsPerSecond, 1e-6))
+
         return (middle - 2.5)...(middle + 2.5)
     }
 
@@ -354,6 +382,7 @@ private struct TimelineBar: View {
 
     private func togglePlay() {
         if playback.position >= Double(playback.stepCount) { playback.position = 0 }
+
         playback.isPlaying.toggle()
     }
 
@@ -364,22 +393,27 @@ private struct TimelineBar: View {
             event.window?.sheetParent == nil,
             event.window?.attachedSheet == nil
         else { return false }
+
         // Arrow keys carry .numericPad and .function; any other modifier means "not for us".
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             .subtracting([.numericPad, .function])
+
         guard modifiers.isSubset(of: .shift), !(event.window?.firstResponder is NSText) else {
             return false
         }
 
         if event.charactersIgnoringModifiers == " ", modifiers.isEmpty {
             if !event.isARepeat { togglePlay() }  // holding Space must not flicker play/pause
+
             return true
         }
+
         switch event.specialKey {
         case .leftArrow?: nudge(by: modifiers.contains(.shift) ? -10 : -1)
         case .rightArrow?: nudge(by: modifiers.contains(.shift) ? 10 : 1)
         default: return false
         }
+
         return true
     }
 
@@ -392,6 +426,7 @@ private struct TimelineBar: View {
 
         case .speed:
             let exponent = log10(max(playback.stepsPerSecond, 1e-6)) + amount * 0.1
+
             playback.stepsPerSecond = pow(
                 10,
                 min(max(exponent, speedRange.lowerBound), speedRange.upperBound)

@@ -202,7 +202,7 @@ Sources/
   AoCViz/                     SwiftUI visualizer
 Tests/SolutionsTests/         DayNNTests.swift per puzzle (puzzle examples → tests)
 templates/                    what scripts/new-day.sh copies
-scripts/                      new-day.sh, format.sh, lint.sh, gpu-lint.py
+scripts/                      new-day.sh, format.sh, lint.sh, gpu-lint.py, spacing-lint.py
 ```
 
 ## Adding a day
@@ -345,6 +345,7 @@ Always benchmark release builds (`-c release`); the CLI warns otherwise.
 |----------|-----------|-----------------------|
 | Swift | `swift-format` (ships with Xcode), config `.swift-format` | `swift-format lint --strict`, **SwiftLint** (`.swiftlint.yml`, the Swift counterpart of clippy) and a `-warnings-as-errors` build in Swift 6 strict-concurrency mode |
 | Metal (MSL = C++14 + extensions) and shared C headers | `clang-format`, config `.clang-format` | Metal compiler with `-Weverything -Werror` (minus C++98-compat noise), syntax only |
+| Swift and Metal (blank lines) | `scripts/spacing-lint.py --fix` (run by `scripts/format.sh`) | `scripts/spacing-lint.py`: an empty line around every block (control flow, or a statement that closes on its own line) and after declarations |
 | Solutions (GPU purity) | — | `scripts/gpu-lint.py`: every solution has a compute kernel, `part1()` / `part2()` reach `gpu.run`, nothing on their path loops or runs collection algorithms on the CPU outside `gpu.run`, and they allocate no GPU buffers (escape hatch: `// gpu-lint: allow <reason>`) |
 
 ```bash

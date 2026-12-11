@@ -41,9 +41,11 @@ inline uchar agreeWith(uchar cell, uchar neighbor, bool exists, uchar towardCell
     if (!canConnect) {
         kept &= ~facing;
     }
+
     if (!canStayApart) {
         kept &= facing;
     }
+
     return kept;
 }
 
@@ -53,6 +55,7 @@ inline uchar narrowed(CellPtr cells, uint x, uint y, uint width, uint height) {
     const uint i = y * width + x;
 
     uchar kept = cells[i];
+
     kept = agreeWith(kept, y > 0 ? cells[i - width] : 0, y > 0, connectsDown, connectsUp);
     kept = agreeWith(kept, x + 1 < width ? cells[i + 1] : 0, x + 1 < width, connectsLeft, connectsRight);
     kept = agreeWith(kept, y + 1 < height ? cells[i + width] : 0, y + 1 < height, connectsUp, connectsDown);
@@ -81,26 +84,32 @@ inline bool narrowBoardParity(CellPtr cells, uint width, uint height, uint parit
 
     while (y < height) {
         const uint x = (hx << 1) + ((y ^ parity) & 1u);
+
         if (x < width) {
             const uint i = y * width + x;
             const uchar cell = cells[i];
             const bool active =
                 (cell & uchar(DAY09_OBSTRUCTION)) == 0 && (checkSettled ? cell != 0 : popcount(cell) > 1);
+
             if (active) {
                 const uchar kept = narrowed(cells, x, y, width, height);
+
                 if (kept != cell) {
                     cells[i] = kept;
                     changedHere = true;
                 }
             }
         }
+
         hx += stepX;
         y += stepY;
+
         if (hx >= rowHalf) {
             hx -= rowHalf;
             ++y;
         }
     }
+
     return changedHere;
 }
 
@@ -120,11 +129,13 @@ inline void narrowBoard(CellPtr cells, uint width, uint height, uint tid, uint t
         atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
         atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(fence);
 
     for (uint sweep = 0u;; ++sweep) {
         const uint slot = sweep % 3u;
         const uint nextSlot = (sweep + 1u) % 3u;
+
         if (tid == 0) {
             atomic_store_explicit(&changed[nextSlot], 0u, memory_order_relaxed);
         }
@@ -132,6 +143,7 @@ inline void narrowBoard(CellPtr cells, uint width, uint height, uint tid, uint t
         const bool checkSettled = sweep == 0u;
         bool changedHere =
             narrowBoardParity(cells, width, height, 0u, checkSettled, startX, startY, stepX, stepY, rowHalf);
+
         threadgroup_barrier(fence);
         changedHere =
             narrowBoardParity(cells, width, height, 1u, checkSettled, startX, startY, stepX, stepY, rowHalf) ||
@@ -140,7 +152,9 @@ inline void narrowBoard(CellPtr cells, uint width, uint height, uint tid, uint t
         if (simd_any(changedHere) && simd_is_first()) {
             atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
         }
+
         threadgroup_barrier(fence);
+
         if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
             break;
         }
@@ -150,23 +164,30 @@ inline void narrowBoard(CellPtr cells, uint width, uint height, uint tid, uint t
 inline bool narrowActiveParity(threadgroup uchar* tgCells, const threadgroup ushort* active, uint activeCount,
                                uint width, uint height, uint parity, uint tid, uint threads) {
     bool changedHere = false;
+
     for (uint a = tid; a < activeCount; a += threads) {
         const uint i = uint(active[a]);
         const uint x = i % width;
         const uint y = i / width;
+
         if (((x + y) & 1u) != parity) {
             continue;
         }
+
         const uchar cell = tgCells[i];
+
         if (cell == 0) {
             continue;
         }
+
         const uchar kept = narrowed(tgCells, x, y, width, height);
+
         if (kept != cell) {
             tgCells[i] = kept;
             changedHere = true;
         }
     }
+
     return changedHere;
 }
 
@@ -178,23 +199,28 @@ inline void narrowActive(threadgroup uchar* tgCells, const threadgroup ushort* a
         atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
         atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint sweep = 0u;; ++sweep) {
         const uint slot = sweep % 3u;
         const uint nextSlot = (sweep + 1u) % 3u;
+
         if (tid == 0) {
             atomic_store_explicit(&changed[nextSlot], 0u, memory_order_relaxed);
         }
 
         bool changedHere = narrowActiveParity(tgCells, active, activeCount, width, height, 0u, tid, threads);
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
         changedHere = narrowActiveParity(tgCells, active, activeCount, width, height, 1u, tid, threads) || changedHere;
 
         if (simd_any(changedHere) && simd_is_first()) {
             atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
         if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
             break;
         }
@@ -245,28 +271,37 @@ inline uint rootOf(device atomic_uint* pathLabel, uint cell) {
         root = next;
         next = atomic_load_explicit(&pathLabel[root], memory_order_relaxed);
     }
+
     return root;
 }
 
 inline bool hookCellSides(uint i, uchar cell, uint firstSide, uint endSide, bool updateSelf,
                           device atomic_uint* pathLabel, uint width, uint height) {
     bool hooked = false;
+
     for (uint side = firstSide; side < endSide; ++side) {
         const uint neighbor = across(i, side, width, height);
+
         if (neighbor == i || !isJoined(cell, side)) {
             continue;
         }
+
         const uint mine = rootOf(pathLabel, i);
         const uint theirs = rootOf(pathLabel, neighbor);
+
         if (mine != theirs) {
             const uint low = min(mine, theirs);
+
             atomic_fetch_min_explicit(&pathLabel[max(mine, theirs)], low, memory_order_relaxed);
+
             if (updateSelf) {
                 atomic_fetch_min_explicit(&pathLabel[i], low, memory_order_relaxed);
             }
+
             hooked = true;
         }
     }
+
     return hooked;
 }
 
@@ -274,6 +309,7 @@ inline void flattenLabels(device atomic_uint* pathLabel, uint count, uint tid, u
     for (uint i = tid; i < count; i += threads) {
         const uint cur = atomic_load_explicit(&pathLabel[i], memory_order_relaxed);
         const uint root = rootOf(pathLabel, cur);
+
         if (root != cur) {
             atomic_store_explicit(&pathLabel[i], root, memory_order_relaxed);
         }
@@ -285,32 +321,42 @@ template <typename CellPtr>
 inline void labelBoardPaths(CellPtr cells, device atomic_uint* pathLabel, uint width, uint height, uint tid,
                             uint threads, threadgroup atomic_uint* changed) {
     const uint count = width * height;
+
     if (tid == 0) {
         atomic_store_explicit(&changed[0], 0u, memory_order_relaxed);
         atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
         atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint iter = 0u;; ++iter) {
         const uint slot = iter % 3u;
+
         if (tid == 0) {
             atomic_store_explicit(&changed[(iter + 1u) % 3u], 0u, memory_order_relaxed);
         }
+
         bool hookedHere = false;
+
         for (uint i = tid; i < count; i += threads) {
             const uchar cell = cells[i];
+
             if (isTrace(cell) && hookCellSides(i, cell, 1u, 3u, false, pathLabel, width, height)) {
                 hookedHere = true;
             }
         }
+
         if (simd_any(hookedHere) && simd_is_first()) {
             atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+
         if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
             break;
         }
+
         flattenLabels(pathLabel, count, tid, threads);
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     }
@@ -325,24 +371,32 @@ inline void labelActivePaths(const threadgroup uchar* tgCells, const threadgroup
         atomic_store_explicit(&changed[1], 0u, memory_order_relaxed);
         atomic_store_explicit(&changed[2], 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint iter = 0u;; ++iter) {
         const uint slot = iter % 3u;
+
         if (tid == 0) {
             atomic_store_explicit(&changed[(iter + 1u) % 3u], 0u, memory_order_relaxed);
         }
+
         bool hookedHere = false;
+
         for (uint a = tid; a < activeCount; a += threads) {
             const uint i = uint(active[a]);
+
             if (hookCellSides(i, tgCells[i], 0u, 4u, true, pathLabel, width, height)) {
                 hookedHere = true;
             }
         }
+
         if (simd_any(hookedHere) && simd_is_first()) {
             atomic_store_explicit(&changed[slot], 1u, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+
         if (atomic_load_explicit(&changed[slot], memory_order_relaxed) == 0u) {
             break;
         }
@@ -357,6 +411,7 @@ inline uint countBoardJoins(CellPtr cells, uint width, uint height, uint tid, ui
     if (tid == 0) {
         atomic_store_explicit(joins, 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     uint joinsHere = 0u;
@@ -367,6 +422,7 @@ inline uint countBoardJoins(CellPtr cells, uint width, uint height, uint tid, ui
         if (!isTrace(cell)) {
             continue;
         }
+
         for (uint side = 1u; side <= 2u; ++side) {
             joinsHere += across(i, side, width, height) != i && isJoined(cell, side) ? 1u : 0u;
         }
@@ -377,6 +433,7 @@ inline uint countBoardJoins(CellPtr cells, uint width, uint height, uint tid, ui
     if (simdJoins != 0u && simd_is_first()) {
         atomic_fetch_add_explicit(joins, simdJoins, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return atomic_load_explicit(joins, memory_order_relaxed);
 }
@@ -392,9 +449,11 @@ inline uint loopStatus(threadgroup atomic_uint* empty, threadgroup atomic_uint* 
     if (atomic_load_explicit(empty, memory_order_relaxed) != 0u) {
         return DAY09_CONTRADICTION;
     }
+
     if (atomic_load_explicit(undecided, memory_order_relaxed) != 0u) {
         return DAY09_UNDECIDED;
     }
+
     return atomic_load_explicit(paths, memory_order_relaxed) == 1u ? DAY09_SOLVED : DAY09_CONTRADICTION;
 }
 
@@ -410,6 +469,7 @@ inline void finalizeLoop(CellPtr cells, device atomic_uint* pathLabel, device at
         atomic_store_explicit(undecided, 0u, memory_order_relaxed);
         atomic_store_explicit(paths, 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     ulong printTime = 0;
@@ -419,9 +479,11 @@ inline void finalizeLoop(CellPtr cells, device atomic_uint* pathLabel, device at
 
     for (uint i = tid; i < count; i += threads) {
         const uchar cell = cells[i];
+
         if (!isTrace(cell)) {
             continue;
         }
+
         emptyHere += uint(cell == 0);
         undecidedHere += uint(popcount(cell) > 1);
         pathsHere += uint(rootOf(pathLabel, i) == i);
@@ -433,11 +495,13 @@ inline void finalizeLoop(CellPtr cells, device atomic_uint* pathLabel, device at
     const uint simdEmpty = simd_sum(emptyHere);
     const uint simdUndecided = simd_sum(undecidedHere);
     const uint simdPaths = simd_sum(pathsHere);
+
     if (simd_is_first()) {
         addNonZero(empty, simdEmpty);
         addNonZero(undecided, simdUndecided);
         addNonZero(paths, simdPaths);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (tid == 0) {
@@ -450,15 +514,19 @@ inline uchar cutSamePathSides(uint i, uchar cell, CellPtr cells, device atomic_u
                               uint height) {
     const uint mine = rootOf(pathLabel, i);
     uchar kept = cell;
+
     for (uint side = 0u; side < 4u; ++side) {
         const uint neighbor = across(i, side, width, height);
+
         if (neighbor == i || !isOpen(cell, cells[neighbor], side)) {
             continue;
         }
+
         if (rootOf(pathLabel, neighbor) == mine) {
             kept &= ~sideShapes[side];
         }
     }
+
     return kept;
 }
 
@@ -466,16 +534,21 @@ template <typename CellPtr>
 inline uint initLoopBoard(const device uchar* board, CellPtr dstCells, device atomic_uint* pathLabel, uint count,
                           uint tid, uint threads, threadgroup atomic_uint* traces) {
     uint tracesHere = 0u;
+
     for (uint i = tid; i < count; i += threads) {
         const uchar b = board[i];
+
         dstCells[i] = b;
         atomic_store_explicit(&pathLabel[i], i, memory_order_relaxed);
         tracesHere += uint(isTrace(b));
     }
+
     const uint simdTraces = simd_sum(tracesHere);
+
     if (simdTraces != 0u && simd_is_first()) {
         atomic_fetch_add_explicit(traces, simdTraces, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     return atomic_load_explicit(traces, memory_order_relaxed);
 }
@@ -486,27 +559,36 @@ inline bool cutSramActiveRound(threadgroup uchar* tgCells, device uchar* scratch
     if (tid == 0) {
         atomic_store_explicit(cut, 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     bool cutHere = false;
+
     for (uint a = tid; a < curActive; a += threads) {
         const uint i = uint(active[a]);
         const uchar cell = tgCells[i];
         const uchar kept = popcount(cell) > 1 ? cutSamePathSides(i, cell, tgCells, pathLabel, width, height) : cell;
+
         scratch[i] = kept;
         cutHere = cutHere || kept != cell;
     }
+
     if (simd_any(cutHere) && simd_is_first()) {
         atomic_store_explicit(cut, 1u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
+
     if (atomic_load_explicit(cut, memory_order_relaxed) == 0u) {
         return false;
     }
+
     for (uint a = tid; a < curActive; a += threads) {
         const uint i = uint(active[a]);
+
         tgCells[i] = scratch[i];
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return true;
 }
@@ -520,9 +602,11 @@ inline void runSramActiveLoop(threadgroup uchar* tgCells, device uchar* scratch,
             narrowActive(tgCells, active, curActive, width, height, tid, threads, changed);
             labelActivePaths(tgCells, active, curActive, pathLabel, width, height, tid, threads, changed);
         }
+
         if (countBoardJoins(tgCells, width, height, tid, threads, joins) + 1u >= traceCount) {
             break;
         }
+
         if (!cutSramActiveRound(tgCells, scratch, active, curActive, pathLabel, width, height, tid, threads, cut)) {
             break;
         }
@@ -535,26 +619,34 @@ inline bool cutSramFullRound(threadgroup uchar* tgCells, device uchar* scratch, 
     if (tid == 0) {
         atomic_store_explicit(cut, 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     bool cutHere = false;
+
     for (uint i = tid; i < count; i += threads) {
         const uchar cell = tgCells[i];
         const bool undecided = isTrace(cell) && popcount(cell) > 1;
         const uchar kept = undecided ? cutSamePathSides(i, cell, tgCells, pathLabel, width, height) : cell;
+
         scratch[i] = kept;
         cutHere = cutHere || kept != cell;
     }
+
     if (simd_any(cutHere) && simd_is_first()) {
         atomic_store_explicit(cut, 1u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
+
     if (atomic_load_explicit(cut, memory_order_relaxed) == 0u) {
         return false;
     }
+
     for (uint i = tid; i < count; i += threads) {
         tgCells[i] = scratch[i];
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return true;
 }
@@ -567,9 +659,11 @@ inline void runSramFullLoop(threadgroup uchar* tgCells, device uchar* scratch, d
         if (countBoardJoins(tgCells, width, height, tid, threads, joins) + 1u >= traceCount) {
             break;
         }
+
         if (!cutSramFullRound(tgCells, scratch, pathLabel, width, height, count, tid, threads, cut)) {
             break;
         }
+
         narrowBoard(tgCells, width, height, tid, threads, mem_flags::mem_threadgroup, changed);
         labelBoardPaths(tgCells, pathLabel, width, height, tid, threads, changed);
     }
@@ -578,20 +672,26 @@ inline void runSramFullLoop(threadgroup uchar* tgCells, device uchar* scratch, d
 inline bool cutDeviceParity(device uchar* cells, device atomic_uint* pathLabel, uint width, uint height, uint count,
                             uint parity, uint tid, uint threads) {
     bool cutHere = false;
+
     for (uint i = tid; i < count; i += threads) {
         if ((((i % width) + (i / width)) & 1u) != parity) {
             continue;
         }
+
         const uchar cell = cells[i];
+
         if (!isTrace(cell) || popcount(cell) <= 1) {
             continue;
         }
+
         const uchar kept = cutSamePathSides(i, cell, cells, pathLabel, width, height);
+
         if (kept != cell) {
             cells[i] = kept;
             cutHere = true;
         }
     }
+
     return cutHere;
 }
 
@@ -601,15 +701,19 @@ inline void runDeviceLoop(device uchar* cells, device atomic_uint* pathLabel, ui
     for (;;) {
         narrowBoard(cells, width, height, tid, threads, mem_flags::mem_device | mem_flags::mem_threadgroup, changed);
         labelBoardPaths(cells, pathLabel, width, height, tid, threads, changed);
+
         if (countBoardJoins(cells, width, height, tid, threads, joins) + 1u >= traceCount) {
             break;
         }
+
         if (tid == 0) {
             atomic_store_explicit(cut, 0u, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
         bool cutHere = cutDeviceParity(cells, pathLabel, width, height, count, 0u, tid, threads);
+
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
         cutHere = cutDeviceParity(cells, pathLabel, width, height, count, 1u, tid, threads) || cutHere;
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
@@ -617,7 +721,9 @@ inline void runDeviceLoop(device uchar* cells, device atomic_uint* pathLabel, ui
         if (simd_any(cutHere) && simd_is_first()) {
             atomic_store_explicit(cut, 1u, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
         if (atomic_load_explicit(cut, memory_order_relaxed) == 0u) {
             break;
         }
@@ -628,13 +734,16 @@ inline uint collectActiveCells(const threadgroup uchar* tgCells, uint count, uin
                                threadgroup ushort* active, threadgroup atomic_uint* activeCount) {
     for (uint i = tid; i < count; i += threads) {
         const uchar cell = tgCells[i];
+
         if (isTrace(cell) && popcount(cell) > 1) {
             const uint slot = atomic_fetch_add_explicit(activeCount, 1u, memory_order_relaxed);
+
             if (slot < kMaxActive) {
                 active[slot] = ushort(i);
             }
         }
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return atomic_load_explicit(activeCount, memory_order_relaxed);
 }
@@ -658,7 +767,9 @@ inline uint collectActiveCells(const threadgroup uchar* tgCells, uint count, uin
         for (uint i = tid; i < count; i += threads) {
             tgCells[i] = board[i];
         }
+
         narrowBoard(tgCells, width, params.height, tid, threads, mem_flags::mem_threadgroup, changed);
+
         for (uint i = tid; i < count; i += threads) {
             const uchar cell = tgCells[i];
 
@@ -669,8 +780,10 @@ inline uint collectActiveCells(const threadgroup uchar* tgCells, uint count, uin
         for (uint i = tid; i < count; i += threads) {
             cells[i] = board[i];
         }
+
         narrowBoard(cells, width, params.height, tid, threads, mem_flags::mem_device | mem_flags::mem_threadgroup,
                     changed);
+
         for (uint i = tid; i < count; i += threads) {
             const uchar cell = cells[i];
 
@@ -709,10 +822,12 @@ inline uint collectActiveCells(const threadgroup uchar* tgCells, uint count, uin
         atomic_store_explicit(&traces, 0u, memory_order_relaxed);
         atomic_store_explicit(&activeCount, 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (count <= kMaxSramCells) {
         const uint traceCount = initLoopBoard(board, tgCells, pathLabel, count, tid, threads, &traces);
+
         narrowBoard(tgCells, width, height, tid, threads, mem_flags::mem_threadgroup, changed);
         labelBoardPaths(tgCells, pathLabel, width, height, tid, threads, changed);
         const uint curActive = collectActiveCells(tgCells, count, tid, threads, active, &activeCount);
@@ -724,11 +839,13 @@ inline uint collectActiveCells(const threadgroup uchar* tgCells, uint count, uin
             runSramFullLoop(tgCells, cells, pathLabel, width, height, count, traceCount, tid, threads, changed, &joins,
                             &cut);
         }
+
         finalizeLoop(tgCells, pathLabel, result, params, tid, threads, &joins, &cut, &changed[0]);
         return;
     }
 
     const uint traceCount = initLoopBoard(board, cells, pathLabel, count, tid, threads, &traces);
+
     runDeviceLoop(cells, pathLabel, width, height, count, traceCount, tid, threads, changed, &joins, &cut);
     finalizeLoop(cells, pathLabel, result, params, tid, threads, &joins, &cut, &changed[0]);
 }

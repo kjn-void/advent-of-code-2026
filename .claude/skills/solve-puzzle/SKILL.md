@@ -74,7 +74,8 @@ summing results. If it computes part of the answer, it belongs in a kernel.
 4. Tests: the puzzle examples, plus a plain CPU reference *in the test file* when it helps
    (e.g. `bruteForceHeight` in `Example03Tests.swift`). CPU references live in tests, not in the
    solution's solve path.
-5. `scripts/gpu-lint.py`, then `scripts/lint.sh --fast` and `swift test`.
+5. `scripts/format.sh`, `scripts/gpu-lint.py`, then `scripts/lint.sh --fast` and `swift test`.
+   Code is spaced out as the `code-spacing` skill describes.
 6. Update `algorithm(part:)` (the info-button text) so it says what runs on the GPU.
 
 ## When the linter complains

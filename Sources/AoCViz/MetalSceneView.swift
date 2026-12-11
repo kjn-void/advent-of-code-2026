@@ -10,6 +10,7 @@ struct MetalSceneView: NSViewRepresentable {
 
     func makeNSView(context _: Context) -> InteractiveMTKView {
         let view = InteractiveMTKView(frame: .zero, device: renderer.gpu.device)
+
         renderer.configure(view)
         view.renderer = renderer
         return view
@@ -39,6 +40,7 @@ final class InteractiveMTKView: MTKView {
         let delta = Float(
             event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
         )
+
         renderer?.camera.zoom(exp(-delta * 0.01))
     }
 
@@ -48,6 +50,7 @@ final class InteractiveMTKView: MTKView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+
         if event.clickCount == 2 { renderer?.resetCamera() }
     }
 }

@@ -10,6 +10,7 @@ public struct Input: Sendable {
         // Work on Unicode scalars: Swift compares Characters, and "\r\n" is a single Character, so
         // `text.contains("\r")` is false for CRLF text and `replacing("\r", ...)` removes nothing.
         let scalars = text.unicodeScalars
+
         self.text = scalars.contains("\r") ? String(scalars.filter { $0 != "\r" }) : text
     }
 
@@ -19,7 +20,9 @@ public struct Input: Sendable {
     /// Lines without the trailing empty line produced by the final newline.
     public var lines: [Substring] {
         var result = text.split(separator: "\n", omittingEmptySubsequences: false)
+
         while result.last?.isEmpty == true { result.removeLast() }
+
         return result
     }
 

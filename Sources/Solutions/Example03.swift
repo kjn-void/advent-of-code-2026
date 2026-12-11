@@ -1,8 +1,6 @@
 import AoCKit
-import AoCRender
 import AoCShared
 import Metal
-import simd
 
 /// Example 3 — AoC 2022 day 17, "Pyroclastic Flow".
 ///
@@ -24,6 +22,7 @@ public final class Example03: Solution, Sendable {
 
     public static func algorithm(part: Int) -> String? {
         let rocks = part == 1 ? "2,022" : "1,000,000,000,000"
+
         return """
             **Drop \(rocks) rocks, pushed sideways by the jets, and report the tower height.**
 
@@ -72,7 +71,9 @@ public final class Example03: Solution, Sendable {
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
         var jets: [Int8] = []
+
         jets.reserveCapacity(input.text.utf8.count)
+
         for byte in input.text.utf8 {
             switch byte {
             case UInt8(ascii: "<"): jets.append(-1)
@@ -87,15 +88,19 @@ public final class Example03: Solution, Sendable {
                 )
             }
         }
+
         guard !jets.isEmpty else { throw SolutionError.malformedInput("empty jet pattern") }
+
         self.jets = jets
         jetBuffer = gpu.buffer(jets, label: "jets")
         let capacity = PyroclasticSim.maxRocksWithoutCycle
+
         scratch = HeightScratch(
             capacity: capacity,
             slots: Self.tableSlots(rocks: capacity),
             gpu: gpu
         )
+
         answer = gpu.buffer(count: 1, of: Example03Answer.self, label: "answer")
         simulate = try gpu.kernel("example03_height")
     }
@@ -114,27 +119,33 @@ public final class Example03: Solution, Sendable {
 
         init(capacity: Int, slots: Int, gpu: GPU) {
             let rows = Int(EXAMPLE03_CONTOUR_ROWS)
+
             chamber = gpu.buffer(
                 uninitializedCount: 4 * capacity + 8,
                 of: UInt8.self,
                 label: "chamber"
             )
+
             heights = gpu.buffer(
                 uninitializedCount: capacity + 1,
                 of: UInt32.self,
                 label: "heights"
             )
+
             lowest = gpu.buffer(uninitializedCount: capacity, of: Int32.self, label: "lowest")
+
             keys = gpu.buffer(
                 uninitializedCount: capacity + 1,
                 of: Example03Key.self,
                 label: "keys"
             )
+
             contours = gpu.buffer(
                 uninitializedCount: (capacity + 1) * rows,
                 of: UInt8.self,
                 label: "contours"
             )
+
             table = gpu.buffer(count: slots, of: UInt32.self, label: "table")
         }
     }
@@ -150,7 +161,9 @@ public final class Example03: Solution, Sendable {
         // The kernel stops at `target` or `limit` rocks, whichever comes first.
         // Size the table for this target's run so short runs only clear (and probe) a small one.
         let slots = Self.tableSlots(rocks: Int(min(target, UInt64(limit))))
+
         scratch.table.clear(first: slots)
+
         let params = Example03Params(
             jetCount: UInt32(jets.count),
             maxRocks: UInt32(limit),
@@ -158,6 +171,7 @@ public final class Example03: Solution, Sendable {
             padding: 0,
             target: target
         )
+
         try gpu.run("Example03") { encoder in
             encoder.dispatch(
                 simulate,
@@ -173,9 +187,11 @@ public final class Example03: Solution, Sendable {
                 .value(params)
             )
         }
+
         guard answer[0].status == 0 else {
             throw SolutionError.malformedInput("no repeating tower state within \(limit) rocks")
         }
+
         return answer[0].height
     }
 }
@@ -240,23 +256,29 @@ enum PyroclasticSim {
         ) throws -> (start: Int, length: Int)? {
             heights.append(chamber.count)
             lowest.append(lowestRow)
+
             let key = CycleKey(
                 rockType: UInt8(rocks % shapes.count),
                 jetIndex: UInt32(jetIndex),
                 contour: reachableContour(chamber)
             )
+
             if let previous = seen[key] {
                 let keyBottom = heights[previous] - key.contour.count
+
                 if (lowest[previous..<rocks].min() ?? 0) >= keyBottom {
                     return (previous, rocks - previous)
                 }
             }
+
             seen[key] = rocks
+
             guard rocks < maxRocksWithoutCycle else {
                 throw SolutionError.malformedInput(
                     "no repeating tower state within \(maxRocksWithoutCycle) rocks"
                 )
             }
+
             return nil
         }
     }
@@ -287,6 +309,7 @@ enum PyroclasticSim {
 
         while state.rocks.count < targetToRecord || detectedCycle == nil {
             let shapeIndex = state.rocks.count % shapes.count
+
             let drop = dropRecordedRock(
                 shape: shapes[shapeIndex],
                 jets: jets,
@@ -294,6 +317,7 @@ enum PyroclasticSim {
                 chamber: state.chamber,
                 fallSteps: &state.fallSteps
             )
+
             state.settle(drop, shapeIndex: shapeIndex)
 
             if detectedCycle == nil,
@@ -305,12 +329,15 @@ enum PyroclasticSim {
                 )
             {
                 let cycleHeight = UInt64(state.chamber.count - detector.heights[found.start])
+
                 detectedCycle = CycleInfo(
                     cycleStart: found.start,
                     cycleLength: found.length,
                     cycleHeight: cycleHeight
                 )
+
                 let remainder = Int((part2Target - UInt64(found.start)) % UInt64(found.length))
+
                 targetToRecord = max(part1Rocks, found.start + 2 * found.length + remainder)
             }
         }
@@ -318,6 +345,7 @@ enum PyroclasticSim {
         guard let cycle = detectedCycle else {
             throw SolutionError.malformedInput("no repeating tower state")
         }
+
         return Recording(
             rows: state.chamber.count,
             cells: state.cells,
@@ -337,19 +365,24 @@ enum PyroclasticSim {
         mutating func settle(_ drop: DroppedRock, shapeIndex: Int) {
             let rockIndex = rocks.count
             let shape = PyroclasticSim.shapes[shapeIndex]
+
             PyroclasticSim.settle(
                 mask: drop.mask,
                 shapeHeight: shape.height,
                 at: drop.y,
                 into: &chamber
             )
+
             while cells.count < chamber.count * Int(EXAMPLE03_WIDTH) {
                 cells.append(Example03Cell(rockIndex: EXAMPLE03_NONE, shape: 0))
             }
+
             for offset in shape.cells {
                 let idx = (drop.y + offset.dy) * Int(EXAMPLE03_WIDTH) + (drop.x + offset.dx)
+
                 cells[idx] = Example03Cell(rockIndex: UInt32(rockIndex), shape: UInt32(shapeIndex))
             }
+
             rocks.append(
                 Example03RockInfo(
                     shape: UInt32(shapeIndex),
@@ -373,6 +406,7 @@ enum PyroclasticSim {
         let remaining = target - UInt64(cycle.cycleStart)
         let fullCycles = remaining / UInt64(cycle.cycleLength)
         let remainder = Int(remaining % UInt64(cycle.cycleLength))
+
         return UInt64(heights[cycle.cycleStart + remainder]) + fullCycles * cycle.cycleHeight
     }
 
@@ -395,13 +429,17 @@ enum PyroclasticSim {
         var x = 2
         var y = chamber.count + 3
         let fallOffset = fallSteps.count
+
         while true {
             let dir = jets[jetIndex]
+
             jetIndex += 1
+
             if jetIndex == jetCount { jetIndex = 0 }
 
             let window = windowMask(chamber, at: y)
             var blocked: UInt32 = 1
+
             if dir < 0 {
                 if (mask & 0x0101_0101) == 0, ((mask >> 1) & window) == 0 {
                     mask >>= 1
@@ -413,6 +451,7 @@ enum PyroclasticSim {
                 x += 1
                 blocked = 0
             }
+
             fallSteps.append(
                 Example03FallStep(
                     xAfterJet: Int32(x),
@@ -425,6 +464,7 @@ enum PyroclasticSim {
             if y == 0 || (mask & windowMask(chamber, at: y - 1)) != 0 {
                 return DroppedRock(x: x, y: y, mask: mask, fallOffset: fallOffset)
             }
+
             y -= 1
         }
     }
@@ -432,13 +472,17 @@ enum PyroclasticSim {
     @inline(__always)
     private static func windowMask(_ chamber: [UInt8], at y: Int) -> UInt32 {
         let count = chamber.count
+
         guard y < count else {
             return 0
         }
+
         var mask = UInt32(chamber[y])
+
         if y + 1 < count { mask |= UInt32(chamber[y + 1]) << 8 }
         if y + 2 < count { mask |= UInt32(chamber[y + 2]) << 16 }
         if y + 3 < count { mask |= UInt32(chamber[y + 3]) << 24 }
+
         return mask
     }
 
@@ -450,9 +494,11 @@ enum PyroclasticSim {
         into chamber: inout [UInt8]
     ) {
         let top = y + shapeHeight
+
         if chamber.count < top {
             chamber.append(contentsOf: repeatElement(0, count: top - chamber.count))
         }
+
         for row in 0..<shapeHeight {
             chamber[y + row] |= UInt8((mask >> (row * 8)) & 0x7F)
         }
@@ -464,262 +510,26 @@ enum PyroclasticSim {
     private static func reachableContour(_ chamber: [UInt8]) -> [UInt8] {
         var contour: [UInt8] = []
         var air: UInt8 = 0x7F
+
         for y in stride(from: chamber.count - 1, through: 0, by: -1) {
             let row = chamber[y]
+
             contour.append(row)
             let open = ~row & 0x7F
+
             air &= open
+
             while true {
                 let expanded = (air | ((air << 1) & 0x7F) | (air >> 1)) & open
+
                 if expanded == air { break }
+
                 air = expanded
             }
+
             if air == 0 || contour.count == contourRows { break }
         }
+
         return contour
-    }
-}
-
-// MARK: - Visualization
-
-extension Example03: Visualizable {
-    public static func makeScene(input: Input, gpu: GPU) throws -> any VisualizationScene {
-        try Example03Scene(solution: Example03(input: input, gpu: gpu))
-    }
-}
-
-/// GPU-driven 3D visualization of Pyroclastic Flow: translucent obsidian chamber, pulsing jet vents,
-/// wind streaks, falling mineral rocks, impact embers, and Part 2's cycle-match + 10^12 warp jump.
-@MainActor
-final class Example03Scene: VisualizationScene {
-    let instances: GPUBuffer<AoCInstance>
-    let bounds: SceneBounds
-    var instanceCount: Int { instances.count }
-    var stepCount: Int { Int(Example03.part1Rocks) }
-    var preferredView: CameraView { CameraView(yaw: 0.28, pitch: 0.20, distanceScale: 0.80) }
-
-    private let recording: PyroclasticSim.Recording
-    private let cellsBuffer: GPUBuffer<Example03Cell>
-    private let rocksBuffer: GPUBuffer<Example03RockInfo>
-    private let fallStepsBuffer: GPUBuffer<Example03FallStep>
-    private let pipeline: any MTLComputePipelineState
-
-    private let part2JumpStep: Int
-    private let part2SkippedCycles: UInt64
-    private let part2Remainder: Int
-    private let part2TotalSteps: Int
-
-    nonisolated init(solution: Example03) throws {
-        let gpu = solution.gpu
-        let rec = try PyroclasticSim.record(
-            jets: solution.jets,
-            part1Rocks: Int(Example03.part1Rocks),
-            part2Target: Example03.part2Rocks
-        )
-        recording = rec
-        cellsBuffer = gpu.buffer(rec.cells, label: "chamberCells")
-        rocksBuffer = gpu.buffer(rec.rocks, label: "rocks")
-        fallStepsBuffer = gpu.buffer(rec.fallSteps, label: "fallSteps")
-        pipeline = try gpu.kernel("example03_instances")
-        let slotCount =
-            Int(EXAMPLE03_WINDOW_ROWS * EXAMPLE03_WIDTH) + Int(EXAMPLE03_ROCK_CELLS)
-            + Int(EXAMPLE03_FRAME_SLOTS) + Int(EXAMPLE03_JET_STREAKS)
-            + Int(EXAMPLE03_PARTICLES) + Int(EXAMPLE03_SCORE_DIGITS * EXAMPLE03_GLYPH_PIXELS)
-        instances = gpu.buffer(count: slotCount, of: AoCInstance.self, label: "instances")
-
-        let c = rec.cycle
-        part2JumpStep = c.cycleStart + 2 * c.cycleLength
-        let remaining = Example03.part2Rocks - UInt64(c.cycleStart)
-        let fullCycles = remaining / UInt64(c.cycleLength)
-        part2SkippedCycles = fullCycles >= 2 ? fullCycles - 2 : 0
-        part2Remainder = Int(remaining % UInt64(c.cycleLength))
-        part2TotalSteps = part2JumpStep + 1 + part2Remainder
-
-        bounds = SceneBounds(min: SIMD3(-7.5, -1.0, -4.0), max: SIMD3(7.5, 25.0, 4.0))
-    }
-
-    func stepCount(part: Int) -> Int {
-        part == 2 ? part2TotalSteps : Int(Example03.part1Rocks)
-    }
-
-    func preferredStepsPerSecond(part: Int) -> Double {
-        part == 2 ? (part2TotalSteps <= 150 ? 2.5 : 24) : 4
-    }
-
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
-        let state = timelineState(step: step, progress: progress, part: part)
-        return SIMD3(0, state.cameraY, 0)
-    }
-
-    func update(_ frame: FrameContext) throws {
-        let state = timelineState(step: frame.step, progress: frame.progress, part: frame.part)
-        let windowBottom = UInt32(max(0, Int(state.cameraY.rounded(.down)) - 18))
-        let params = Example03VizParams(
-            counter: Example03VizCounter(
-                displayHeight: state.displayHeight,
-                previousHeight: state.previousHeight,
-                impactAge: state.impactAge,
-                popAmount: state.popAmount
-            ),
-            window: Example03VizWindow(
-                part: UInt32(frame.part),
-                totalRows: UInt32(recording.rows),
-                windowBottom: windowBottom,
-                settledCount: UInt32(state.settledCount)
-            ),
-            motion: Example03VizMotion(
-                activeRock: state.activeRock,
-                progress: frame.progress,
-                cameraY: state.cameraY,
-                time: frame.time
-            ),
-            cycle: Example03VizCycle(
-                start: UInt32(recording.cycle.cycleStart),
-                length: UInt32(recording.cycle.cycleLength),
-                flags: state.isHyperJump ? EXAMPLE03_VIZ_HYPER_JUMP : 0,
-                pad: 0
-            )
-        )
-
-        try frame.gpu.encode(into: frame.commandBuffer) { encoder in
-            encoder.dispatch(
-                pipeline,
-                count: instances.count,
-                .buffer(cellsBuffer),
-                .buffer(rocksBuffer),
-                .buffer(fallStepsBuffer),
-                .buffer(instances),
-                .value(params)
-            )
-        }
-    }
-
-    func caption(step: Int, part: Int) -> String {
-        if part == 2 {
-            return partTwoCaption(step: step)
-        }
-        let idx = min(step, recording.rocks.count - 1)
-        let rock = recording.rocks[idx]
-        let names = ["-", "+", "J", "|", "o"]
-        return "Rock \(idx + 1)/\(Example03.part1Rocks) (\(names[Int(rock.shape)]))"
-            + "   ·   lands at (\(rock.finalX), \(rock.finalY))"
-            + "   ·   tower height \(rock.towerHeight)"
-    }
-
-    private func partTwoCaption(step: Int) -> String {
-        let c = recording.cycle
-        let c2Start = c.cycleStart + c.cycleLength
-        if step < c.cycleStart {
-            let h = recording.rocks[step].towerHeight
-            return "Prefix rock \(step + 1)/\(c.cycleStart)   ·   height \(h)"
-        }
-        if step < c2Start {
-            let h = recording.rocks[step].towerHeight
-            return
-                "Cycle 1 (cyan) rock \(step - c.cycleStart + 1)/\(c.cycleLength)   ·   height \(h)"
-        }
-        if step < part2JumpStep {
-            let h = recording.rocks[step].towerHeight
-            return "Cycle 2 match (magenta) \(step - c2Start + 1)/\(c.cycleLength)"
-                + "   ·   +\(c.cycleHeight) rows / \(c.cycleLength) rocks   ·   height \(h)"
-        }
-        if step == part2JumpStep {
-            let jumped =
-                UInt64(recording.rocks[part2JumpStep - 1].towerHeight) + part2SkippedCycles
-                * c.cycleHeight
-            return
-                "HYPER-JUMP × \(part2SkippedCycles) cycles (+\(part2SkippedCycles * c.cycleHeight) rows)"
-                + "   ·   height \(jumped)"
-        }
-        let rockIdx = step - 1
-        let tailPos = step - part2JumpStep
-        let h = UInt64(recording.rocks[rockIdx].towerHeight) + part2SkippedCycles * c.cycleHeight
-        return
-            "Remainder rock \(tailPos)/\(part2Remainder)   ·   height \(h) / \(recording.part2Height)"
-    }
-
-    private struct TimelineState {
-        let settledCount: Int
-        let activeRock: UInt32
-        let isHyperJump: Bool
-        let cameraY: Float
-        let displayHeight: UInt64
-        let previousHeight: UInt64
-        let impactAge: Float
-        let popAmount: Float
-    }
-
-    private func timelineState(step: Int, progress: Float, part: Int) -> TimelineState {
-        if part == 2, step == part2JumpStep {
-            return hyperJumpState(progress: progress)
-        }
-        return rockDropState(
-            step: step,
-            progress: progress,
-            afterJump: part == 2 && step > part2JumpStep
-        )
-    }
-
-    private func hyperJumpState(progress: Float) -> TimelineState {
-        let baseHeight = UInt64(recording.rocks[part2JumpStep - 1].towerHeight)
-        let added = part2SkippedCycles * recording.cycle.cycleHeight
-        let clamped = min(max(progress, 0), 1)
-        let t = 1.0 - Double(clamped)
-        let eased = 1.0 - t * t * t
-        let current = baseHeight + UInt64(Double(added) * eased)
-        return TimelineState(
-            settledCount: part2JumpStep,
-            activeRock: EXAMPLE03_NONE,
-            isHyperJump: true,
-            cameraY: max(10, Float(baseHeight) - 3),
-            displayHeight: progress >= 0.999 ? baseHeight + added : current,
-            previousHeight: baseHeight,
-            impactAge: progress,
-            popAmount: sin(.pi * clamped)
-        )
-    }
-
-    private func rockDropState(step: Int, progress: Float, afterJump: Bool) -> TimelineState {
-        let landAt: Float = 0.86
-        let rocks = recording.rocks
-        let rockIdx = min(afterJump ? step - 1 : step, rocks.count - 1)
-        let landed = progress >= landAt
-        let prevSimHeight = rockIdx > 0 ? UInt64(rocks[rockIdx - 1].towerHeight) : 0
-        let curSimHeight = UInt64(rocks[rockIdx].towerHeight)
-        let offset: UInt64 = afterJump ? part2SkippedCycles * recording.cycle.cycleHeight : 0
-        let impactAge = landed ? (progress - landAt) / (1 - landAt) : 1
-        let smoothHeight =
-            Float(prevSimHeight) + Float(curSimHeight - prevSimHeight) * (landed ? impactAge : 0)
-
-        return TimelineState(
-            settledCount: landed ? rockIdx + 1 : rockIdx,
-            activeRock: UInt32(rockIdx),
-            isHyperJump: false,
-            cameraY: max(10, smoothHeight - 3),
-            displayHeight: (landed ? curSimHeight : prevSimHeight) + offset,
-            previousHeight: prevSimHeight + offset,
-            impactAge: impactAge,
-            popAmount: Self.landingPop(
-                landed: landed,
-                previous: prevSimHeight,
-                current: curSimHeight,
-                impactAge: impactAge
-            )
-        )
-    }
-
-    private static func landingPop(
-        landed: Bool,
-        previous: UInt64,
-        current: UInt64,
-        impactAge: Float
-    ) -> Float {
-        guard landed else {
-            return 0
-        }
-        if current / 100 > previous / 100 {
-            return sin(.pi * impactAge)
-        }
-        return current > previous ? 0.18 * sin(.pi * impactAge) : 0
     }
 }

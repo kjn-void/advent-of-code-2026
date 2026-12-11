@@ -32,13 +32,16 @@ struct Example03Tests {
             input: Input(try #require(Example03.exampleInput)),
             gpu: .shared
         )
+
         for rocks in [0, 1, 10, 50, 200, 2022, 4000] {
             let fast = try example.height(after: UInt64(rocks))
             let brute = Self.bruteForceHeight(after: rocks, jets: example.jets)
+
             #expect(fast == UInt64(brute), "rock count \(rocks)")
         }
 
         var random = SplitMix64(seed: 2022_17)
+
         for _ in 0..<15 {
             let len = Int(random.next() % 45) + 7
             let pattern = String((0..<len).map { _ in random.next().isMultiple(of: 2) ? "<" : ">" })
@@ -46,6 +49,7 @@ struct Example03Tests {
             let target = 1500
             let fast = try solution.height(after: UInt64(target))
             let brute = Self.bruteForceHeight(after: target, jets: solution.jets)
+
             #expect(fast == UInt64(brute), "random jet pattern \(pattern)")
         }
     }
@@ -55,18 +59,22 @@ struct Example03Tests {
     @Test(.timeLimit(.minutes(1)), arguments: ["<", ">", "<<<<<<>", ">>>>><>>>>"])
     func unsealedTowersStillFindExactCycles(pattern: String) throws {
         let solution = try Example03(input: Input(pattern), gpu: .shared)
+
         for rocks in [2022, 3001, 4999] {
             let fast = try solution.height(after: UInt64(rocks))
+
             #expect(
                 fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)),
                 "\(rocks) rocks"
             )
         }
+
         let recording = try PyroclasticSim.record(
             jets: solution.jets,
             part1Rocks: 2022,
             part2Target: Example03.part2Rocks
         )
+
         #expect(try solution.part2() == "\(recording.part2Height)")
     }
 
@@ -76,11 +84,14 @@ struct Example03Tests {
     func matchesBruteForceOnRealInput() throws {
         let input = try #require(realInput(Example03.id))
         let solution = try Example03(input: input, gpu: .shared)
+
         #expect(
             try solution.part1() == "\(Self.bruteForceHeight(after: 2022, jets: solution.jets))"
         )
+
         for rocks in [7_919, 12_345, 20_000] {
             let fast = try solution.height(after: UInt64(rocks))
+
             #expect(
                 fast == UInt64(Self.bruteForceHeight(after: rocks, jets: solution.jets)),
                 "\(rocks) rocks"
@@ -97,19 +108,23 @@ struct Example03Tests {
             [(0, 0), (0, 1), (0, 2), (0, 3)],
             [(0, 0), (1, 0), (0, 1), (1, 1)],
         ]
+
         var occupied: [[Bool]] = []
         var jetIndex = 0
 
         func fits(_ cells: [(Int, Int)], x: Int, y: Int) -> Bool {
             for (dx, dy) in cells {
                 let (cx, cy) = (x + dx, y + dy)
+
                 if cx < 0 || cx >= 7 || cy < 0 {
                     return false
                 }
+
                 if cy < occupied.count, occupied[cy][cx] {
                     return false
                 }
             }
+
             return true
         }
 
@@ -117,22 +132,30 @@ struct Example03Tests {
             let cells = shapes[r % shapes.count]
             var x = 2
             var y = occupied.count + 3
+
             while true {
                 let dx = Int(jets[jetIndex])
+
                 jetIndex = (jetIndex + 1) % jets.count
+
                 if fits(cells, x: x + dx, y: y) { x += dx }
+
                 if fits(cells, x: x, y: y - 1) {
                     y -= 1
                 } else {
                     break
                 }
             }
+
             for (dx, dy) in cells {
                 let (cx, cy) = (x + dx, y + dy)
+
                 while occupied.count <= cy { occupied.append([Bool](repeating: false, count: 7)) }
+
                 occupied[cy][cx] = true
             }
         }
+
         return occupied.count
     }
 }

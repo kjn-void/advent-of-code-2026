@@ -18,6 +18,7 @@ struct MetalCompiler: BuildToolPlugin {
         let shaderFiles = files(in: shaderDir)
         let sources = shaderFiles.filter { $0.pathExtension == "metal" }
             .sorted { $0.path() < $1.path() }
+
         guard !sources.isEmpty else {
             return []
         }
@@ -40,6 +41,7 @@ struct MetalCompiler: BuildToolPlugin {
             "-gline-tables-only", "-frecord-sources",
             "-fmodules-cache-path=\(moduleCache.path(percentEncoded: false))",
         ]
+
         arguments += ([shaderDir] + includeDirs).map { "-I\($0.path(percentEncoded: false))" }
         arguments += sources.map { $0.path(percentEncoded: false) }
         arguments += ["-o", output.path(percentEncoded: false)]
@@ -62,6 +64,7 @@ struct MetalCompiler: BuildToolPlugin {
             at: directory,
             includingPropertiesForKeys: nil
         )
+
         return enumerator?.allObjects as? [URL] ?? []
     }
 }

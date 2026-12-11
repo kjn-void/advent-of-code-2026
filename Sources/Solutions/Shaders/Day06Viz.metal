@@ -60,6 +60,7 @@ uint textLength(uint4 text) {
     while (length < 16 && charAt(text, length) != 0) {
         ++length;
     }
+
     return length;
 }
 
@@ -138,6 +139,7 @@ AoCInstance piece(Day06Piece piece, uint light, constant Day06VizParams& p) {
                 size = kPieceSize * float3(1.0f + 0.4f * lit, 1.0f + 1.5f * lit, 1.0f + 0.4f * lit);
             }
         }
+
         if (light == p.board.target) {
             const float reveal = aoc::linear(p.timeline.time, p.timeline.revealStart, p.timeline.revealStart + 0.8f);
             const float pulse = 0.5f + 0.5f * sin((p.timeline.time - p.timeline.revealStart) * 6.0f);
@@ -156,6 +158,7 @@ AoCInstance piece(Day06Piece piece, uint light, constant Day06VizParams& p) {
     float3 at = mix(piece.pile, home, glide);
 
     at.y += arc;
+
     if (flight <= 0.0f) {
         const float3 tint = aoc::idColor(light);
 
@@ -171,6 +174,7 @@ AoCInstance piece(Day06Piece piece, uint light, constant Day06VizParams& p) {
     float3 color = mix(placedColor * 0.8f, float3(1.0f), 0.6f * flash);
 
     color += wave(piece.ring, p) * 0.6f;
+
     if ((piece.flags & DAY06_MIDDLE) != 0) {
         const float pulse = 0.5f + 0.5f * sin((p.timeline.time - p.timeline.middleLands) * 6.0f);
 
@@ -315,15 +319,20 @@ AoCInstance part2OverlayBox(uint i, uint pegs, uint planeLines, uint ticks, cons
     if (i < planeLines) {
         return peg(i - pegs, p);
     }
+
     if (p.board.part != 2) {
         return hidden();
     }
+
     if (i < ticks) {
         const uint line = i - planeLines;
+
         return line < p.board.lines ? planeLine(lines[line], p) : hidden();
     }
+
     const uint k = i - ticks;
     const uint line = k / (DAY06_TICK_CHARS * 35u);
+
     return line < p.board.lines ? tick(lines[line], k % (DAY06_TICK_CHARS * 35u), p) : hidden();
 }
 
@@ -346,6 +355,7 @@ AoCInstance part2OverlayBox(uint i, uint pegs, uint planeLines, uint ticks, cons
     }
 
     AoCInstance out;
+
     if (i < knobs) {
         out = piece(pieces[i], i, p);
     } else if (i < boardParts) {

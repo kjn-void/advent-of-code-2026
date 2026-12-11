@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Formats all Swift (swift-format) and Metal/C (clang-format) sources in place.
+# Formats all Swift (swift-format) and Metal/C (clang-format) sources in place, then puts empty
+# lines around blocks of code (spacing-lint.py).
 # Usage: scripts/format.sh [--check]   (--check: report unformatted files, change nothing)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,6 +18,8 @@ if $check; then
     echo "→ clang-format (check)"
     # shellcheck disable=SC2086
     clang-format --dry-run --Werror $metal_files
+    echo "→ spacing-lint (check)"
+    scripts/spacing-lint.py
 else
     echo "→ swift-format"
     # shellcheck disable=SC2086
@@ -24,5 +27,7 @@ else
     echo "→ clang-format"
     # shellcheck disable=SC2086
     clang-format -i $metal_files
+    echo "→ spacing-lint"
+    scripts/spacing-lint.py --fix
 fi
 echo "✔ formatting done"

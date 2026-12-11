@@ -86,27 +86,36 @@ public final class Day09: Solution, Sendable {
         var width = 0
         var height = 0
         let capacity = max(text.utf8.count, 1)
+
         board = try text.withUTF8 { bytes in
             try gpu.buffer(capacity: capacity, of: UInt8.self, label: "board") { dst in
                 var written = 0
                 var pos = 0
                 let count = bytes.count
+
                 while pos < count {
                     while pos < count, bytes[pos] == 10 || bytes[pos] == 13 { pos &+= 1 }
+
                     let rowStart = pos
+
                     while pos < count, bytes[pos] != 10, bytes[pos] != 13 {
                         guard let tile = Self.tileMask(bytes[pos]) else {
                             let col = pos - rowStart
+
                             throw SolutionError.malformedInput(
                                 "unexpected '\(UnicodeScalar(bytes[pos]))' at (\(col), \(height))"
                             )
                         }
+
                         dst[written] = tile
                         written &+= 1
                         pos &+= 1
                     }
+
                     let rowWidth = pos - rowStart
+
                     if rowWidth == 0 { continue }
+
                     if width == 0 {
                         width = rowWidth
                     } else if rowWidth != width {
@@ -114,15 +123,20 @@ public final class Day09: Solution, Sendable {
                             "row \(height) has length \(rowWidth), expected \(width)"
                         )
                     }
+
                     height &+= 1
                 }
+
                 return written
             }
         }
+
         guard width > 0, height > 0 else {
             throw SolutionError.malformedInput("the board is empty")
         }
+
         let cellCount = width * height
+
         params = Day09Params(width: UInt32(width), height: UInt32(height))
         cells = gpu.buffer(uninitializedCount: cellCount, of: UInt8.self, label: "cells")
         result = gpu.buffer(count: 3, of: UInt32.self, label: "result")
@@ -134,6 +148,7 @@ public final class Day09: Solution, Sendable {
 
     public func part1() throws -> String {
         result.clear()
+
         try gpu.run("Day09 part 1") { encoder in
             // One threadgroup: the kernel loops until the board stops changing.
             encoder.dispatch(
@@ -145,14 +160,17 @@ public final class Day09: Solution, Sendable {
                 .value(params)
             )
         }
+
         guard result[2] == 0 else {
             throw SolutionError.malformedInput("\(result[2]) traces cannot have any shape")
         }
+
         return "\(result.uint64())"
     }
 
     public func part2() throws -> String {
         loopResult.clear()
+
         try gpu.run("Day09 part 2") { encoder in
             // One threadgroup: the kernel loops until a round cuts nothing.
             encoder.dispatch(
@@ -165,6 +183,7 @@ public final class Day09: Solution, Sendable {
                 .value(params)
             )
         }
+
         switch loopResult[2] {
         case UInt32(DAY09_SOLVED):
             return "\(loopResult.uint64())"

@@ -88,9 +88,11 @@ uint unpackDecimalDigits(ulong value, thread uchar* digits) {
 
     for (uint lo = 0, hi = digitCount - 1; lo < hi; ++lo, --hi) {
         const uchar swap = digits[lo];
+
         digits[lo] = digits[hi];
         digits[hi] = swap;
     }
+
     return digitCount;
 }
 
@@ -98,22 +100,27 @@ bool matchDecimalAt(const thread uchar* digits, uint at, uint digitCount, Day05B
     if (at + button.aDigits > digitCount) {
         return false;
     }
+
     ulong aPlace = button.pow10a / 10;
+
     for (uint k = 0; k < button.aDigits; ++k, aPlace /= 10) {
         if (digits[at + k] != uchar(button.a / aPlace % 10)) {
             return false;
         }
     }
+
     return true;
 }
 
 bool appendButtonB(thread ulong& replaced, Day05Button button, ulong bLeadingPlace) {
     ulong bPlace = bLeadingPlace;
+
     for (uint k = 0; k < button.bDigits; ++k, bPlace /= 10) {
         if (!appendDigit(replaced, button.b / bPlace % 10)) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -130,21 +137,26 @@ bool replaceDigits(thread ulong& display, Day05Button button) {
     const uint digitCount = unpackDecimalDigits(display, digits);
 
     ulong bLeadingPlace = 1;
+
     for (uint k = 1; k < button.bDigits; ++k) {
         bLeadingPlace *= 10;
     }
 
     ulong replaced = 0;
+
     for (uint at = 0; at < digitCount;) {
         if (!matchDecimalAt(digits, at, digitCount, button)) {
             if (!appendDigit(replaced, digits[at++])) {
                 return false;
             }
+
             continue;
         }
+
         if (!appendButtonB(replaced, button, bLeadingPlace)) {
             return false;
         }
+
         at += button.aDigits;
     }
 
@@ -157,13 +169,16 @@ bool pressAppend(thread ulong& display, Day05Button button) {
         display = button.a;
         return true;
     }
+
     if (display < 1000000000UL && button.aDigits <= 9u) {
         display = display * button.pow10a + button.a;
         return true;
     }
+
     if (display > (kMaxDisplay - button.a) / button.pow10a) {
         return false;
     }
+
     display = display * button.pow10a + button.a;
     return true;
 }
@@ -172,6 +187,7 @@ bool pressMul(thread ulong& display, ulong factor) {
     if (mulhi(display, factor) != 0 || display * factor == kOverflow) {
         return false;
     }
+
     display *= factor;
     return true;
 }
@@ -203,11 +219,13 @@ bool matchNibblesAt(uint digits, uint at, uint digitCount, uint aNibbles, uint a
     if (at + aDigits > digitCount) {
         return false;
     }
+
     for (uint k = 0; k < aDigits; ++k) {
         if (((digits >> (4u * (at + k))) & 0xFu) != ((aNibbles >> (4u * k)) & 0xFu)) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -215,26 +233,34 @@ uint appendScreenReplacement(uint replaced, Day05Button button) {
     if (button.b >= DAY05_SCREEN) {
         return DAY05_SCREEN;
     }
+
     if (replaced == 0u) {
         return uint(button.b);
     }
+
     if (button.bDigits >= 4u) {
         return DAY05_SCREEN;
     }
+
     uint shift = 1u;
+
     for (uint k = 0; k < button.bDigits; ++k) {
         shift *= 10u;
     }
+
     const uint combined = replaced * shift + uint(button.b);
+
     return combined >= DAY05_SCREEN ? DAY05_SCREEN : combined;
 }
 
 uint packNibbles(uint value, uint count) {
     uint nibbles = 0;
+
     for (uint k = 0; k < count; ++k) {
         nibbles = (nibbles << 4) | (value % 10u);
         value /= 10u;
     }
+
     return nibbles;
 }
 
@@ -248,6 +274,7 @@ uint replaceScreen(uint screen, Day05Button button) {
     uint digits = 0;
     uint digitCount = 0;
     uint rest = screen;
+
     do {
         digits = (digits << 4) | (rest % 10u);
         rest /= 10u;
@@ -264,16 +291,21 @@ uint replaceScreen(uint screen, Day05Button button) {
     for (uint at = 0; at < digitCount;) {
         if (!matchNibblesAt(digits, at, digitCount, aNibbles, button.aDigits)) {
             replaced = replaced * 10u + ((digits >> (4u * at)) & 0xFu);
+
             if (replaced >= DAY05_SCREEN) {
                 return DAY05_SCREEN;
             }
+
             ++at;
             continue;
         }
+
         replaced = appendScreenReplacement(replaced, button);
+
         if (replaced >= DAY05_SCREEN) {
             return DAY05_SCREEN;
         }
+
         at += button.aDigits;
     }
 
@@ -284,6 +316,7 @@ uint pressScreenAppend(uint screen, Day05Button button) {
     if (screen == 0u) {
         return button.a < DAY05_SCREEN ? uint(button.a) : DAY05_SCREEN;
     }
+
     return button.aDigits >= 4u ? DAY05_SCREEN : screen * uint(button.pow10a) + uint(button.a);
 }
 
@@ -291,6 +324,7 @@ uint pressScreenMul(uint screen, ulong factor) {
     if (screen == 0u || factor == 0UL) {
         return 0u;
     }
+
     return factor >= DAY05_SCREEN ? DAY05_SCREEN : screen * uint(factor);
 }
 
@@ -338,8 +372,10 @@ ulong playSequence(uint tid, const device Day05Button* buttons, constant Day05Pa
             atomic_store_explicit(result + kOverflowFlagWord, 1u, memory_order_relaxed);
             return kOverflow;
         }
+
         buttonDigits /= params.buttonCount;
     }
+
     return display;
 }
 
@@ -347,14 +383,17 @@ void bitonicSort(threadgroup ulong* values, uint paddedCount, uint tid) {
     for (uint runLength = 2; runLength <= paddedCount; runLength <<= 1) {
         for (uint swapDistance = runLength >> 1; swapDistance > 0; swapDistance >>= 1) {
             const uint partner = tid ^ swapDistance;
+
             if (tid < paddedCount && partner > tid) {
                 const ulong mine = values[tid];
                 const ulong theirs = values[partner];
+
                 if ((mine > theirs) == ((tid & runLength) == 0)) {
                     values[tid] = theirs;
                     values[partner] = mine;
                 }
             }
+
             threadgroup_barrier(mem_flags::mem_threadgroup);
         }
     }
@@ -365,14 +404,18 @@ void expandScreen(uint screen, uint round, const device Day05Button* buttons, ui
                   threadgroup atomic_uint* grew, device uint* reachedRound, device uint2* reachedFrom) {
     for (uint button = 0; button < buttonCount; ++button) {
         const uint next = pressScreen(screen, buttons[button]);
+
         if (next >= DAY05_SCREEN) {
             continue;
         }
+
         const uint word = next >> 5;
         const uint bit = 1u << (next & 31u);
+
         if ((atomic_load_explicit(&visited[word], memory_order_relaxed) & bit) != 0u) {
             continue;
         }
+
         if ((atomic_fetch_or_explicit(&visited[word], bit, memory_order_relaxed) & bit) == 0u) {
             atomic_fetch_or_explicit(&nextFrontier[word], bit, memory_order_relaxed);
             reachedRound[next] = round + 1;
@@ -384,11 +427,14 @@ void expandScreen(uint screen, uint round, const device Day05Button* buttons, ui
 
 uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads) {
     uint reachedSum = 0;
+
     for (uint screen = tid; screen < DAY05_SCREEN; screen += threads) {
         const bool reached =
             (atomic_load_explicit(&visited[screen >> 5], memory_order_relaxed) & (1u << (screen & 31u))) != 0u;
+
         reachedSum += reached ? screen : 0u;
     }
+
     return reachedSum;
 }
 
@@ -416,6 +462,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
     if (sequence >= params.paddedCount) {
         return;
     }
+
     if (sequence >= params.sequenceCount) {
         values[sequence] = kOverflow;  // padding: sorts last, never summed
         return;
@@ -444,6 +491,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
             display = kOverflow;
             break;
         }
+
         buttonDigits /= params.buttonCount;
     }
 
@@ -532,6 +580,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
     } else if (tid < params.paddedCount) {
         values[tid] = kOverflow;
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     bitonicSort(values, params.paddedCount, tid);
@@ -542,6 +591,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 
     const ulong value = values[tid];
     const bool skip = value == kOverflow || (tid > 0 && values[tid - 1] == value);
+
     if (skip) {
         return;
     }
@@ -582,6 +632,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         atomic_store_explicit(&visited[word], 0u, memory_order_relaxed);
         atomic_store_explicit(&nextFrontier[word], 0u, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (tid == 0) {
@@ -590,6 +641,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         atomic_store_explicit(&grew, 0u, memory_order_relaxed);
         reachedRound[0] = kFirstRound;
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint round = kFirstRound;; ++round) {
@@ -604,6 +656,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         const bool anyNew = atomic_load_explicit(&grew, memory_order_relaxed) != 0;
 
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
         if (!anyNew) {
             break;
         }
@@ -612,9 +665,11 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
             frontier[word] = atomic_load_explicit(&nextFrontier[word], memory_order_relaxed);
             atomic_store_explicit(&nextFrontier[word], 0u, memory_order_relaxed);
         }
+
         if (tid == 0) {
             atomic_store_explicit(&grew, 0u, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 

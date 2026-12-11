@@ -38,6 +38,7 @@ public final class Day01: Solution, Sendable {
 
     public static func algorithm(part: Int) -> String? {
         let pick = part == 1 ? "most" : "least"
+
         return """
             **Find the three \(pick) common IDs and multiply them.**
 
@@ -76,17 +77,21 @@ public final class Day01: Solution, Sendable {
     public init(input: Input, gpu: GPU) throws {
         self.gpu = gpu
         let (ids, largestID) = try Self.parseIDs(from: input.text, gpu: gpu)
+
         self.ids = ids
+
         counts = gpu.buffer(
             count: ids.isEmpty ? 0 : largestID + 1,
             of: UInt32.self,
             label: "counts"
         )
+
         rank = try gpu.kernel("day01_rank")
         computeAnswer = try gpu.kernel("day01_answer")
         // Each pass keeps 4 keys per SIMD-group: size the two buffers for the first two passes.
         let width = rank.threadExecutionWidth
         let firstPass = max((counts.count + width - 1) / width * 4, 4)
+
         keys = (
             gpu.buffer(count: firstPass, of: SIMD2<UInt32>.self, label: "rank keys A"),
             gpu.buffer(
@@ -95,12 +100,16 @@ public final class Day01: Solution, Sendable {
                 label: "rank keys B"
             )
         )
+
         answer = gpu.buffer(count: 1, of: Day01Answer.self, label: "answer")
+
         guard !ids.isEmpty else {
             return
         }
+
         let histogram = try gpu.kernel("day01_histogram")
         let params = Day01Params(count: UInt32(ids.count))
+
         try gpu.run("Day01 histogram") { encoder in
             encoder.dispatch(
                 histogram,
@@ -122,6 +131,7 @@ public final class Day01: Solution, Sendable {
         gpu: GPU
     ) throws -> (ids: GPUBuffer<UInt32>, largestID: Int) {
         var largestID = 0
+
         // Parse directly into a .storageModeShared GPU buffer (no intermediate Swift array copy).
         let ids = try gpu.buffer(
             capacity: text.utf8.count / 2 + 1,
@@ -131,10 +141,12 @@ public final class Day01: Solution, Sendable {
             var count = 0
             var value = 0
             var inNumber = false
+
             for byte in text.utf8 {
                 if Parse.isDigit(byte) {
                     value = (inNumber ? value &* 10 : 0) &+ Int(byte &- UInt8(ascii: "0"))
                     inNumber = true
+
                     guard value <= Self.maxID else {
                         throw SolutionError.malformedInput("ID \(value) exceeds \(Self.maxID)")
                     }
@@ -151,13 +163,16 @@ public final class Day01: Solution, Sendable {
                     )
                 }
             }
+
             if inNumber {
                 largestID = max(largestID, value)
                 dst[count] = UInt32(value)
                 count += 1
             }
+
             return count
         }
+
         return (ids, largestID)
     }
 
@@ -168,18 +183,24 @@ public final class Day01: Solution, Sendable {
         guard !counts.isEmpty else {
             throw SolutionError.malformedInput("fewer than 3 distinct IDs")
         }
+
         let width = rank.threadExecutionWidth
+
         try gpu.run("Day01 part \(mostCommon ? 1 : 2)") { encoder in
             // Pass k writes keys.0 (even k) or keys.1 (odd k) and reads the other one.
             var count = counts.count
             var pass = 0
+
             repeat {
                 var flags: UInt32 = mostCommon ? DAY01_RANK_MOST_COMMON : 0
+
                 if pass == 0 {
                     flags |= DAY01_RANK_FROM_COUNTS
                 }
+
                 let params = Day01RankParams(count: UInt32(count), flags: flags)
                 let (input, output) = pass.isMultiple(of: 2) ? (keys.1, keys.0) : (keys.0, keys.1)
+
                 encoder.dispatch(
                     rank,
                     count: count,
@@ -188,9 +209,11 @@ public final class Day01: Solution, Sendable {
                     .buffer(output),
                     .value(params)
                 )
+
                 count = (count + width - 1) / width * 4
                 pass += 1
             } while count > 4
+
             encoder.dispatch(
                 computeAnswer,
                 count: 1,
@@ -198,8 +221,10 @@ public final class Day01: Solution, Sendable {
                 .buffer(answer)
             )
         }
+
         let result = answer[0]
         let ids = [Int(result.ids.0), Int(result.ids.1), Int(result.ids.2)]
+
         switch result.status {
         case 1: throw SolutionError.malformedInput("fewer than 3 distinct IDs")
 

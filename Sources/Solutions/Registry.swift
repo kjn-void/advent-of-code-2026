@@ -35,6 +35,7 @@ public enum Registry {
     /// (e.g. "part2", "x3") is nil rather than quietly meaning some day.
     public static func solution(named name: String) -> (any Solution.Type)? {
         let lower = name.lowercased()
+
         let (kind, digits): (PuzzleID.Kind, Substring) =
             if lower.hasPrefix("example") {
                 (.example, lower.dropFirst("example".count))
@@ -45,11 +46,13 @@ public enum Registry {
             } else {
                 (.day, Substring(lower))
             }
+
         guard !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }),
             let number = Int(digits)
         else {
             return nil
         }
+
         return all.first { $0.id.number == number && $0.id.kind == kind }
     }
 }

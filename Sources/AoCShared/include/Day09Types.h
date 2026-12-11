@@ -15,6 +15,7 @@ typedef struct Day09Params {
     uint32_t width;
     uint32_t height;
 } Day09Params;
+
 AOC_ASSERT_SIZE(Day09Params, 8);
 
 /// Written by `day09_deduce`: the total print time as a {lo, hi} pair, and how many traces were
@@ -24,6 +25,7 @@ typedef struct Day09Result {
     uint32_t totalHi;
     uint32_t contradictions;
 } Day09Result;
+
 AOC_ASSERT_SIZE(Day09Result, 12);
 
 // Day09LoopResult.status after `day09_loop`.
@@ -37,6 +39,7 @@ typedef struct Day09LoopResult {
     uint32_t totalHi;
     uint32_t status;
 } Day09LoopResult;
+
 AOC_ASSERT_SIZE(Day09LoopResult, 12);
 
 // Visualization (Day09Scene.swift, Day09Viz.metal). Instances, in order:
@@ -56,6 +59,7 @@ typedef struct Day09Cut {
     uint32_t pathRoot;
     float cutTime;
 } Day09Cut;
+
 AOC_ASSERT_SIZE(Day09Cut, 16);
 
 /// 3D floating answer plate text and placement.
@@ -66,6 +70,7 @@ typedef struct Day09VizLabel {
     float scale;      ///< Pixel size for the 3D answer plate.
     float pad;
 } Day09VizLabel;
+
 AOC_ASSERT_SIZE(Day09VizLabel, 32);
 
 /// Board dimensions, frame range, and part metadata.
@@ -79,6 +84,7 @@ typedef struct Day09VizBoard {
     uint32_t cutCount;    ///< Entries in `cuts` buffer (part 2).
     uint32_t pad;
 } Day09VizBoard;
+
 AOC_ASSERT_SIZE(Day09VizBoard, 32);
 
 /// Part 2 hero-cut spotlight, 3D danger arc, and snip burst state.
@@ -90,6 +96,7 @@ typedef struct Day09VizHero {
     float arc;      ///< [0, 1] pulsing crimson danger arc intensity before snip.
     float snipAge;  ///< Timeline steps elapsed since hero snip fired (< 0 before snip).
 } Day09VizHero;
+
 AOC_ASSERT_SIZE(Day09VizHero, 24);
 
 /// Playback clock, frame blend, and finale effects.
@@ -101,6 +108,7 @@ typedef struct Day09VizPlayback {
     float pulseSteps;  ///< Steps the leading comet takes to sweep the full loop.
     float pad;
 } Day09VizPlayback;
+
 AOC_ASSERT_SIZE(Day09VizPlayback, 24);
 
 /// Per-frame parameters of `day09_instances`.
@@ -110,6 +118,7 @@ typedef struct Day09VizParams {
     Day09VizHero hero;
     Day09VizPlayback playback;
 } Day09VizParams;
+
 AOC_ASSERT_SIZE(Day09VizParams, 112);
 
 #endif  // DAY09_TYPES_H

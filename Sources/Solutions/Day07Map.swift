@@ -72,22 +72,29 @@ struct Day07Map {
         let group = Self.connected(to: goal, rules: solved.rules, count: solved.rounds.count)
         let members = group.filter { floating || solved.rounds[$0] != nil }
         let rounds = members.compactMap { solved.rounds[$0] }.max() ?? 0
+
         self.members = members
         self.goal = members.firstIndex(of: goal) ?? 0
+
         timeline = Day07Timeline(
             rounds: rounds,
             hasSprings: members.contains { solved.rounds[$0] == nil }
         )
+
         placedByRound = (0..<rounds)
             .map { round in members.filter { solved.rounds[$0] == round + 1 } }
 
         var nodeOf = [Int](repeating: -1, count: solved.rounds.count)
+
         for (node, location) in members.enumerated() { nodeOf[location] = node }
+
         let inside = solved.rules.filter { nodeOf[Int($0.target)] >= 0 }
         let fit = Fit(members.compactMap { solved.exact[$0] }, size: Self.size)
 
         placeNodes(solved, fit: fit)
+
         if timeline.hasSprings { relax(inside, solved: solved, nodeOf: nodeOf, fit: fit) }
+
         connect(inside, solved: solved, nodeOf: nodeOf, fit: fit)
     }
 
@@ -99,12 +106,16 @@ struct Day07Map {
 
         init(_ points: [SIMD2<Double>], size: SIMD2<Double>) {
             let trimmed = points.count / 40
+
             func range(_ values: [Double]) -> (low: Double, high: Double) {
                 let sorted = values.sorted().dropFirst(trimmed).dropLast(trimmed)
+
                 return (sorted.first ?? 0, sorted.last ?? 0)
             }
+
             let (x, y) = (range(points.map(\.x)), range(points.map(\.y)))
             let (low, high) = (SIMD2(x.low, y.low), SIMD2(x.high, y.high))
+
             center = (low + high) / 2
             scale = (size / pointwiseMax(high - low, SIMD2(repeating: 1))).min()
         }
@@ -119,29 +130,38 @@ struct Day07Map {
     /// Every location tied to `goal` through rules, in either direction.
     private static func connected(to goal: Int, rules: [Day07Rule], count: Int) -> [Int] {
         var parent = Array(0..<count)
+
         func root(_ start: Int) -> Int {
             var location = start
+
             while parent[location] != location {
                 parent[location] = parent[parent[location]]
                 location = parent[location]
             }
+
             return location
         }
+
         for rule in rules {
             for source in [rule.a, rule.b] where source != DAY07_ORIGIN {
                 parent[root(Int(source))] = root(Int(rule.target))
             }
         }
+
         let group = root(goal)
+
         return (1..<count).filter { root($0) == group }
     }
 
     private mutating func placeNodes(_ solved: Solved, fit: Fit) {
         let vents = Set(solved.rules.filter { $0.a == DAY07_ORIGIN }.map { Int($0.target) })
+
         for location in members {
             var node = Day07Node()
+
             if let round = solved.rounds[location] {
                 let spread = random(location, 0)
+
                 node.placed =
                     round == 1
                     ? timeline.start(ofRound: 1) + spread * (Day07Timeline.ventRound - 0.6)
@@ -151,37 +171,49 @@ struct Day07Map {
                 node.placed = timeline.lavaStops + 0.4 + 1.4 * random(location, 0)
                 node.hang = 9 + 9 * random(location, 1)
                 let isLoose = solved.exact[location] == nil
+
                 node.flags = DAY07_FLOATING | (isLoose ? DAY07_LOOSE : 0)
                 floatingCount += 1
+
                 if isLoose { looseCount += 1 }
             }
+
             if let exact = solved.exact[location] {
                 node.home = fit.world(exact)
             }
+
             nodes.append(node)
         }
+
         nodes[goal].hang = max(nodes[goal].hang, nodes[goal].flags & DAY07_FLOATING != 0 ? 22 : 0)
     }
 
     /// Lets the rules pull the floating locations from random places to where they fit.
     private mutating func relax(_ rules: [Day07Rule], solved: Solved, nodeOf: [Int], fit: Fit) {
         let network = Self.buildSpringNetwork(rules, solved: solved, nodeOf: nodeOf)
+
         springCount = network.springs.count
         var positions = initialPositions(solved: solved, fit: fit)
         let exact = members.map { solved.exact[$0] }
+
         let pinned = members.indices.filter {
             Self.isFloating(UInt32(members[$0]), solved: solved) && exact[$0] != nil
         }
+
         for frame in 0...Self.keyframes {
             if frame > 0 { network.relax(&positions, frame: frame) }
+
             if frame == Self.keyframes {
                 for node in pinned { positions[node] = exact[node] ?? positions[node] }
             }
+
             frames += positions.map(fit.world)
+
             settled.append(
                 pinned.filter { (positions[$0] - (exact[$0] ?? .zero)).magnitude.max() < 25 }.count
             )
         }
+
         for node in nodes.indices where nodes[node].flags & DAY07_LOOSE != 0 {
             nodes[node].home = fit.world(positions[node])
         }
@@ -200,10 +232,13 @@ struct Day07Map {
             isFloating($0.target, solved: solved) || isFloating($0.a, solved: solved)
                 || isFloating($0.b, solved: solved)
         }
+
         return SpringNetwork(
             springs.map { rule in
                 var spring = SpringNetwork.Spring()
+
                 spring.rest = SIMD2(Double(rule.offset.x), Double(rule.offset.y))
+
                 for (slot, (location, weight)) in [
                     (rule.target, 1.0), (rule.a, -0.5), (rule.b, -0.5),
                 ]
@@ -215,6 +250,7 @@ struct Day07Map {
                         spring.rest -= weight * at
                     }
                 }
+
                 return spring
             }
         )
@@ -225,7 +261,9 @@ struct Day07Map {
             if solved.rounds[location] != nil, let exact = solved.exact[location] {
                 return exact
             }
+
             let unit = SIMD2(Double(random(location, 2)), Double(random(location, 3)))
+
             return fit.puzzle((unit - 0.5) * Self.size)
         }
     }
@@ -237,22 +275,29 @@ struct Day07Map {
             let (a, b, target) = (
                 nodeOf[Int(rule.a)], nodeOf[Int(rule.b)], nodeOf[Int(rule.target)]
             )
+
             guard a >= 0, b >= 0 else {
                 continue
             }
+
             let round = solved.rounds[Int(rule.target)]
             let isSpring = [a, b, target].contains { nodes[$0].flags & DAY07_FLOATING != 0 }
+
             if !isSpring {
                 let sourceRounds = [rule.a, rule.b].compactMap { solved.rounds[Int($0)] }
+
                 guard let round, sourceRounds.max() == round - 1 else {
                     continue  // another rule got there first
                 }
             }
+
             for source in a == b ? [a] : [a, b] {
                 var arm = Day07Arm()
+
                 arm.offset = SIMD2<Float>(
                     SIMD2(Double(rule.offset.x), Double(rule.offset.y)) * fit.scale
                 )
+
                 (arm.a, arm.b, arm.target) = (UInt32(a), UInt32(b), UInt32(target))
                 arm.source = UInt32(source)
                 arm.isSpring = isSpring ? 1 : 0
@@ -271,6 +316,7 @@ struct Day07Map {
         let length = (path * path).sum().squareRoot()
         let count = arm.isSpring != 0 ? 18 : max(Int((length / 0.37).rounded(.up)), 2)
         let index = UInt32(arms.count)
+
         arms.append(arm)
         beads += (0..<count).map { Day07Bead(arm: index, along: (Float($0) + 0.5) / Float(count)) }
     }
@@ -300,9 +346,11 @@ struct SpringNetwork {
     /// factor of 10⁵, so the time step grows with every frame; that way something always moves.
     func relax(_ positions: inout [SIMD2<Double>], frame: Int) {
         var step = 0.15
+
         for _ in 1..<max(frame, 1) { step *= 1.18 }
 
         var target = positions
+
         for spring in springs {
             for slot in 0..<3 {
                 target[spring.nodes[slot]] += step * spring.weights[slot] * spring.rest
@@ -313,16 +361,21 @@ struct SpringNetwork {
         var direction = residual
         var error = Self.dot(residual, residual)
         let goodEnough = 1e-6 * Double(positions.count) * (1 + 1e-4 * step * step)
+
         for _ in 0..<4000 where error.max() > goodEnough {
             let applied = apply(direction, step: step)
             let alpha = Self.ratio(error, Self.dot(direction, applied))
+
             for i in positions.indices {
                 positions[i] += alpha * direction[i]
                 residual[i] -= alpha * applied[i]
             }
+
             let next = Self.dot(residual, residual)
             let beta = Self.ratio(next, error)
+
             for i in direction.indices { direction[i] = residual[i] + beta * direction[i] }
+
             error = next
         }
     }
@@ -330,19 +383,24 @@ struct SpringNetwork {
     /// `(I + step * AᵀA) x`.
     private func apply(_ x: [SIMD2<Double>], step: Double) -> [SIMD2<Double>] {
         var result = x
+
         for spring in springs {
             let (nodes, weights) = (spring.nodes, spring.weights)
             let stretch =
                 weights[0] * x[nodes[0]] + weights[1] * x[nodes[1]] + weights[2] * x[nodes[2]]
+
             for slot in 0..<3 { result[nodes[slot]] += step * weights[slot] * stretch }
         }
+
         return result
     }
 
     /// x and y are independent systems solved side by side.
     private static func dot(_ a: [SIMD2<Double>], _ b: [SIMD2<Double>]) -> SIMD2<Double> {
         var sum = SIMD2<Double>.zero
+
         for i in a.indices { sum += a[i] * b[i] }
+
         return sum
     }
 

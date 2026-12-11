@@ -57,12 +57,15 @@ enum CLIError: Error, CustomStringConvertible {
 func parse(_ arguments: [String]) throws -> Options {
     var options = Options()
     var iterator = arguments.makeIterator()
+
     while let argument = iterator.next() {
         if applyBooleanFlag(argument, to: &options) {
             continue
         }
+
         try applyOption(argument, iterator: &iterator, to: &options)
     }
+
     return options
 }
 
@@ -84,6 +87,7 @@ private func applyBooleanFlag(_ flag: String, to options: inout Options) -> Bool
 
     default: return false
     }
+
     return true
 }
 
@@ -94,6 +98,7 @@ private func applyOption(
 ) throws {
     func value(for flag: String) throws -> String {
         guard let value = iterator.next() else { throw CLIError.usage("\(flag) needs a value") }
+
         return value
     }
 
@@ -124,6 +129,7 @@ private func parsePart(_ raw: String) throws -> Int {
     guard let part = Int(raw), [1, 2].contains(part) else {
         throw CLIError.usage("--part must be 1 or 2")
     }
+
     return part
 }
 
@@ -131,6 +137,7 @@ private func parseBudget(_ raw: String) throws -> Int {
     guard let ms = Int(raw), ms > 0 else {
         throw CLIError.usage("--budget must be a positive number of milliseconds")
     }
+
     return ms
 }
 
@@ -138,17 +145,22 @@ func resolve(_ names: [String]) throws -> [any Solution.Type] {
     if names.contains("all") {
         return Registry.all
     }
+
     var solutions: [any Solution.Type] = []
+
     for name in names {
         guard let solution = Registry.solution(named: name) else {
             // Closure, not `\.id.cliName`: key paths through existential metatypes crash SILGen (6.4.2).
             let known = Registry.all.map { $0.id.cliName }.joined(separator: ", ")
+
             throw CLIError.usage(
                 "no solution for '\(name)' (registered: \(known.isEmpty ? "none" : known))"
             )
         }
+
         solutions.append(solution)
     }
+
     return solutions
 }
 
@@ -166,12 +178,15 @@ func launchVisualizer(puzzle: String?, example: Bool) throws -> Never {
         Bundle.main.executableURL?.deletingLastPathComponent()
         ?? URL(filePath: CommandLine.arguments[0]).deletingLastPathComponent()
     let viz = directory.appending(path: "aoc2026-viz")
+
     guard FileManager.default.isExecutableFile(atPath: viz.path(percentEncoded: false)) else {
         throw CLIError.usage(
             "aoc2026-viz not built; run `swift build` (or `swift run aoc2026-viz`)"
         )
     }
+
     let process = Process()
+
     process.executableURL = viz
     process.arguments = (puzzle.map { [$0] } ?? []) + (example ? ["--example"] : [])
     try process.run()
@@ -182,8 +197,11 @@ func launchVisualizer(puzzle: String?, example: Bool) throws -> Never {
 /// Prints the answers (stdout) and timings (stderr); returns false if any requested part failed.
 func printReport(_ report: SolveReport, for solution: any Solution.Type, options: Options) -> Bool {
     var succeeded = true
+
     if !options.quiet { print("🌟 \(solution.id) — \(solution.title) 🌟") }
+
     for (number, part) in [(1, report.part1), (2, report.part2)]
+
     where options.parts.contains(number) {
         switch part.answer {
         case .success(let answer):
@@ -194,6 +212,7 @@ func printReport(_ report: SolveReport, for solution: any Solution.Type, options
             succeeded = false
         }
     }
+
     if options.time {
         printStderr(
             "  parse \(report.parse.pretty) · part 1 \(report.part1.elapsed.pretty)"
@@ -201,7 +220,9 @@ func printReport(_ report: SolveReport, for solution: any Solution.Type, options
                 + (report.runs > 1 ? " (fastest of ≥ \(report.runs) warm runs)" : " (one cold run)")
         )
     }
+
     if !options.quiet { print() }
+
     return succeeded
 }
 
@@ -214,11 +235,14 @@ func loadInput(
         guard let text = solution.exampleInput else {
             throw CLIError.usage("\(solution.id) has no built-in example input")
         }
+
         return Input(text)
     }
+
     if let file = options.inputFile {
         return try store.load(file: file)
     }
+
     return try await store.load(solution.id, refresh: options.refresh)
 }
 
@@ -232,6 +256,7 @@ func printBenchmarkSummary(_ results: [Benchmark.Result], options: Options) thro
         )
     #endif
     print(Benchmark.table(results))
+
     if let path = options.markdown {
         try Benchmark.markdown(results).write(toFile: path, atomically: true, encoding: .utf8)
         printStderr("Wrote \(path)")
@@ -247,18 +272,22 @@ func execute(
 ) -> Bool {
     if options.bench {
         var benchOptions = Benchmark.Options()
+
         benchOptions.budget = .milliseconds(options.budgetMS)
         printStderr("Benchmarking \(solution.id) — \(solution.title)…")
+
         do {
             benchResults.append(
                 try Benchmark.run(solution, input: input, gpu: gpu, options: benchOptions)
             )
+
             return true
         } catch {
             printError("\(solution.id): \(error)")
             return false
         }
     }
+
     do {
         let report = try Runner.solve(
             solution,
@@ -267,6 +296,7 @@ func execute(
             parts: options.parts,
             stableBelow: options.time ? .milliseconds(100) : nil
         )
+
         return printReport(report, for: solution, options: options)
     } catch {
         printError("\(solution.id): \(error)")
@@ -281,9 +311,11 @@ func run() async throws -> Int32 {
         printRegisteredPuzzles()
         return 0
     }
+
     if options.ui {
         try launchVisualizer(puzzle: options.puzzles.first, example: options.example)
     }
+
     guard !options.puzzles.isEmpty else {
         print(usage)
         return 1
@@ -297,6 +329,7 @@ func run() async throws -> Int32 {
 
     for solution in solutions {
         let input: Input
+
         do {
             input = try await loadInput(for: solution, options: options, store: store)
         } catch {
@@ -304,6 +337,7 @@ func run() async throws -> Int32 {
             failed = true
             continue
         }
+
         if !execute(solution, input: input, gpu: gpu, options: options, benchResults: &benchResults)
         {
             failed = true
@@ -325,12 +359,15 @@ private func printRegisteredPuzzles() {
 
 private func resolveAndValidate(_ options: Options) throws -> [any Solution.Type] {
     let solutions = try resolve(options.puzzles)
+
     if options.example, options.inputFile != nil {
         throw CLIError.usage("--example and --input cannot be used together")
     }
+
     if options.inputFile != nil, solutions.count != 1 {
         throw CLIError.usage("--input works with exactly one puzzle")
     }
+
     return solutions
 }
 

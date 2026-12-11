@@ -62,6 +62,7 @@ struct Day07Tests {
     ])
     func rejectsUnsolvable(_: String, text: String) throws {
         let solution = try Day07(input: Input(text), gpu: .shared)
+
         #expect(throws: SolutionError.self) { _ = try solution.part1() }
         #expect(throws: SolutionError.self) { _ = try solution.part2() }
     }
@@ -72,9 +73,12 @@ struct Day07Tests {
     func findsPlantedLocations(size: Int) throws {
         for seed in 0..<3 {
             var map = PlantedMap(seed: UInt64(2026_07 + 10 * size + seed))
+
             for _ in 0..<size { map.grow() }
+
             let text = map.finish()
             let solution = try Day07(input: Input(text), gpu: .shared)
+
             #expect(try solution.part1() == map.shovel)
             #expect(try solution.part2() == map.barrel)
             #expect(try solution.part1() == map.shovel, "parts must be repeatable")
@@ -84,27 +88,35 @@ struct Day07Tests {
 
     private static func plantedText(size: Int) -> String {
         var map = PlantedMap(seed: UInt64(size))
+
         for _ in 0..<size { map.grow() }
+
         return map.finish()
     }
 
     @Test @MainActor func sceneRendersEveryPhase() throws {
         let renderer = try Renderer(gpu: .shared)
+
         // The puzzle's example has no X, the planted map has springs, and the last one a loose end.
         let texts = [
             Day07.exampleInput!, Self.plantedText(size: 30),
             Self.plantedText(size: 10) + "\nX is between LOOSE and OTHER",
         ]
+
         for text in texts {
             let scene = try Day07.makeScene(input: Input(text), gpu: .shared)
+
             renderer.scene = scene
             renderer.playback.reset(for: scene)
+
             for part in [1, 2] {
                 renderer.playback.part = part
                 let steps = Double(scene.stepCount(part: part))
+
                 for fraction in [0, 0.1, 0.25, 0.5, 0.75, 0.85, 0.999] {
                     renderer.playback.position = fraction * steps
                     let caption = scene.caption(step: Int(fraction * steps), part: part)
+
                     #expect(!caption.isEmpty)
                     #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
                 }
@@ -115,8 +127,10 @@ struct Day07Tests {
     /// Streams only leave locations the lava has already reached.
     @Test @MainActor func lavaFollowsTheRounds() throws {
         let map = try Self.scene(Day07.exampleInput!).maps[0]
+
         #expect(map.placedByRound.map(\.count) == [3, 1, 1, 1, 1])
         #expect(!map.timeline.hasSprings)
+
         for arm in map.arms {
             #expect(map.nodes[Int(arm.source)].placed <= arm.start)
             #expect(arm.start < arm.arrive)
@@ -128,14 +142,18 @@ struct Day07Tests {
     @Test @MainActor func springsPullEverythingIntoPlace() throws {
         let map = try Self.scene(Self.plantedText(size: 60)).maps[1]
         let count = map.nodes.count
+
         #expect(map.timeline.hasSprings)
         #expect(map.looseCount == 0)
         #expect(map.frames.count == (Day07Map.keyframes + 1) * count)
         let beforeLast = map.frames.suffix(2 * count).prefix(count)
+
         for (node, position) in zip(map.nodes, beforeLast) {
             let away = node.home - position
+
             #expect((away * away).sum() < 1)
         }
+
         #expect(map.settled.last == map.pinnedCount)
     }
 
@@ -163,10 +181,12 @@ private struct PlantedMap {
     private mutating func add(x: Int, y: Int) -> String {
         var name = "Q"
         var rest = places.count
+
         repeat {
             name.unicodeScalars.append(UnicodeScalar(UInt8(65 + rest % 26)))
             rest /= 26
         } while rest > 0
+
         places.append((name, x, y))
         return name
     }
@@ -181,18 +201,22 @@ private struct PlantedMap {
     mutating func grow() {
         let known = places[pick(0..<places.count)]
         let (dx, dy) = (pick(-300..<300), pick(-300..<300))
+
         switch pick(0..<3) {
         case 0:  // forwards
             let name = add(x: known.x + dx, y: known.y + dy)
+
             rules.append(Self.rule(name, dx, dy, from: known.name))
 
         case 1:  // backwards
             let name = add(x: known.x - dx, y: known.y - dy)
+
             rules.append(Self.rule(known.name, dx, dy, from: name))
 
         default:  // two unknowns around a known midpoint, a known distance apart
             let left = add(x: known.x - dx, y: known.y - dy)
             let right = add(x: known.x + dx, y: known.y + dy)
+
             rules.append("\(known.name) is between \(left) and \(right)")
             rules.append(Self.rule(right, 2 * dx, 2 * dy, from: left))
         }
@@ -201,11 +225,14 @@ private struct PlantedMap {
     /// Plants X behind the last location and shuffles the rules.
     mutating func finish() -> String {
         let last = places[places.count - 1]
+
         places.append(("X", last.x - 5, last.y + 9))
         rules.append(Self.rule(last.name, 5, -9, from: "X"))
+
         for i in rules.indices.reversed() {
             rules.swapAt(i, pick(0..<i + 1))
         }
+
         return rules.joined(separator: "\n")
     }
 }

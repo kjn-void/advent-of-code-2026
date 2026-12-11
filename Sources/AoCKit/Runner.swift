@@ -38,11 +38,13 @@ public enum Runner {
         stableBelow: Duration? = nil
     ) throws -> SolveReport {
         let first = try solveOnce(type, input: input, gpu: gpu, parts: parts)
+
         guard let threshold = stableBelow,
             first.parse + first.part1.elapsed + first.part2.elapsed < threshold
         else {
             return first
         }
+
         return try retime(first, type, input: input, gpu: gpu, budget: threshold)
     }
 
@@ -57,6 +59,7 @@ public enum Runner {
         budget: Duration
     ) throws -> SolveReport {
         var options = Benchmark.Options()
+
         options.budget = budget / 3
         options.minIterations = 3
         options.maxIterations = 1000
@@ -64,8 +67,10 @@ public enum Runner {
         let parse = try Benchmark.measure(gpu, options) {
             _ = try type.init(input: input, gpu: gpu)
         }
+
         let solution = try type.init(input: input, gpu: gpu)
         var runs = parse.iterations
+
         func stable(
             _ part: SolveReport.Part,
             _ body: () throws -> String
@@ -73,16 +78,20 @@ public enum Runner {
             guard case .success = part.answer else {
                 return part
             }
+
             let stats = try Benchmark.measure(gpu, options) { _ = try body() }
+
             runs = min(runs, stats.iterations)
             return .init(answer: part.answer, elapsed: stats.min)
         }
+
         var report = SolveReport(
             id: first.id,
             parse: parse.min,
             part1: try stable(first.part1, solution.part1),
             part2: try stable(first.part2, solution.part2)
         )
+
         report.runs = runs
         return report
     }
@@ -96,18 +105,22 @@ public enum Runner {
         let clock = ContinuousClock()
         var solution: (any Solution)?
         let parse = try clock.measure { solution = try type.init(input: input, gpu: gpu) }
+
         guard let solution else { throw SolutionError.malformedInput("init produced no solution") }
 
         func run(_ part: Int, _ body: () throws -> String) -> SolveReport.Part {
             guard parts.contains(part) else {
                 return .init(answer: .failure(SolveFailure(SkippedPart())), elapsed: .zero)
             }
+
             var result: Result<String, SolveFailure> = .failure(SolveFailure(SkippedPart()))
+
             let elapsed = clock.measure {
                 do { result = .success(try body()) } catch {
                     result = .failure(SolveFailure(error))
                 }
             }
+
             return .init(answer: result, elapsed: elapsed)
         }
 

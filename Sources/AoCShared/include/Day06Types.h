@@ -16,6 +16,7 @@ typedef struct Day06Params {
     int32_t anchorX[DAY06_ANCHORS];  ///< ...and where they go.
     int32_t anchorY[DAY06_ANCHORS];
 } Day06Params;
+
 AOC_ASSERT_SIZE(Day06Params, 44);
 
 /// Part 1 solver output written by `day06_flood`.
@@ -25,6 +26,7 @@ typedef struct Day06Part1Result {
     uint32_t cornerCount;                 ///< Lights with exactly two wires (4 for a well-formed square grid).
     uint32_t cornerLight[DAY06_CORNERS];  ///< Dense index of each corner, in search order.
 } Day06Part1Result;
+
 AOC_ASSERT_SIZE(Day06Part1Result, 28);
 
 /// Part 2 solver output written by `day06_flood` and `day06_orient`.
@@ -36,6 +38,7 @@ typedef struct Day06Part2Result {
     uint32_t fitCount;   ///< Orientations that put all anchors in place.
     uint32_t ambiguous;  ///< Whether two of them put the target in different places.
 } Day06Part2Result;
+
 AOC_ASSERT_SIZE(Day06Part2Result, 36);
 
 /// Grid geometry recovered by `day06_orient` for the visualization.
@@ -47,6 +50,7 @@ typedef struct Day06GridGeometry {
     int32_t offsetX;          ///< Where grid (0, 0) goes.
     int32_t offsetY;
 } Day06GridGeometry;
+
 AOC_ASSERT_SIZE(Day06GridGeometry, 24);
 
 /// What `day06_flood` and `day06_orient` leave for the CPU.
@@ -55,6 +59,7 @@ typedef struct Day06Result {
     Day06Part2Result part2;
     Day06GridGeometry grid;
 } Day06Result;
+
 AOC_ASSERT_SIZE(Day06Result, 88);
 
 // ---- Visualization (Day06Viz.metal) ----
@@ -91,6 +96,7 @@ typedef struct Day06Piece {
     uint32_t flags;     ///< DAY06_MIDDLE, DAY06_TARGET, DAY06_ANCHOR_0 << k.
     uint32_t pad[2];
 } Day06Piece;
+
 AOC_ASSERT_SIZE(Day06Piece, 48);
 
 /// A coordinate line of part 2's plane, at `at` along its axis (in board-centered units).
@@ -100,6 +106,7 @@ typedef struct Day06Line {
     uint32_t alongZ;  ///< 1: the line runs along z (a constant x); 0: along x.
     uint32_t pad[2];
 } Day06Line;
+
 AOC_ASSERT_SIZE(Day06Line, 32);
 
 /// `Day06VizTransform.flags` bits.
@@ -110,6 +117,7 @@ typedef struct Day06VizLabels {
     simd_uint4 middleText;  ///< "1625": the label over part 1's answer, 0-padded.
     simd_uint4 targetText;  ///< "27,54": over part 2's.
 } Day06VizLabels;
+
 AOC_ASSERT_SIZE(Day06VizLabels, 32);
 
 /// Part 2 board orientation transform and anchor peg targets (board-centered).
@@ -120,6 +128,7 @@ typedef struct Day06VizTransform {
     float spacing;
     float pad;
 } Day06VizTransform;
+
 AOC_ASSERT_SIZE(Day06VizTransform, 40);
 
 /// Board dimensions, counts, and answer light indices.
@@ -133,6 +142,7 @@ typedef struct Day06VizBoard {
     uint32_t target;  ///< Dense index of part 2's target light (lights when unknown).
     float halfSide;   ///< side / 2: the board spans [-halfSide, halfSide] in x and z.
 } Day06VizBoard;
+
 AOC_ASSERT_SIZE(Day06VizBoard, 32);
 
 /// Playback clock and phase boundaries (in timeline steps).
@@ -144,6 +154,7 @@ typedef struct Day06VizTimeline {
     float settleStart;
     float revealStart;
 } Day06VizTimeline;
+
 AOC_ASSERT_SIZE(Day06VizTimeline, 24);
 
 typedef struct Day06VizParams {
@@ -152,6 +163,7 @@ typedef struct Day06VizParams {
     Day06VizBoard board;
     Day06VizTimeline timeline;
 } Day06VizParams;
+
 AOC_ASSERT_SIZE(Day06VizParams, 128);
 
 #endif  // DAY06_TYPES_H

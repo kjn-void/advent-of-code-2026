@@ -38,9 +38,11 @@ inline uint stepsInto(const device ushort* stepTo, Day10Region region, uint cell
     if (behind != cell) {
         from[count++] = behind;
     }
+
     if (uint(stepTo[base + move]) == cell) {
         from[count++] = cell;
     }
+
     return count;
 }
 
@@ -66,6 +68,7 @@ uint worstPairDistance(thread const ushort* cells, Day10Region region, const dev
             pairIndex += 1;
         }
     }
+
     return worst;
 }
 
@@ -77,6 +80,7 @@ uint hashState(const device ushort* cells, uint count) {
     for (uint k = 0; k < count; ++k) {
         hash = (hash ^ cells[k]) * kFnvPrime;
     }
+
     return aoc::hash(hash);
 }
 
@@ -86,6 +90,7 @@ bool sameState(const device ushort* first, const device ushort* second, uint cou
             return false;
         }
     }
+
     return true;
 }
 
@@ -152,6 +157,7 @@ bool sameState(const device ushort* first, const device ushort* second, uint cou
                 distances[next] = nextDistance;
                 compact[next] = tail;
                 pending[tail++] = next;
+
                 if (cells[next] == DAY10_SHELTER && nextDistance < bestShelter) {
                     bestShelter = nextDistance;
                 }
@@ -185,15 +191,18 @@ namespace {
 uint bestSubsetCost(uint subset, Day10Region region, const device uint* shelters, const device uint* distances,
                     bool useLocal, threadgroup uint* localCosts, device uint* deviceCosts) {
     uint best = DAY10_UNREACHED;
+
     for (uint remaining = subset; remaining != 0; remaining &= remaining - 1) {
         const uint shelter = ctz(remaining);
         const uint others = subset & ~(1u << shelter);
         const uint othersCost = others == 0 ? 0u : (useLocal ? localCosts[others] : deviceCosts[others]);
         const uint walk = distances[shelters[region.shelterOffset + shelter]];
+
         if (othersCost != DAY10_UNREACHED && walk != DAY10_UNREACHED) {
             best = min(best, othersCost + walk);
         }
     }
+
     return best;
 }
 
@@ -208,19 +217,24 @@ uint assignLayer(uint assigned, uint subsetCount, Day10Region region, const devi
         if (popcount(subset) != assigned) {
             continue;
         }
+
         const uint best = bestSubsetCost(subset, region, shelters, distances, useLocal, localCosts, deviceCosts);
+
         if (useLocal) {
             localCosts[subset] = best;
         } else {
             deviceCosts[subset] = best;
         }
+
         laneBest = min(laneBest, best);
     }
+
     return laneBest;
 }
 
 void reduceGroupMin(uint laneBest, threadgroup atomic_uint* groupBest) {
     const uint simdBest = simd_min(laneBest);
+
     if (simd_is_first() && simdBest != DAY10_UNREACHED) {
         atomic_fetch_min_explicit(groupBest, simdBest, memory_order_relaxed);
     }
@@ -239,10 +253,12 @@ void reduceGroupMin(uint laneBest, threadgroup atomic_uint* groupBest) {
     }
 
     const Day10Region region = regions[regionIndex];
+
     if (region.robotCount == 0) {
         if (lane == 0) {
             fewestInstructions[regionIndex] = 0;
         }
+
         return;
     }
 
@@ -256,14 +272,17 @@ void reduceGroupMin(uint laneBest, threadgroup atomic_uint* groupBest) {
     if (lane == 0) {
         atomic_store_explicit(&groupBest, DAY10_UNREACHED, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint assigned = 1; assigned <= region.robotCount; ++assigned) {
         const uint laneBest = assignLayer(assigned, subsetCount, region, robots, shelters, distance, useLocal,
                                           localCosts, deviceCosts, lane, threads);
+
         if (assigned == region.robotCount) {
             reduceGroupMin(laneBest, &groupBest);
         }
+
         threadgroup_barrier(useLocal ? mem_flags::mem_threadgroup
                                      : (mem_flags::mem_device | mem_flags::mem_threadgroup));
     }
@@ -356,13 +375,17 @@ inline void seedPairShelters(Day10Region region, const device uint* shelters, co
                              threadgroup atomic_uint* queued, uint lane, uint threads) {
     const uint shelterCount = region.shelterCount;
     const device uint* regionShelters = shelters + region.shelterOffset;
+
     for (uint seed = lane; seed < shelterCount * shelterCount; seed += threads) {
         const uint firstCell = regionShelters[seed / shelterCount];
         const uint secondCell = regionShelters[seed % shelterCount];
+
         if (firstReach[firstCell] == DAY10_UNREACHED || secondReach[secondCell] == DAY10_UNREACHED) {
             continue;
         }
+
         const uint state = firstIndex[firstCell] * sizeB + secondIndex[secondCell];
+
         atomic_store_explicit(&table[state], 0, memory_order_relaxed);
         frontier[atomic_fetch_add_explicit(queued, 1, memory_order_relaxed)] = FrontierElem(state);
     }
@@ -380,8 +403,10 @@ inline void relaxPairWork(uint state, uint move, uint level, Day10Region region,
 
     for (uint a = 0; a < firstCount; ++a) {
         const uint indexA = firstIndex[firstFrom[a]] * sizeB;
+
         for (uint b = 0; b < secondCount; ++b) {
             const uint previous = indexA + secondIndex[secondFrom[b]];
+
             if (atomic_fetch_min_explicit(&table[previous], level + 1, memory_order_relaxed) == DAY10_UNREACHED) {
                 next[atomic_fetch_add_explicit(queued, 1, memory_order_relaxed)] = FrontierElem(previous);
             }
@@ -401,10 +426,13 @@ inline void runPairBfs(Day10Region region, const device ushort* stepTo, const de
         if (region.robotCount == 2 && atomic_load_explicit(&table[0], memory_order_relaxed) != DAY10_UNREACHED) {
             break;
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
         if (lane == 0) {
             atomic_store_explicit(queued, 0, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
         for (uint work = lane; work < levelCount * 4; work += threads) {
@@ -412,11 +440,13 @@ inline void runPairBfs(Day10Region region, const device ushort* stepTo, const de
                                                                firstCells, secondCells, firstIndex, secondIndex, sizeB,
                                                                table, next, queued);
         }
+
         threadgroup_barrier(fence);
 
         levelCount = atomic_load_explicit(queued, memory_order_relaxed);
         level += 1;
         FrontierPtr swap = current;
+
         current = next;
         next = swap;
     }
@@ -434,9 +464,11 @@ void runLargePair(Day10Pair pair, Day10Region region, Day10Robot first, Day10Rob
     for (uint s = lane; s < pairStates; s += threads) {
         atomic_store_explicit(&table[s], DAY10_UNREACHED, memory_order_relaxed);
     }
+
     if (lane == 0) {
         atomic_store_explicit(queued, 0, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
     seedPairShelters<device atomic_uint*, device uint*, uint>(
@@ -471,15 +503,18 @@ void runLargePair(Day10Pair pair, Day10Region region, Day10Robot first, Day10Rob
     const Day10Robot first = robots[pair.first];
     const Day10Robot second = robots[pair.second];
     const device uint* firstReach = distance + first.distanceOffset;
+
     if (firstReach[second.cell] != DAY10_UNREACHED) {
         if (lane == 0) {
             atomic_store_explicit(failure, DAY10_SHARED_COMPARTMENT, memory_order_relaxed);
         }
+
         return;
     }
 
     const uint sizeB = compartmentSize[pair.second];
     const uint pairStates = compartmentSize[pair.first] * sizeB;
+
     if (pairStates > kSmallPairLimit) {
         return;
     }
@@ -492,9 +527,11 @@ void runLargePair(Day10Pair pair, Day10Region region, Day10Robot first, Day10Rob
     for (uint s = lane; s < pairStates; s += threads) {
         atomic_store_explicit(&tgTable[s], DAY10_UNREACHED, memory_order_relaxed);
     }
+
     if (lane == 0) {
         atomic_store_explicit(&queued, 0, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     seedPairShelters<threadgroup atomic_uint*, threadgroup ushort*, ushort>(
@@ -508,6 +545,7 @@ void runLargePair(Day10Pair pair, Day10Region region, Day10Robot first, Day10Rob
         tgFrontierB, &queued, mem_flags::mem_threadgroup, lane, threads);
 
     device uint* outTable = pairTable + pair.tableOffset;
+
     for (uint s = lane; s < pairStates; s += threads) {
         outTable[s] = atomic_load_explicit(&tgTable[s], memory_order_relaxed);
     }
@@ -528,20 +566,26 @@ void runLargePair(Day10Pair pair, Day10Region region, Day10Robot first, Day10Rob
         if (atomic_load_explicit(failure, memory_order_relaxed) != DAY10_SOLVED) {
             return;
         }
+
         const Day10Pair pair = pairs[pairIndex];
         const Day10Robot first = robots[pair.first];
         const Day10Robot second = robots[pair.second];
+
         if ((distance + first.distanceOffset)[second.cell] != DAY10_UNREACHED) {
             if (lane == 0) {
                 atomic_store_explicit(failure, DAY10_SHARED_COMPARTMENT, memory_order_relaxed);
             }
+
             return;
         }
+
         const uint sizeA = compartmentSize[pair.first];
         const uint sizeB = compartmentSize[pair.second];
+
         if (sizeA * sizeB <= kSmallPairLimit) {
             continue;
         }
+
         runLargePair(pair, regions[pair.region], first, second, stepTo, shelters, distance, queue, compartmentIndex,
                      sizeA, sizeB, pairTable, frontier, &queued, lane, threads);
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -557,16 +601,20 @@ bool tryInsertState(uint index, uint robotCount, uint stride, uint tableMask, co
 
     while (true) {
         uint holder = DAY10_UNREACHED;
+
         if (atomic_compare_exchange_weak_explicit(&slotOwner[slot], &holder, index, memory_order_relaxed,
                                                   memory_order_relaxed)) {
             return true;
         }
+
         if (holder == DAY10_UNREACHED) {
             continue;
         }
+
         if (sameState(children + holder * stride, state, robotCount)) {
             return false;
         }
+
         slot = (slot + 1) & tableMask;
     }
 }
@@ -584,23 +632,31 @@ void expandBroadcastChildren(uint currentCount, uint depth, uint bound, Day10Reg
         const device ushort* parent = current + (work / kMoves) * stride;
         const uint move = work % kMoves;
         ushort child[DAY10_MAX_ROBOTS];
+
         for (uint k = 0; k < robotCount; ++k) {
             child[k] = ushort(stepFrom(stepTo, region, parent[k], move));
         }
+
         const uint worst = worstPairDistance(child, region, robots, compartmentIndex, compartmentSize, pairTable);
+
         if (worst == DAY10_UNREACHED) {
             continue;
         }
+
         const uint estimate = depth + 1 + worst;
+
         if (estimate > bound) {
             atomic_fetch_min_explicit(nextBound, estimate, memory_order_relaxed);
             continue;
         }
+
         const uint slot = atomic_fetch_add_explicit(childCount, 1, memory_order_relaxed);
+
         if (slot >= capacity) {
             atomic_store_explicit(failure, DAY10_LAYER_FULL, memory_order_relaxed);
             continue;
         }
+
         for (uint k = 0; k < robotCount; ++k) {
             children[slot * stride + k] = child[k];
         }
@@ -615,13 +671,16 @@ void deduplicateBroadcastLayer(uint childTotal, uint robotCount, uint stride, ui
         if (!tryInsertState(index, robotCount, stride, tableMask, children, slotOwner)) {
             continue;
         }
+
         const device ushort* state = children + index * stride;
         const uint kept = atomic_fetch_add_explicit(keptCount, 1, memory_order_relaxed);
         bool allSheltered = true;
+
         for (uint k = 0; k < robotCount; ++k) {
             next[kept * stride + k] = state[k];
             allSheltered = allSheltered && cells[state[k]] == DAY10_SHELTER;
         }
+
         if (allSheltered) {
             atomic_store_explicit(goalReached, 1, memory_order_relaxed);
         }
@@ -645,17 +704,21 @@ uint searchBroadcastBound(const thread ushort* start, uint bound, Day10Region re
         for (uint k = 0; k < region.robotCount; ++k) {
             current[k] = start[k];
         }
+
         atomic_store_explicit(nextBound, DAY10_UNREACHED, memory_order_relaxed);
         atomic_store_explicit(goalReached, 0, memory_order_relaxed);
     }
+
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
     while (currentCount != 0 && depth < bound) {
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
         if (lane == 0) {
             atomic_store_explicit(childCount, 0, memory_order_relaxed);
             atomic_store_explicit(keptCount, 0, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
         expandBroadcastChildren(currentCount, depth, bound, region, stepTo, robots, compartmentIndex, compartmentSize,
@@ -665,9 +728,11 @@ uint searchBroadcastBound(const thread ushort* start, uint bound, Day10Region re
 
         const uint childTotal = min(atomic_load_explicit(childCount, memory_order_relaxed), capacity);
         const uint tableSize = max(2u, 1u << (32 - clz(max(2 * childTotal, 1u) - 1)));
+
         for (uint slot = lane; slot < tableSize; slot += threads) {
             atomic_store_explicit(&slotOwner[slot], DAY10_UNREACHED, memory_order_relaxed);
         }
+
         threadgroup_barrier(mem_flags::mem_device);
 
         deduplicateBroadcastLayer(childTotal, region.robotCount, stride, tableSize - 1, cells, children, next,
@@ -677,12 +742,14 @@ uint searchBroadcastBound(const thread ushort* start, uint bound, Day10Region re
         currentCount = atomic_load_explicit(keptCount, memory_order_relaxed);
         depth += 1;
         device ushort* swap = current;
+
         current = next;
         next = swap;
 
         if (atomic_load_explicit(goalReached, memory_order_relaxed) != 0) {
             return depth;
         }
+
         if (atomic_load_explicit(failure, memory_order_relaxed) != DAY10_SOLVED) {
             outNextBound = DAY10_UNREACHED;
             return DAY10_UNREACHED;
@@ -690,6 +757,7 @@ uint searchBroadcastBound(const thread ushort* start, uint bound, Day10Region re
     }
 
     const uint dropped = atomic_load_explicit(nextBound, memory_order_relaxed);
+
     outNextBound = currentCount != 0 ? min(dropped, bound + 1) : dropped;
     return DAY10_UNREACHED;
 }
@@ -705,9 +773,11 @@ uint solveRegionBroadcast(Day10Region region, const device uchar* map, const dev
     if (region.robotCount == 0) {
         return 0;
     }
+
     if (region.robotCount == 1) {
         return nearestShelterDistance[region.robotOffset];
     }
+
     if (region.robotCount == 2) {
         return pairTable[region.pairOffset];
     }
@@ -715,6 +785,7 @@ uint solveRegionBroadcast(Day10Region region, const device uchar* map, const dev
     const device uchar* cells = map + region.cellOffset;
     ushort start[DAY10_MAX_ROBOTS];
     bool startSheltered = true;
+
     for (uint k = 0; k < region.robotCount; ++k) {
         start[k] = ushort(robots[region.robotOffset + k].cell);
         startSheltered = startSheltered && cells[start[k]] == DAY10_SHELTER;
@@ -722,14 +793,17 @@ uint solveRegionBroadcast(Day10Region region, const device uchar* map, const dev
 
     uint bound = worstPairDistance(start, region, robots, compartmentIndex, compartmentSize, pairTable);
     uint answer = startSheltered ? 0 : DAY10_UNREACHED;
+
     while (answer == DAY10_UNREACHED && bound != DAY10_UNREACHED) {
         uint nextLimit = DAY10_UNREACHED;
+
         answer = searchBroadcastBound(start, bound, region, cells, stepTo, robots, compartmentIndex, compartmentSize,
                                       pairTable, layers, children, slotOwner, stride, capacity, childCount, keptCount,
                                       nextBound, goalReached, failure, lane, threads, nextLimit);
         bound = nextLimit;
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+
     return answer;
 }
 
@@ -764,6 +838,7 @@ uint solveRegionBroadcast(Day10Region region, const device uchar* map, const dev
             solveRegionBroadcast(regions[regionIndex], map, stepTo, robots, compartmentIndex, compartmentSize,
                                  nearestShelterDistance, pairTable, layers, children, slotOwner, stride, capacity,
                                  &childCount, &keptCount, &nextBound, &goalReached, failure, lane, threads);
+
         if (lane == 0) {
             fewestInstructions[regionIndex] = answer;
         }

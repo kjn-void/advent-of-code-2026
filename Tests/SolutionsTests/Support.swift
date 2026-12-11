@@ -31,9 +31,11 @@ extension Trait where Self == ConditionTrait {
 /// Solves `example` with `type` and checks every expected answer it carries.
 func check<S: Solution>(_ type: S.Type, _ example: Example, gpu: GPU = .shared) throws {
     let solution = try type.init(input: Input(example.input), gpu: gpu)
+
     if let expected = example.part1 {
         #expect(try solution.part1() == expected, "part 1 of \(example.name)")
     }
+
     if let expected = example.part2 {
         #expect(try solution.part2() == expected, "part 2 of \(example.name)")
     }

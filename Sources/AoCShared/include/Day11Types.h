@@ -18,6 +18,7 @@ typedef struct Day11Instruction {
     int32_t sign;        ///< +1 for `acc + X`, -1 for `X - acc`.
     uint32_t condition;  ///< DAY11_ALWAYS, DAY11_IF_LESS or DAY11_IF_MORE.
 } Day11Instruction;
+
 AOC_ASSERT_SIZE(Day11Instruction, 24);
 
 /// One step of part 2's count: it changes by `delta` between accumulator `position - 1` and
@@ -26,6 +27,7 @@ typedef struct Day11Step {
     int64_t position;
     int64_t delta;
 } Day11Step;
+
 AOC_ASSERT_SIZE(Day11Step, 16);
 
 typedef struct Day11Params {
@@ -33,6 +35,7 @@ typedef struct Day11Params {
     uint32_t instructionCount;  ///< Instructions in the program.
     uint32_t pad;
 } Day11Params;
+
 AOC_ASSERT_SIZE(Day11Params, 16);
 
 // MARK: - Visualization
@@ -56,6 +59,7 @@ typedef struct Day11Piece {
     uint32_t moves;  ///< 1 if the next instruction moves it.
     uint32_t live;   ///< 1 if it may still end up at the item number.
 } Day11Piece;
+
 AOC_ASSERT_SIZE(Day11Piece, 32);
 
 /// How to draw one state's pieces. World x = (accumulator - anchor) * scale - viewX, plus the motion.
@@ -74,6 +78,7 @@ typedef struct Day11StripParams {
     uint32_t firstPiece;
     uint32_t pieceCount;
 } Day11StripParams;
+
 AOC_ASSERT_SIZE(Day11StripParams, 56);
 
 /// One line of text, standing upright and centered on `center`.
@@ -86,6 +91,7 @@ typedef struct Day11Label {
     float pixel;  ///< Size of a glyph's pixel.
     uint32_t pad[2];
 } Day11Label;
+
 AOC_ASSERT_SIZE(Day11Label, 80);
 
 #endif  // DAY11_TYPES_H

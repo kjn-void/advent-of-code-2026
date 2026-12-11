@@ -34,6 +34,7 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
                 if (codes[earlier] != color) {
                     return false;
                 }
+
                 break;
             }
 
@@ -77,6 +78,7 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
         const uint length = barcode.y;
 
         period = length;  // the whole barcode always fits
+
         for (uint p = 1; p < length; ++p) {
             if (repeatsEvery(codes, length, p)) {
                 period = p;
@@ -108,18 +110,24 @@ namespace {
 
 bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
     constexpr uchar kUnreadable = 0;  // `?`
+
     if (i >= count) {
         return false;
     }
+
     const uchar color = colors[i];
+
     if (color == kUnreadable) {
         return false;
     }
+
     for (uint earlier = i - period;; earlier -= period) {
         const uchar prior = colors[earlier];
+
         if (prior != kUnreadable) {
             return prior != color;
         }
+
         if (earlier < period) {
             return false;
         }

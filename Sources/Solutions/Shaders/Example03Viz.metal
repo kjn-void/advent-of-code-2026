@@ -67,6 +67,7 @@ struct Box {
 
 Box hidden() {
     Box b;
+
     b.position = float3(0.0f);
     b.scale = float3(0.0f);
     b.color = float4(0.0f);
@@ -75,6 +76,7 @@ Box hidden() {
 
 Box makeBox(float3 position, float3 scale, float3 color, float alpha = 1.0f) {
     Box b;
+
     b.position = position;
     b.scale = scale;
     b.color = float4(color, alpha);
@@ -99,6 +101,7 @@ struct ActivePose {
 ActivePose activeRockPose(const device Example03RockInfo* rocks, const device Example03FallStep* steps,
                           constant Example03VizParams& p) {
     ActivePose pose;
+
     pose.x = 2.0f;
     pose.y = float(p.window.windowBottom);
     pose.scale = 1.0f;
@@ -107,18 +110,22 @@ ActivePose activeRockPose(const device Example03RockInfo* rocks, const device Ex
     pose.visible = false;
 
     const bool isHyperJump = (p.cycle.flags & EXAMPLE03_VIZ_HYPER_JUMP) != 0;
+
     if (p.motion.activeRock == EXAMPLE03_NONE || isHyperJump || p.motion.progress >= kLandAt) {
         return pose;
     }
 
     const Example03RockInfo info = rocks[p.motion.activeRock];
+
     if (info.fallCount == 0) {
         return pose;
     }
+
     const Example03FallStep firstStep = steps[info.fallOffset];
     const float spawnY = float(firstStep.yBeforeDrop);
 
     pose.visible = true;
+
     if (p.motion.progress < kSpawnEnd) {
         pose.x = 2.0f;
         pose.y = spawnY;
@@ -139,21 +146,25 @@ ActivePose activeRockPose(const device Example03RockInfo* rocks, const device Ex
 
     if (frac < 0.5f) {
         const float jf = aoc::phase(frac, 0.0f, 0.5f);
+
         if (step.blocked != 0) {
             pose.x = prevX + float(step.jetDir) * 0.16f * sin(jf * M_PI_F);
         } else {
             pose.x = mix(prevX, nextX, jf);
         }
+
         pose.y = startY;
         pose.jetDir = step.jetDir;
         pose.jetStrength = sin(frac * 2.0f * M_PI_F);
     } else {
         const float df = aoc::phase(frac, 0.5f, 1.0f);
+
         pose.x = nextX;
         pose.y = mix(startY, endY, df);
         pose.jetDir = step.jetDir;
         pose.jetStrength = 0.25f * (1.0f - df);
     }
+
     return pose;
 }
 
@@ -161,15 +172,19 @@ float3 cycleBandTint(float3 color, uint rockIndex, constant Example03VizParams& 
     if (p.window.part != 2 || p.cycle.length == 0) {
         return color;
     }
+
     const uint c1Start = p.cycle.start;
     const uint c2Start = p.cycle.start + p.cycle.length;
     const uint c2End = c2Start + p.cycle.length;
+
     if (rockIndex >= c1Start && rockIndex < c2Start) {
         return mix(color, kCyan, 0.62f);
     }
+
     if (rockIndex >= c2Start && rockIndex < c2End) {
         return mix(color, kMagenta, 0.65f);
     }
+
     return color;
 }
 
@@ -177,10 +192,13 @@ Box chamberCellBox(uint index, const device Example03Cell* cells, constant Examp
     const uint localRow = index / EXAMPLE03_WIDTH;
     const uint col = index % EXAMPLE03_WIDTH;
     const uint row = p.window.windowBottom + localRow;
+
     if (row >= p.window.totalRows) {
         return hidden();
     }
+
     const Example03Cell cell = cells[row * EXAMPLE03_WIDTH + col];
+
     if (cell.rockIndex == EXAMPLE03_NONE || cell.rockIndex >= p.window.settledCount) {
         return hidden();
     }
@@ -193,13 +211,17 @@ Box chamberCellBox(uint index, const device Example03Cell* cells, constant Examp
 
     if (p.window.settledCount > 0 && cell.rockIndex + 1u == p.window.settledCount && !isHyperJump) {
         const float flash = saturate(1.0f - p.counter.impactAge);
+
         color = mix(color, kHotGold, flash * 0.85f);
         const float squash = 0.14f * aoc::springBack(p.counter.impactAge);
+
         scale = float3(0.92f * (1.0f + squash), 0.92f * (1.0f - squash), 0.92f * (1.0f + squash));
     }
+
     if (isHyperJump) {
         const float wave = 0.5f + 0.5f * sin(float(row) * 0.65f - p.motion.progress * 24.0f);
         const float envelope = sin(M_PI_F * saturate(p.motion.progress));
+
         color = mix(color, mix(kCyan, kMagenta, wave), 0.55f * envelope);
     }
 
@@ -211,13 +233,17 @@ Box activeRockCellBox(uint cellSlot, const device Example03RockInfo* rocks, Acti
     if (!pose.visible) {
         return hidden();
     }
+
     const uint shape = min(rocks[p.motion.activeRock].shape, 4u);
+
     if (cellSlot >= kShapeCount[shape]) {
         return hidden();
     }
+
     const int2 offset = kShapeCells[shape][cellSlot];
     const float3 pos = cellWorld(pose.x + float(offset.x), pose.y + float(offset.y));
     const float3 color = mix(kShapeColor[shape], kHotGold, 0.35f + 0.25f * pose.jetStrength);
+
     return makeBox(pos, float3(0.95f) * pose.scale, color);
 }
 
@@ -225,10 +251,13 @@ Box floorFrameBox(uint slot, constant Example03VizParams& p) {
     if (p.window.windowBottom > 2u) {
         return hidden();
     }
+
     if (slot == 0) {
         return makeBox(float3(0.0f, -0.55f, 0.0f), float3(8.2f, 0.7f, 2.1f), kBasalt * 1.15f);
     }
+
     const float shimmer = 0.85f + 0.15f * sin(p.motion.time * 3.0f);
+
     return makeBox(float3(0.0f, -0.10f, 0.0f), float3(7.05f, 0.20f, 1.35f), kLava * shimmer);
 }
 
@@ -236,8 +265,10 @@ Box nozzleFrameBox(ActivePose pose) {
     if (!pose.visible || pose.jetDir == 0 || pose.jetStrength < 0.05f) {
         return hidden();
     }
+
     const float side = pose.jetDir > 0 ? -3.66f : 3.66f;
     const float3 color = pose.jetDir > 0 ? kJetRight : kJetLeft;
+
     return makeBox(float3(side, pose.y + 1.0f, 0.0f), float3(0.38f, 1.4f + 0.8f * pose.jetStrength, 0.95f),
                    mix(color, kHotGold, 0.4f * pose.jetStrength));
 }
@@ -249,19 +280,25 @@ Box frameBox(uint slot, ActivePose pose, constant Example03VizParams& p) {
     if (slot < 2u) {
         return floorFrameBox(slot, p);
     }
+
     if (slot < 4u) {
         const float wallX = slot == 2u ? -3.72f : 3.72f;
+
         return makeBox(float3(wallX, winMidY, 0.0f), float3(0.22f, winHeight, 1.55f), kGlass, 0.26f);
     }
+
     if (slot == 4u) {
         return makeBox(float3(0.0f, winMidY, -0.86f), float3(7.30f, winHeight, 0.14f), kGlass * 0.65f, 0.22f);
     }
+
     if (slot < 9u) {
         const uint rail = slot - 5u;
         const float px = (rail & 1u) == 0u ? -3.84f : 3.84f;
         const float pz = rail < 2u ? 0.78f : -0.78f;
+
         return makeBox(float3(px, winMidY, pz), float3(0.26f, winHeight, 0.26f), kBasalt);
     }
+
     return nozzleFrameBox(pose);
 }
 
@@ -269,6 +306,7 @@ Box jetStreakBox(uint k, ActivePose pose, constant Example03VizParams& p) {
     if (!pose.visible || pose.jetDir == 0 || pose.jetStrength < 0.08f) {
         return hidden();
     }
+
     const uint h = aoc::hash(k * 97u + p.motion.activeRock * 13u);
     const float laneY = (float(h & 0xffu) / 255.0f - 0.35f) * 2.4f;
     const float laneZ = ((float((h >> 8) & 0xffu) / 255.0f) - 0.5f) * 0.9f;
@@ -277,6 +315,7 @@ Box jetStreakBox(uint k, ActivePose pose, constant Example03VizParams& p) {
     const float x = mix(-3.3f * dir, 3.3f * dir, phase);
     const float len = (0.7f + 1.2f * pose.jetStrength) * sin(M_PI_F * phase);
     const float3 color = pose.jetDir > 0 ? kJetRight : kJetLeft;
+
     return makeBox(float3(x, pose.y + 0.8f + laneY, laneZ), float3(len, 0.09f, 0.09f), color, 0.72f);
 }
 
@@ -289,20 +328,24 @@ Box particleBox(uint k, const device Example03RockInfo* rocks, constant Example0
     if ((p.cycle.flags & EXAMPLE03_VIZ_HYPER_JUMP) != 0) {
         // High-speed vertical cyan/magenta warp streaks rushing past the chamber walls.
         const float envelope = sin(M_PI_F * saturate(p.motion.progress));
+
         if (envelope < 0.04f) {
             return hidden();
         }
+
         const float side = (k % 2u == 0u ? -1.0f : 1.0f) * (4.4f + 2.8f * r1);
         const float z = (r2 - 0.5f) * 4.0f;
         const float yFrac = fract(r1 + r2 - p.motion.progress * (3.0f + 2.5f * r2));
         const float y = float(p.window.windowBottom) + yFrac * float(EXAMPLE03_WINDOW_ROWS);
         const float3 color = (k % 3u == 0u) ? kMagenta : kCyan;
+
         return makeBox(float3(side, y, z), float3(0.14f, 2.6f * envelope, 0.14f), color, 0.78f);
     }
 
     if (p.motion.activeRock == EXAMPLE03_NONE || p.motion.progress < kLandAt) {
         return hidden();
     }
+
     const float dt = aoc::linear(p.motion.progress, kLandAt, 1.0f);
     const Example03RockInfo info = rocks[p.motion.activeRock];
     const uint shape = min(info.shape, 4u);
@@ -314,25 +357,32 @@ Box particleBox(uint k, const device Example03RockInfo* rocks, constant Example0
     const float3 pos = origin + vel * dt + float3(0.0f, -4.5f, 0.0f) * dt * dt;
     const float size = 0.22f * (1.0f - dt * dt);
     const float3 color = mix(kHotGold, kLava, dt);
+
     return makeBox(pos, float3(size), color);
 }
 
 Box scoreVoxelBox(uint digitSlot, uint pixel, constant Example03VizParams& p) {
     const ulong value = p.counter.displayHeight;
     uint digits = 1;
+
     for (ulong v = value; v >= 10ul; v /= 10ul) {
         ++digits;
     }
+
     if (digitSlot >= digits || digitSlot >= EXAMPLE03_SCORE_DIGITS) {
         return hidden();
     }
+
     ulong power = 1ul;
+
     for (uint i = digitSlot + 1u; i < digits; ++i) {
         power *= 10ul;
     }
+
     const uint digit = uint((value / power) % 10ul);
     const uint col = pixel % 5u;
     const uint row = pixel / 5u;
+
     if (!aoc::glyphPixel(uchar('0' + digit), col, row)) {
         return hidden();
     }
@@ -345,13 +395,16 @@ Box scoreVoxelBox(uint digitSlot, uint pixel, constant Example03VizParams& p) {
     const float x = float(digitSlot * 6u + col) - (float(digits * 6u) - 1.0f) * 0.5f + 0.5f;
     float y = 3.0f - float(row);
     const uint prevDigit = uint((p.counter.previousHeight / power) % 10ul);
+
     if (p.counter.displayHeight != p.counter.previousHeight && prevDigit != digit) {
         y += 1.6f * sin(M_PI_F * saturate(p.counter.impactAge));
     }
 
     float3 color = p.window.part == 2 ? mix(kHotGold, kMagenta, 0.35f + 0.45f * p.counter.popAmount) : kHotGold;
+
     color = mix(color, float3(1.0f), 0.5f * saturate(p.counter.popAmount));
     const float3 anchor = float3(0.0f, p.motion.cameraY + 9.8f, 1.8f);
+
     return makeBox(anchor + float3(x * v, y * v, 0.0f), float3(v * 0.90f, v * 0.90f, v * 1.5f), color);
 }
 
@@ -388,10 +441,12 @@ Box scoreVoxelBox(uint digitSlot, uint pixel, constant Example03VizParams& p) {
         b = particleBox(i - particleBase, rocks, p);
     } else {
         const uint index = i - scoreBase;
+
         b = scoreVoxelBox(index / EXAMPLE03_GLYPH_PIXELS, index % EXAMPLE03_GLYPH_PIXELS, p);
     }
 
     AoCInstance inst;
+
     inst.position = b.position;
     inst.scale = b.scale;
     inst.color = b.color;
