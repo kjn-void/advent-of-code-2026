@@ -21,12 +21,20 @@ jobs:
     steps:
       # Pinned to a commit: a tag can be moved to different code.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check committed files and messages for private data
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: scripts/check-privacy.py --range "$BASE" "$GITHUB_SHA"
 
       # swift-format output and compiler warnings change between Xcode releases, so use the newest
       # Xcode on the image (closest to what the code is developed with).
       - name: Select newest Xcode
         run: |
-          xcode=$(ls -d /Applications/Xcode_*.app \
+          xcode=$(printf '%s\n' /Applications/Xcode_*.app \
             | sed -E 's|^(.*/Xcode_([0-9.]+)[^/]*\.app)$|\2 \1|' \
             | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -d' ' -f2-)
           echo "Using $xcode"
@@ -74,29 +82,17 @@ jobs:
       - name: Lint
         run: scripts/lint.sh
 
-      # No puzzle inputs in CI (they are not redistributable): the real-input tests skip, the
-      # example tests run. GPU suites skip if the runner has no Metal device.
+      # Only tests needing private inputs may skip. The Metal smoke test is unconditional in CI.
       - name: Test
         run: |
           set -o pipefail
           swift test 2>&1 | tee test.log
 
-      # Swift Testing prints "✔ Test run with …" at the end and "➜ … skipped: "reason"" for every
-      # skipped test or suite (e.g. GPU suites on a runner without Metal, real-input tests).
       - name: Test summary
-        if: always()
+        if: always() && hashFiles('test.log') != ''
         run: |
-          {
-            echo "### Tests"
-            grep -E '^(✔|✘) Test run with ' test.log || echo "No test run result found (build failure?)"
-            echo
-            if grep -q 'skipped:' test.log; then
-              echo "Skipped:"
-              grep 'skipped:' test.log | sed -E 's/^➜ /- /'
-            else
-              echo "Nothing skipped."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          result=$(grep -E '^(✔|✘) Test run with ' test.log | sed -E 's/^(✔|✘) //' || true)
-          echo "::notice title=Tests::${result:-no test run result found}"
-          grep 'skipped:' test.log | sed -E 's/^➜ //; s/^/::notice title=Skipped::/' || true
+          set -o pipefail
+          echo "### Tests" >> "$GITHUB_STEP_SUMMARY"
+          scripts/ci/check-tests.py test.log | tee -a "$GITHUB_STEP_SUMMARY"
+          grep '^✔ Test run with ' test.log | sed 's/^✔ /::notice title=Tests::/'
+          grep 'skipped:' test.log | sed 's/^➜ /::notice title=Skipped::/' || true

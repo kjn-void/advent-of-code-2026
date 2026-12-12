@@ -14,6 +14,9 @@ input/
 
 # Never commit the session cookie.
 .aoc-session
+.env
+.env.local
+BENCHMARKS.md
 
 # Visualizer snapshots
 snapshot*.png

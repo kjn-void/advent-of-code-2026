@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Scan the actual outgoing history, even if a private file disappeared in a later commit.
+set -euo pipefail
+
+updates=false
+while read -r _ tip _ base; do
+    [[ "$tip" =~ ^0+$ ]] && continue  # deletion
+    scripts/check-privacy.py --range "$base" "$tip"
+    updates=true
+done
+$updates || exit 0
+
+# Git has consumed the ref list. Run the normal checks once for the local checkout.
+scripts/lint.sh --fast
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+if ! swift test > "$log" 2>&1; then
+    cat "$log" >&2
+    exit 1
+fi
+tail -n 1 "$log"
