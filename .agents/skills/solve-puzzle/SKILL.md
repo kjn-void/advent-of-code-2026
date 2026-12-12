@@ -14,11 +14,11 @@ the input into GPU-friendly buffers and reads the final value back. `scripts/gpu
 | Where | Allowed |
 |-------|---------|
 | `init(input:gpu:)` | Parsing and validation: build flat buffers (`gpu.buffer(capacity:…) { dst in … }`, `Grid`, structs from `DayNNTypes.h`), allocate scratch, create pipelines. |
-| `part1()` / `part2()` and everything they call | Allocate or clear buffers, set up params, **one `gpu.run`** with all dispatches, read the final answer (an O(1) decode of a small result struct, throwing on a status flag). |
-| Inside `gpu.run { encoder in … }` | Anything that encodes work, including loops over passes. |
+| `part1()` / `part2()` and everything they call | Clear buffers allocated in `init`, set up parameters, batch dispatches in one `gpu.run` when possible and decode the final answer in O(1). |
+| Inside `gpu.run { encoder in … }` | Swift still runs on the CPU. Encode work, including loops that drive dispatches. Put the computation in Metal. |
 | The visualization (`DayNNScene`) | CPU data prep is fine; drawing runs on the GPU. |
 
-Not allowed on the solve path, before or after `gpu.run`: loops, `.map` / `.reduce` / `.sorted` /
+Avoid CPU computation on the solve path, even inside `gpu.run`. That includes loops, `.map` / `.reduce` / `.sorted` /
 `.max(` / `.filter` / `.array` read-backs, building lookup tables, walking paths, ranking or
 summing results. If it computes part of the answer, it belongs in a kernel.
 
@@ -62,6 +62,8 @@ summing results. If it computes part of the answer, it belongs in a kernel.
 - **American English** everywhere — identifiers, types, comments, captions, and docs (`neighbor`,
   `color`, `center`/`centered`, `gray`, `labeling`, `traveled`).
 - **Problem terminology:** name types, functions, and variables after the puzzle's own concepts.
+- **Explain the idea first.** See AGENTS.md. Give the goal, insight, algorithm, correctness
+  argument and complexity before GPU details. State and verify input-specific assumptions.
 - **Keep functions small:** cyclomatic complexity must stay ≤ 10 in Swift, Metal, and C headers
   (`scripts/complexity-lint.py`).
 
@@ -71,19 +73,21 @@ summing results. If it computes part of the answer, it belongs in a kernel.
 2. Parse in `init`, put shared structs in `Sources/AoCShared/include/DayNNTypes.h`.
 3. Write the kernels with the header comment format used everywhere: **Inputs** (buffers and
    what produced them), **GPU computation**, **Output ->** (the final answer, or the next kernel).
-4. Tests: the puzzle examples, plus a plain CPU reference *in the test file* when it helps
-   (e.g. `bruteForceHeight` in `Example03Tests.swift`). CPU references live in tests, not in the
-   solution's solve path.
+4. Replace the template sum with a worked example and expected answers for each supported part.
+   Register the examples in `RegisteredSolutionTests` and add a plain independent CPU reference
+   in tests. Mark it with `@Test(.tags(.cpuReference))` and use public or generated inputs.
+   Use `check` to exercise buffer reuse in both orders. Test edge cases and fallbacks.
 5. `scripts/format.sh`, `scripts/gpu-lint.py`, then `scripts/lint.sh --fast` and `swift test`.
    Code is spaced out as the `code-spacing` skill describes.
 6. Update `algorithm(part:)` (the info-button text) so it says what runs on the GPU.
 
 ## When the linter complains
 
-- `partN() never reaches gpu.run`: the part computes on the CPU, or the GPU work was done in
-  `init`. Move it into `partN`'s `gpu.run`.
+- `partN() never reaches a ComputeEncoder dispatch` means the part needs a real dispatch.
+  Keep helpers in the same day’s Swift files so the linter can follow them.
+- `GPU buffer allocated on the solve path` means to allocate it in `init` and reset it per call.
 - `CPU \`for\` loop on the solve path` / `CPU \`.map\` …`: move that work into a kernel (see the
   patterns above). For a tiny fixed-size decode, write it without the loop
   (`[Int(r.ids.0), Int(r.ids.1), Int(r.ids.2)]`).
-- A real exception: put `// gpu-lint: allow <reason>` on that line or the line above, and say why.
-  Expect to justify it.
+- Require explicit approval for exceptions. Record the precise suppression and reason in
+  `scripts/check-policy.py`. Never silence a check just to pass CI.

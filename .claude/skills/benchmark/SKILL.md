@@ -30,7 +30,7 @@ garbage or nothing.
 
 1. **Build release.** Always benchmark release builds:
    `swift build -c release --product aoc2026`, then `BIN=$(swift build -c release --show-bin-path)/aoc2026`.
-2. **Check the load.** `uptime` and `ps -Ao pcpu,comm -r | head`. Other Claude sessions' servers,
+2. **Check the load.** `uptime` and `ps -Ao pcpu,comm -r | head`. Other sessions' servers,
    builds or `mediaanalysisd` skew the numbers, on the GPU too.
 3. **Run a control.** Benchmark Day 06 (`caffeinate -i "$BIN" --bench --markdown <scratch>/control.md 6`)
    and compare it with that machine's existing Day 06 rows. Go on only if it is within about 10 %.
@@ -44,6 +44,10 @@ garbage or nothing.
 6. **Update README.md**: replace or add the rows in that machine's two tables, in day order, and
    keep the note under the machine heading true (it lists rows that are stale or missing).
 
+For optimization work save reports before and after the change on the same machine and inputs.
+Run `scripts/compare-benchmarks.py before.md after.md`. A median wall time increase over 10%
+fails the comparison. Repeat on a quiet machine and report persistent regressions.
+
 ## Which rows are stale
 
 A row is stale when the day's solver changed after the row was measured. Compare the commit that
@@ -56,6 +60,7 @@ git log --format='%h %ad %s' --date=iso -- Sources/Solutions/Day09.swift Sources
 
 ## The M6 over SSH
 
+- Only use the remote host and transfer inputs when the user has authorized that scope.
 - Host `m6`, checkout at `~/repos/advent-of-code-2026`. Check `git status` there is clean, then
   `git pull --ff-only` so it runs the same commit as here.
 - Puzzle inputs are gitignored, so the M6 may lack new days. Copy them from this Mac:

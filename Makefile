@@ -3,7 +3,7 @@
 
 P ?= all
 
-.PHONY: build release run ui test bench bench-md format lint lint-fast new-day clean
+.PHONY: build release run ui test bench bench-md format lint lint-fast new-day clean hooks sync-skills
 
 build:            ## Debug build of everything
 	swift build
@@ -34,6 +34,24 @@ lint:             ## Formatting check, SwiftLint, Metal -Weverything, GPU purity
 
 lint-fast:        ## lint without the warnings-as-errors build
 	scripts/lint.sh --fast
+
+hooks:            ## Enable the privacy and verification hooks for this clone
+	@case "$$(git config --get core.hooksPath)" in \
+		.githooks) exit 0 ;; \
+		"") for hook in "$$(git rev-parse --git-path hooks)"/*; do \
+			case "$$hook" in *.sample) continue ;; esac; \
+			if [ -f "$$hook" ] && [ -x "$$hook" ]; then echo "Existing hook $$hook"; exit 1; fi; \
+		done ;; \
+		*) echo "Existing hooksPath, install manually"; exit 1 ;; \
+	esac
+	git config --local core.hooksPath .githooks
+
+sync-skills:      ## Mirror canonical Codex skills for Claude
+	@for file in .agents/skills/*/SKILL.md; do \
+		output=".claude/$${file#.agents/}"; \
+		mkdir -p "$$(dirname "$$output")" && cp "$$file" "$$output" || exit 1; \
+	done
+	scripts/check-policy.py
 
 new-day:          ## Scaffold a day:            make new-day D=3 [T="Title"]
 	scripts/new-day.sh $(D) $(if $(T),"$(T)")

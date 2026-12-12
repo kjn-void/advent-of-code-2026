@@ -177,6 +177,28 @@ scripts/viz/launch.sh --stop
 `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`. Window capture needs Screen Recording permission for
 the terminal and only ever grabs the visualizer's own window.
 
+## Working with agents
+
+[AGENTS.md](AGENTS.md) holds the shared rules for scope, readability, testing and delivery.
+Edit skills in [`.agents/skills/`](.agents/skills/) and run `make sync-skills` to update
+Claude's copies. Lint checks that the two sets match and flags new external Swift packages
+and unreviewed lint suppressions. Changes to these rules need the owner's explicit approval.
+
+Run `make hooks` once per clone to enable the repository's [Git hooks](.githooks/) using
+local Git config. If you already have hooks, integrate the scripts into them instead.
+Direct pushes to `main` are the normal workflow.
+
+* **Before committing**, the privacy check scans the index for private paths and likely
+  credentials. Diagnostics omit matching content.
+* **Before pushing**, it scans the outgoing history, including intermediate commits and
+  commit messages. The hook runs fast lint and tests on the local checkout.
+* **On GitHub**, CI checks the committed files, runs full lint, builds with warnings as errors
+  and runs the tests with Metal. The test summary distinguishes missing inputs from failures.
+
+The scanner recognizes paths and credential patterns. It cannot recognize every personal
+input pasted into source. Inspect the diff. Filesystem and network permissions are controlled
+by the agent host. Instructions and local hooks cannot enforce those permissions.
+
 ## Project layout
 
 ```text
@@ -217,11 +239,11 @@ scripts/new-day.sh 3            # or: make new-day D=3; fetches the title from t
 This creates `Sources/Solutions/Day03.swift`, `Day03Scene.swift`, `Shaders/Day03.metal` (compute),
 `Shaders/Day03Viz.metal` (visualization), `AoCShared/include/Day03Types.h` and
 `Tests/SolutionsTests/Day03Tests.swift` from `templates/`
-and registers `Day03` in `Registry.swift`. The skeleton sums integers on the GPU in part 1 and
+and registers `Day03` in `Registry.swift` and `RegisteredSolutionTests.swift`. The skeleton sums integers on the GPU in part 1 and
 shows them as bars. When you implement `part2()`, remove the `supportedParts` override to enable
 both parts. Then:
 
-1. Paste the puzzle's examples and expected answers into `Day03Tests.swift`.
+1. Replace the sample sum with the puzzle's worked example, expected answers and algorithm. Add an independent CPU check in `Day03Tests.swift`.
 2. `swift test --filter Day03` until green.
 3. `swift run aoc2026 3` downloads the input and prints the answers.
 4. `swift run aoc2026-viz 3` to build the visualization.
@@ -248,9 +270,9 @@ Guidelines:
   final value back: no CPU pre-pass (building a lookup table, walking a path) and no CPU
   post-pass (sorting, ranking, summing a read-back buffer). Inherently sequential work runs in a
   single-thread kernel; multi-stage algorithms are several dispatches in one `gpu.run`. The
-  visualization may prepare drawing data on the CPU. `scripts/gpu-lint.py` (part of
-  `scripts/lint.sh`) enforces this; mark a deliberate exception with
-  `// gpu-lint: allow <reason>`.
+  visualization may prepare drawing data on the CPU. Swift inside `gpu.run` still executes
+  on the CPU. `scripts/gpu-lint.py` checks dispatches and common CPU operations across each
+  day's Swift files. It matches calls by name and argument count, so review overloads by hand.
 * **Parse directly into `.storageModeShared` buffers** with `gpu.buffer(capacity:of:label:) { dst in … }`
   (plus `Parse.forEachInteger`) to skip intermediate Swift arrays and copies, or upload flat arrays
   (`Grid`, `[SIMD2<Int32>]`, structs from `DayNNTypes.h`). Shared structs must live in
@@ -276,12 +298,17 @@ Guidelines:
 
 `swift test` runs [Swift Testing](https://developer.apple.com/documentation/testing) suites:
 
-* every example from a puzzle's text, as `Example("name", part1: "…", part2: "…", input)` entries
-  in a parameterized `@Test`, so each example shows up as its own test case
+* each example needs at least one expected answer. The registry checks coverage of every
+  supported part, the built-in example and the algorithm explanations. The shared helper
+  repeats the applicable parts in both orders on the same buffers.
+* each suite marks an independent check with `@Test(.tags(.cpuReference))`. Use a simple CPU
+  solution or generate inputs with known answers. Lint checks the tag and reviewers check
+  that the reference is independent. Rendering tests check for
+  scene errors, missing captions, empty frames and animations that never change.
 * optional real-input checks, e.g. Example 1 cross-checks the GPU answers against a plain CPU
   implementation. They are skipped automatically when the input isn't downloaded (e.g. on CI).
-* suites that dispatch Metal work carry the `.requiresGPU` trait, so they are skipped with a reason
-  on a machine without a Metal device instead of crashing.
+* locally, suites with `.requiresGPU` skip on machines without Metal. CI requires a real
+  dispatch with a known answer. Only missing personal inputs can cause skips there.
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `scripts/lint.sh` and
 `swift test` on every push to `main` and every pull request, on `macos-26` with the newest Xcode on
@@ -314,6 +341,12 @@ make bench-md P=all              # also writes BENCHMARKS.md
 
 Always benchmark release builds (`-c release`); the CLI warns otherwise.
 
+For an optimization, save `--markdown` reports before and after the change on the same quiet
+Mac with the same inputs. Run `scripts/compare-benchmarks.py before.md after.md`. It checks
+the machine label, modes, puzzles and parts, and fails if a median wall time rises by more
+than 10% (adjust with `--limit`). Repeat slow runs and check the Day 6 control for noise.
+This comparison runs locally because hosted runners vary and lack private inputs.
+
 ## Formatting & linting
 
 | Language | Formatter | Linter / static rules |
@@ -321,7 +354,8 @@ Always benchmark release builds (`-c release`); the CLI warns otherwise.
 | Swift | `swift-format` (ships with Xcode), config `.swift-format` | `swift-format lint --strict`, **SwiftLint** (`.swiftlint.yml`, the Swift counterpart of clippy) and a `-warnings-as-errors` build in Swift 6 strict-concurrency mode |
 | Metal (MSL = C++14 + extensions) and shared C headers | `clang-format`, config `.clang-format` | Metal compiler with `-Weverything -Werror` (minus C++98-compat noise), syntax only |
 | Swift and Metal (blank lines) | `scripts/spacing-lint.py --fix` (run by `scripts/format.sh`) | `scripts/spacing-lint.py`: an empty line around every block (control flow, or a statement that closes on its own line) and after declarations, and no `while x { y }` on one line |
-| Solutions (GPU purity) | — | `scripts/gpu-lint.py`: every solution has a compute kernel, `part1()` / `part2()` reach `gpu.run`, nothing on their path loops or runs collection algorithms on the CPU outside `gpu.run`, and they allocate no GPU buffers (escape hatch: `// gpu-lint: allow <reason>`) |
+| Solutions (GPU execution) | — | `scripts/gpu-lint.py` checks for a kernel definition and reachable dispatches. Flags GPU buffer allocations, CPU collection operations and loops that do not drive dispatches. |
+| Swift, Metal and headers | — | `scripts/complexity-lint.py` limits cyclomatic complexity to 10, including Swift accessors and utility scripts. |
 
 ```bash
 make format        # scripts/format.sh: format everything in place

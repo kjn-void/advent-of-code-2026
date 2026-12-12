@@ -18,6 +18,11 @@ failed=0
 step() { printf '\n\033[1m→ %s\033[0m\n' "$1"; }
 fail() { printf '\033[31m✘ %s\033[0m\n' "$1"; failed=1; }
 
+step "Agent instructions, exceptions and guardrail tests"
+scripts/check-policy.py || fail "agent instructions or lint exceptions"
+scripts/ci/test-guards.py || fail "privacy and test reporting checks"
+scripts/compare-benchmarks.py --self-test || fail "benchmark comparison self-test"
+
 step "Formatting"
 scripts/spacing-lint.py --self-test >/dev/null || fail "spacing-lint self-test"
 scripts/format.sh --check || fail "formatting (run scripts/format.sh)"

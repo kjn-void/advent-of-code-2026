@@ -21,9 +21,8 @@ description: Rules for committing and pushing in this repository (github.com/kjn
 ## Never commit
 
 - `input/` - Advent of Code inputs are personal and must not be redistributed (gitignored).
-- `.aoc-session` or any session cookie, token or `AOC_SESSION` value, in any file. Scan staged
-  changes before committing: `git diff --cached | grep -iE 'session=[0-9a-f]{20}|53616c7465645f5f[0-9a-f]'`
-  must print nothing (the pattern is written so it does not match itself).
+- `.aoc-session` or any session cookie, token or `AOC_SESSION` value, in any file.
+  Run `scripts/check-privacy.py --staged`. It reports paths without printing secret values.
 - Build output (`.build/`), snapshots (`snapshot*.png`), `BENCHMARKS.md` unless asked.
 
 ## Before committing
@@ -36,7 +35,9 @@ description: Rules for committing and pushing in this repository (github.com/kjn
 ## Pushing
 
 - Remote `origin` is `https://github.com/kjn-void/advent-of-code-2026`, default branch `main`.
-- Commit or push only when the user asks. Never force-push `main`.
+- Commit or push only when the user asks. Prefer direct pushes to `main`. Never force-push it.
+- Enable local checks with `make hooks` on a fresh checkout. Preserve existing custom hooks.
+  Pre-push scans every outgoing commit, then runs lint and tests on the checkout.
 
 ## After pushing: check CI
 
@@ -44,9 +45,11 @@ A push isn't done until CI is green. Everything passing on this Mac proves littl
 tests on macOS 26 with GitHub's virtual GPU, whose older Metal compiler rejects code that newer
 ones accept.
 
-1. Find the run for the pushed commit. It can take a few seconds to show up, so retry while the
-   answer is empty:
-   `gh run list --workflow CI --commit "$(git rev-parse HEAD)" --json databaseId -q '.[0].databaseId'`
+1. Main pushes and pull requests trigger CI. For a standalone branch, use
+   `gh workflow run ci.yml --ref <branch>` when verification is requested. Look up the
+   exact commit **and branch**. Retry briefly if it is still being scheduled. If no run
+   appears, check the workflow triggers and report that CI is unverified.
+   `gh run list --workflow CI --branch <branch> --commit "$(git rev-parse HEAD)" --json databaseId -q '.[0].databaseId'`
 2. Wait for it, in the background (it takes 2 to 5 minutes, more when runners are scarce):
    `gh run watch <id> --exit-status --interval 20 > /dev/null`
 3. Check how it ended: `gh run view <id> --json conclusion,url`.

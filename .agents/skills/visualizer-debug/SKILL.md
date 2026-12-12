@@ -3,10 +3,10 @@ name: visualizer-debug
 description: Build, launch and screenshot the aoc2026-viz Metal visualizer to debug or verify a puzzle's 2.5D/3D visualization. Use when asked to check what a visualization looks like, debug a scene or shader (Sources/Solutions/DayNN.swift, Shaders/DayNN.metal), verify an animation change, take a screenshot of the visualizer, or figure out why its window does not appear.
 ---
 
-# Debugging the aoc2026-viz visualizer (Codex)
+# Debugging the aoc2026-viz visualizer
 
-The visualizer is the SwiftPM product `aoc2026-viz` (target `Sources/AoCViz`). Each puzzle's scene
-lives in `Sources/Solutions/DayNN.swift` (or `ExampleNN.swift`), with its rendering kernels and
+The visualizer is the SwiftPM product `aoc2026-viz` (target `Sources/AoCViz`). Look first in
+`Sources/Solutions/DayNNScene.swift`, then `DayNN.swift` or `ExampleNN.swift`. Find rendering and
 animation in `Sources/Solutions/Shaders/DayNNViz.metal` (compute kernels live separately in
 `DayNN.metal`). The animation timeline and its phases are documented in that `*Viz.metal` file's
 header comment (see `Example01Viz.metal`).
@@ -22,9 +22,8 @@ scripts/viz/frames.sh --part 2 e1 3.10 3.30 3.60 3.86 3.91 3.97
 ```
 
 - It rebuilds first, so shader edits are picked up (the MetalCompiler plugin builds the metallib).
-  - If the build fails inside the sandbox with `sandbox_apply` / `Operation not permitted`
-    (SwiftPM nests its own sandbox for build plugins), prefix the command with
-    `SWIFT_BUILD_FLAGS=--disable-sandbox`, or request escalated permissions.
+  - If SwiftPM’s nested plugin sandbox prevents a build, request only the access needed
+    to build. Keep the sandbox enabled unless the user approves an exception.
 - Positions are in timeline steps. `3.84` means step index 3 (in Example 1, line 4) at 84 % of that
   step's animation. Pick positions on either side of the phase boundaries from the shader header.
 - It prints one `position  caption` line per frame. The caption is the scene's own text (values,
@@ -45,9 +44,8 @@ built into the solution) or `--input` with an example file.
 
 ## 2. The live window (only for interaction, UI chrome or real-time behavior)
 
-The app needs the WindowServer, which the Codex sandbox blocks. Runs inside the sandbox fail with
-`!cgsConnection`, or run but open no window. **Run these commands with escalated permissions**
-(outside the sandbox, approved by the user).
+The app needs the WindowServer. If the sandbox blocks it, stay with offscreen rendering
+or request approval for the specific live-window operation.
 
 ```bash
 scripts/viz/launch.sh e1                 # build, replace any running instance, wait for the window
@@ -59,7 +57,7 @@ scripts/viz/launch.sh --stop             # always stop it when you are done
 `launch.sh` detaches the app with nohup, so it survives your command returning. It prints the PID
 and window ID. The app's stdout and stderr go to `.build/viz.log`, and the PID to `.build/viz.pid`.
 
-**Screenshot of the live window**, also with escalated permissions:
+**Screenshot of the live window** with permission to capture that window
 
 ```bash
 scripts/viz/tool.sh window capture "$(cat .build/viz.pid)" .build/viz-frames/live.png
