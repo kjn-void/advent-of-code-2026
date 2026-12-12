@@ -1,21 +1,33 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Testing
 
 @testable import Solutions
 
 @Suite("Day 6 — Obscured Airfield", .requiresGPU)
 struct Day06Tests {
-    /// Every example from the puzzle text, with the answers it states. Use `part1:` / `part2:`
-    /// only for the parts an example applies to (part 2 often has its own example).
     static let examples = [
-        Example("example", part1: "6", part2: nil, Day06.exampleInput!)
+        Example("example", part1: "6", Day06.exampleInput ?? ""),
+        Example("grid with the puzzle's anchors", part1: "490", part2: "45,49", anchoredGrid()),
     ]
 
     @Test(arguments: examples)
     func example(_ example: Example) throws {
         try check(Day06.self, example)
+    }
+
+    /// The published grid lacks light 2026. Place it and all three anchors on a 31 × 31 grid
+    /// starting at (27, 30). The center is the 481st light, with ID 490.
+    private static func anchoredGrid() -> String {
+        let side = 31
+        var ids = Array(10..<(10 + side * side))
+        var random = SplitMix64(seed: 2026_06)
+
+        for (id, x, y) in [(1, 47, 30), (2, 29, 59), (3, 56, 35), (2026, 45, 49)] {
+            ids[(y - 30) * side + (x - 27)] = id
+        }
+
+        return wiring(ids: ids, side: side, random: &random)
     }
 
     @Test func rejectsMalformedInput() throws {
@@ -33,7 +45,7 @@ struct Day06Tests {
 
     /// Shuffled square grids of every odd size, with random IDs: the GPU finds the planted middle,
     /// then places the grid with a random orientation, spacing and offset from three anchors.
-    @Test(arguments: [3, 5, 7, 13, 41, 63])
+    @Test(.tags(.cpuReference), arguments: [3, 5, 7, 13, 41, 63])
     func solvesRandomGrids(side: Int) throws {
         var random = SplitMix64(seed: UInt64(2026_06 + side))
         let (text, ids) = Self.shuffledGrid(side: side, random: &random)
@@ -77,6 +89,10 @@ struct Day06Tests {
             ids.swapAt(i, Int(random.next() % UInt64(i + 1)))
         }
 
+        return (wiring(ids: ids, side: side, random: &random), ids)
+    }
+
+    private static func wiring(ids: [Int], side: Int, random: inout SplitMix64) -> String {
         var lines: [String] = []
 
         for row in 0..<side {
@@ -106,7 +122,7 @@ struct Day06Tests {
             lines.swapAt(i, Int(random.next() % UInt64(i + 1)))
         }
 
-        return (lines.joined(separator: "\n"), ids)
+        return lines.joined(separator: "\n")
     }
 
     @Test func part2Example() throws {
@@ -132,20 +148,8 @@ struct Day06Tests {
         for text in [Day06.exampleInput!, Self.shuffledGrid(side: 9, random: &random).text] {
             let scene = try Day06.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                for position in [0, 0.5, 1.6, 2.9, 4.2, 0.5 * steps, steps - 2.5, steps - 0.1]
-
-                where position >= 0 {
-                    renderer.playback.position = position
-                    #expect(!scene.caption(step: Int(position), part: part).isEmpty)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
+            try renderer.checkFrames(scene) { steps in
+                [0, 0.5, 1.6, 2.9, 4.2, 0.5 * steps, steps - 2.5, steps - 0.1]
             }
         }
     }

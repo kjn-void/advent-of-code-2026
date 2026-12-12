@@ -1,6 +1,5 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -11,56 +10,50 @@ struct Day03Tests {
     static let examples = [
         // Part 1: one grid-aligned square each.
         Example("corners", part1: "1", part2: "1", "#...#\n.....\n.....\n.....\n#...#"),
-        Example("off-center", part1: "1", part2: nil, ".#..#\n.....\n.....\n.#..#\n....."),
-        Example("small", part1: "1", part2: nil, ".....\n.....\n.##..\n.##..\n....."),
+        Example("off-center", part1: "1", ".#..#\n.....\n.....\n.#..#\n....."),
+        Example("small", part1: "1", ".....\n.....\n.##..\n.##..\n....."),
         Example("among others", part1: "1", part2: "5", "#.###\n.##.#\n##.##\n.#.#.\n.##.#"),
         // Part 1: two each.
-        Example("nested", part1: "2", part2: nil, "#..#\n.##.\n.##.\n#..#"),
-        Example("sharing a corner", part1: "2", part2: nil, "#...#\n.....\n..#.#\n.....\n#.#.#"),
+        Example("nested", part1: "2", "#..#\n.##.\n.##.\n#..#"),
+        Example("sharing a corner", part1: "2", "#...#\n.....\n..#.#\n.....\n#.#.#"),
         Example(
             "overlapping",
             part1: "2",
-            part2: nil,
             "#...#..\n.......\n..#...#\n.......\n#...#..\n.......\n..#...#"
         ),
-        Example("apart", part1: "2", part2: nil, ".##..\n.##.#\n.....\n#.##.\n..##."),
+        Example("apart", part1: "2", ".##..\n.##.#\n.....\n#.##.\n..##."),
         Example(
             "four small, one large",
             part1: "5",
             part2: "6",
-            "#.#.#\n.....\n#.#.#\n.....\n#.#.#"
+            Day03.exampleInput ?? ""
         ),
         Example(
             "full 5x5",
             part1: "30",
-            part2: nil,
             Array(repeating: "#####", count: 5).joined(separator: "\n")
         ),
         // Part 2: one rotated square each.
-        Example("tilted", part1: nil, part2: "1", ".#...\n....#\n.....\n#....\n...#."),
-        Example("diamond", part1: nil, part2: "1", "..#..\n.....\n#...#\n.....\n..#.."),
+        Example("tilted", part2: "1", ".#...\n....#\n.....\n#....\n...#."),
+        Example("diamond", part2: "1", "..#..\n.....\n#...#\n.....\n..#.."),
         Example(
             "long tilt",
-            part1: nil,
             part2: "1",
             "....#..\n.......\n#......\n.......\n......#\n.......\n..#...."
         ),
         // Part 2: six each.
         Example(
             "3x3 lattice",
-            part1: nil,
             part2: "6",
             "#..#..#\n.......\n.......\n#..#..#\n.......\n.......\n#..#..#"
         ),
         Example(
             "tilted lattice",
-            part1: nil,
             part2: "6",
             "..#....\n....#..\n.#....#\n...#...\n#....#.\n..#....\n....#.."
         ),
         Example(
             "full 7x7",
-            part1: nil,
             part2: "196",
             Array(repeating: "#######", count: 7).joined(separator: "\n")
         ),
@@ -85,7 +78,8 @@ struct Day03Tests {
     }
 
     /// A random map big enough for many SIMD-groups and threadgroups, against a CPU brute force.
-    @Test func matchesCPUReference() throws {
+    @Test(.tags(.cpuReference))
+    func matchesCPUReference() throws {
         var state: UInt64 = 0x2545_f491_4f6c_dd1d
         let size = 61
 
@@ -197,21 +191,9 @@ struct Day03Tests {
         for text in ["#.#.#\n.....\n#.#.#\n.....\n#.#.#", "", "#", ".#..\n#..#\n..#."] {
             let scene = try Day03.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                // Start, mid-draw, as a size counts, the last size and the finale.
-                for position in [0, 0.3, 0.7, 0.5 * steps, steps - 1.2, steps - 0.1]
-
-                where position >= 0 {
-                    renderer.playback.position = position
-                    _ = scene.caption(step: Int(position), part: part)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
+            // Start, mid-draw, as a size counts, the last size and the finale.
+            try renderer.checkFrames(scene, emptyInput: text.isEmpty) { steps in
+                [0, 0.3, 0.7, 0.5 * steps, steps - 1.2, steps - 0.1]
             }
         }
     }

@@ -1,7 +1,6 @@
 import AoCKit
 import AoCRender
 import AoCShared
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -10,7 +9,7 @@ import Testing
 struct Day08Tests {
     /// The puzzle text's example, with the answers it states for both parts.
     static let examples = [
-        Example("example", part1: "dceacbed", part2: "edebcaac", Day08.exampleInput!)
+        Example("example", part1: "dceacbed", part2: "edebcaac", Day08.exampleInput ?? "")
     ]
 
     @Test(arguments: examples)
@@ -30,13 +29,36 @@ struct Day08Tests {
     }
 
     /// The whole extended string, read as one long password.
-    @Test(arguments: ["ab", "xyz", "abcde", "qwertyuiop"])
+    @Test(.tags(.cpuReference), arguments: ["ab", "xyz", "abcde", "qwertyuiop"])
     func matchesTheBuiltString(seed: String) throws {
         let expected = Self.extend(seed, steps: 200)
         let text = "Seed: \(seed)\nPassword start: 1\nPassword length: \(expected.count)"
         let solution = try Day08(input: Input(text), gpu: .shared)
 
         #expect(try Array(solution.part1().utf8) == expected)
+    }
+
+    /// Two reversals restore the original order. Choose a distant step whose last eight
+    /// letters copy the last eight of step 5,500. Those came from positions 5,500...5,507,
+    /// which we can read from a short string built literally on the CPU.
+    @Test(.tags(.cpuReference))
+    func distantPasswordMatchesTwoReversedCopies() throws {
+        let seed = "qwertyuiop"
+        let prefix = Self.extend(seed, steps: 110)
+        let firstStep = 5_500
+        let length = 8
+
+        func lastPosition(of step: Int) -> Int {
+            seed.count + step * (step + 1) / 2
+        }
+
+        let distantStep = lastPosition(of: firstStep) - length + 1
+        let start = lastPosition(of: distantStep) - length + 1 - 100_000_000_000_000
+        let text = "Seed: \(seed)\nPassword start: \(start)\nPassword length: \(length)"
+        let solution = try Day08(input: Input(text), gpu: .shared)
+        let expected = prefix.dropFirst(firstStep - 1).prefix(length)
+
+        #expect(try Array(solution.part2().utf8) == Array(expected))
     }
 
     @Test func rejectsMalformedInput() {
@@ -67,18 +89,9 @@ struct Day08Tests {
         for text in texts {
             let scene = try Self.scene(text)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                for fraction in [0, 0.1, 0.25, 0.5, 0.65, 0.8, 0.999] {
-                    renderer.playback.position = fraction * steps
-                    #expect(!scene.caption(step: Int(fraction * steps), part: part).isEmpty)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
+            // At time zero every tile still has zero width. Sample the opening as they pop up.
+            try renderer.checkFrames(scene) { steps in
+                [0.05, 0.1, 0.25, 0.5, 0.65, 0.8, 0.999].map { $0 * steps }
             }
         }
     }

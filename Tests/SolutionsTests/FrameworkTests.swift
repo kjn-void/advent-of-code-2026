@@ -1,7 +1,6 @@
 import AoCKit
 import AoCRender
 import AoCShared
-import CoreGraphics
 import Foundation
 import Solutions
 import Testing
@@ -181,7 +180,15 @@ struct FrameworkGPUTests {
         #expect(result.stream.part2.iterations >= 2)
         #expect(result.stream.both.iterations >= 2)
         #expect(Benchmark.table([result]).contains("Stream"))
-        #expect(Benchmark.markdown([result]).contains("## Single run"))
+        let reportText = Benchmark.markdown([result])
+
+        #expect(reportText.contains("## Single run"))
+
+        #if DEBUG
+            #expect(reportText.contains("Debug build."))
+        #else
+            #expect(reportText.contains("Release build."))
+        #endif
     }
 
     /// Day 12 has no part 2: its columns stay empty, and don't count as zero iterations.
@@ -217,21 +224,14 @@ struct FrameworkGPUTests {
             let input = Input(try #require(example))
             let scene = try type.makeScene(input: input, gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-            let image = try renderer.snapshot(width: 160, height: 90)
-
-            #expect(image.width == 160)
-            #expect(image.height == 90)
+            try renderer.checkFrames(scene, width: 160, height: 90) { steps in
+                [0, 0.5 * steps, 0.999 * steps]
+            }
         }
 
         // Example 1 must not crash when rendering an empty input.
         let emptyScene = try Example01.makeScene(input: Input(""), gpu: .shared)
 
-        renderer.scene = emptyScene
-        renderer.playback.reset(for: emptyScene)
-        let image = try renderer.snapshot(width: 160, height: 90)
-
-        #expect(image.width == 160)
+        try renderer.checkFrames(emptyScene, emptyInput: true, width: 160, height: 90) { _ in [0] }
     }
 }

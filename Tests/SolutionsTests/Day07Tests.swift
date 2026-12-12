@@ -1,7 +1,6 @@
 import AoCKit
 import AoCRender
 import AoCShared
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -11,13 +10,12 @@ struct Day07Tests {
     /// Every example from the puzzle text, with the answers it states. Use `part1:` / `part2:`
     /// only for the parts an example applies to (part 2 often has its own example).
     static let examples = [
-        Example("example", part1: "10185,13797", part2: nil, Day07.exampleInput!),
+        Example("example", part1: "10185,13797", Day07.exampleInput ?? ""),
         // Part 2 has no example of its own: the shovel renamed must come out the same.
         Example(
             "example, shovel as X",
-            part1: nil,
             part2: "10185,13797",
-            Day07.exampleInput!.replacing("SHOVEL", with: "X") + "\nSHOVEL is at 0,0"
+            (Day07.exampleInput ?? "").replacing("SHOVEL", with: "X") + "\nSHOVEL is at 0,0"
         ),
         // X = Q (P is +1,+2 from both), and Q = T (both are halfway between R and S).
         Example(
@@ -69,7 +67,7 @@ struct Day07Tests {
 
     /// Maps built around planted positions, with X reachable only backwards and through pairs of
     /// locations that no single rule can place.
-    @Test(arguments: [1, 5, 40, 300])
+    @Test(.tags(.cpuReference), arguments: [1, 5, 40, 300])
     func findsPlantedLocations(size: Int) throws {
         for seed in 0..<3 {
             var map = PlantedMap(seed: UInt64(2026_07 + 10 * size + seed))
@@ -110,20 +108,8 @@ struct Day07Tests {
         for text in texts {
             let scene = try Day07.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                for fraction in [0, 0.1, 0.25, 0.5, 0.75, 0.85, 0.999] {
-                    renderer.playback.position = fraction * steps
-                    let caption = scene.caption(step: Int(fraction * steps), part: part)
-
-                    #expect(!caption.isEmpty)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
+            try renderer.checkFrames(scene) { steps in
+                [0, 0.1, 0.25, 0.5, 0.75, 0.85, 0.999].map { $0 * steps }
             }
         }
     }

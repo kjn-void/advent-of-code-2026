@@ -18,6 +18,14 @@ import Metal
 public final class Day04: Solution, Sendable {
     public static let id = PuzzleID.day(4)
     public static let title = "Perilous Pier"
+    public static let exampleInput: String? = """
+        rgbrgbrgbr
+        ?rv
+        o??v???y
+        ??bg?v??
+        ??b?????
+        ???
+        """
 
     public static func algorithm(part: PuzzlePart) -> String? {
         let rule = """

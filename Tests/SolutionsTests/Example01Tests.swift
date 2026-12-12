@@ -41,10 +41,21 @@ struct Example01Tests {
         try check(Example01.self, example)
     }
 
-    /// The GPU answer must match a straightforward CPU implementation on the real input.
+    /// Include overlaps, empty lines and a line longer than a threadgroup even without the
+    /// downloaded input.
+    @Test(.tags(.cpuReference))
+    func matchesCPUReferenceAcrossLines() throws {
+        let longLine = "9" + String(repeating: "twone", count: 300) + "eight"
+
+        try checkCalibration(Input("eightwo\n\n\(longLine)\n0nine5"))
+    }
+
     @Test(.enabled(if: hasRealInput(Example01.id), "input/2023/day01.txt not downloaded"))
     func matchesCPUReferenceOnRealInput() throws {
-        let input = try #require(realInput(Example01.id))
+        try checkCalibration(#require(realInput(Example01.id)))
+    }
+
+    private func checkCalibration(_ input: Input) throws {
         let solution = try Example01(input: input, gpu: .shared)
 
         #expect(try solution.part1() == "\(Self.reference(input, spelled: false))")

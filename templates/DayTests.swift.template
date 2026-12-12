@@ -5,18 +5,24 @@ import Testing
 
 @Suite("Day __N__ — __TITLE__", .requiresGPU)
 struct Day__NN__Tests {
-    /// Every example from the puzzle text, with the answers it states. Use `part1:` / `part2:`
-    /// only for the parts an example applies to (part 2 often has its own example).
+    /// Replace the sum with the puzzle's worked example. Every supported part needs a known
+    /// answer, either on the built-in input or in a separate example.
     static let examples = [
-        Example(
-            "example", part1: nil, part2: nil,
-            """
-            paste the example input here
-            """)
+        Example("sum", part1: "42", Day__NN__.exampleInput ?? "")
     ]
 
     @Test(arguments: examples)
     func example(_ example: Example) throws {
         try check(Day__NN__.self, example)
+    }
+
+    /// Generate inputs independently of the parser. The sum crosses the 32-bit boundary.
+    @Test(.tags(.cpuReference))
+    func matchesCPUReference() throws {
+        let values = (0..<37).map { 4_000_000_000 + $0 }
+        let text = values.map(String.init).joined(separator: "\n")
+        let solution = try Day__NN__(input: Input(text), gpu: .shared)
+
+        #expect(try solution.part1() == "\(values.reduce(0, +))")
     }
 }

@@ -1,6 +1,5 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Foundation
 import Testing
 
@@ -24,7 +23,7 @@ struct Day09Tests {
             """
         ),
         Example("intact", part1: "50104", part2: "50104", "F-7\n|#|\nL-J"),
-        Example("larger", part1: "1853455", part2: "2663193", Day09.exampleInput!),
+        Example("larger", part1: "1853455", part2: "2663193", Day09.exampleInput ?? ""),
     ]
 
     @Test(arguments: examples)
@@ -149,7 +148,7 @@ struct Day09Tests {
     }
 
     /// Solvable and contradictory boards against the CPU rules.
-    @Test(arguments: 0..<60)
+    @Test(.tags(.cpuReference), arguments: 0..<60)
     func matchesTheCPUReference(seed: Int) throws {
         var random = SplitMix64(seed: UInt64(seed))
         let rows =
@@ -187,8 +186,10 @@ struct Day09Tests {
 
         let damaged = try Day09(input: Input(Self.text(board.rows)), gpu: .shared)
 
-        if let found = try? damaged.part2() {
-            #expect(found == "\(fullPrintTime)", "\n\(Self.text(board.rows))")
+        do {
+            #expect(try damaged.part2() == "\(fullPrintTime)", "\n\(Self.text(board.rows))")
+        } catch SolutionError.malformedInput(let reason) {
+            #expect(reason == "the rules leave the loop undecided", "\n\(Self.text(board.rows))")
         }
     }
 
@@ -219,18 +220,8 @@ struct Day09Tests {
         for example in Self.examples {
             let scene = try Day09.makeScene(input: Input(example.input), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                for fraction in [0, 0.15, 0.4, 0.65, 0.85, 0.999] {
-                    renderer.playback.position = fraction * steps
-                    #expect(!scene.caption(step: Int(fraction * steps), part: part).isEmpty)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
+            try renderer.checkFrames(scene) { steps in
+                [0, 0.15, 0.4, 0.65, 0.85, 0.999].map { $0 * steps }
             }
         }
     }

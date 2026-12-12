@@ -27,7 +27,8 @@ struct Example03Tests {
 
     /// Cycle detection must match a brute-force cell-by-cell simulation on both the puzzle example
     /// (verified at intermediate rock counts) and random jet patterns.
-    @Test func cycleDetectionMatchesBruteForceReference() throws {
+    @Test(.tags(.cpuReference))
+    func cycleDetectionMatchesBruteForceReference() throws {
         let example = try Example03(
             input: Input(try #require(Example03.exampleInput)),
             gpu: .shared

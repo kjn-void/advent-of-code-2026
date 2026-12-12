@@ -1,7 +1,6 @@
 import AoCKit
 import AoCRender
 import AoCShared
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -13,7 +12,7 @@ struct Day10Tests {
         Example("first region", part1: "28", part2: "21", Day10.exampleRegions[0]),
         Example("second region", part1: "36", part2: "16", Day10.exampleRegions[1]),
         Example("third region", part1: "48", part2: "34", Day10.exampleRegions[2]),
-        Example("all three", part1: "48384", part2: "11424", Day10.exampleInput!),
+        Example("all three", part1: "48384", part2: "11424", Day10.exampleInput ?? ""),
     ]
 
     @Test(arguments: examples)
@@ -100,29 +99,22 @@ struct Day10Tests {
         for example in Self.examples {
             let scene = try Day10.makeScene(input: Input(example.input), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
+            try renderer.checkFrames(scene) { steps in
+                [0, 0.15, 0.4, 0.65, 0.85, 0.999].map { $0 * steps }
+            }
 
             for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
                 let expected = try #require(part == .one ? example.part1 : example.part2)
-                let finale = scene.caption(step: Int(steps) - 1, part: part)
+                let finale = scene.caption(step: scene.stepCount(part: part) - 1, part: part)
 
                 #expect(finale.filter { $0 != "," }.hasSuffix(" = \(expected)"))
-
-                for fraction in [0, 0.15, 0.4, 0.65, 0.85, 0.999] {
-                    renderer.playback.position = fraction * steps
-                    #expect(!scene.caption(step: Int(fraction * steps), part: part).isEmpty)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
             }
         }
     }
 
     /// Random small regions: the GPU's assignment against a BFS over every robot's position at
     /// once, which does respect blocking.
-    @Test(arguments: 0..<20)
+    @Test(.tags(.cpuReference), arguments: 0..<20)
     func assignmentMatchesSearch(seed: UInt64) throws {
         var random = Random(seed: seed)
         let region = Self.sharedRegion(&random)
@@ -133,7 +125,7 @@ struct Day10Tests {
 
     /// Random walled-off compartments: the GPU's pruned broadcast search against a plain BFS over
     /// every robot's position at once.
-    @Test(arguments: 0..<20)
+    @Test(.tags(.cpuReference), arguments: 0..<20)
     func broadcastMatchesSearch(seed: UInt64) throws {
         var random = Random(seed: seed)
         let region = Self.compartments(&random)

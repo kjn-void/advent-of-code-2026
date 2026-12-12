@@ -18,6 +18,14 @@ public final class Day__NN__: Solution, Sendable {
     public static let id = PuzzleID.day(__N__)
     public static let title = "__TITLE__"
     public static let supportedParts: [PuzzlePart] = [.one]
+    public static let exampleInput: String? = "12\n30"
+
+    public static func algorithm(part _: PuzzlePart) -> String? {
+        """
+        **Sum the input integers.** Addition works in any order, so each GPU thread reads one
+        number and adds it to the shared total.
+        """
+    }
 
     let gpu: GPU
     let values: GPUBuffer<UInt32>
@@ -54,5 +62,4 @@ public final class Day__NN__: Solution, Sendable {
 
         return "\(total.uint64())"
     }
-
 }

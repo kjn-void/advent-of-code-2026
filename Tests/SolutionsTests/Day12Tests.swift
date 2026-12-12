@@ -7,7 +7,7 @@ import Testing
 struct Day12Tests {
     /// Every example from the puzzle text, with the answers it states. There is no part 2.
     static let examples = [
-        Example("example", part1: "19472200", Day12.exampleInput!)
+        Example("example", part1: "19472200", Day12.exampleInput ?? "")
     ]
 
     @Test(arguments: examples)
@@ -23,7 +23,7 @@ struct Day12Tests {
     }
 
     /// The GPU's four-door tables against a BFS over every cell of the expanded map.
-    @Test(arguments: 0...2)
+    @Test(.tags(.cpuReference), arguments: 0...2)
     func matchesWalkingEveryCell(expansions: Int) throws {
         let text = Day12.exampleInput!
         let solution = try Day12(input: Input(text), gpu: .shared, expansions: expansions)
@@ -33,7 +33,7 @@ struct Day12Tests {
         )
     }
 
-    @Test(.enabled(if: hasRealInput(Day12.id)))
+    @Test(.enabled(if: hasRealInput(Day12.id), "input/2026/day12.txt not downloaded"))
     func realInputMatchesWalkingEveryCell() throws {
         let input = try #require(realInput(Day12.id))
         let solution = try Day12(input: input, gpu: .shared, expansions: 0)

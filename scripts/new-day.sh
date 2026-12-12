@@ -40,6 +40,15 @@ targets=(
     "templates/DayTypes.h.template:Sources/AoCShared/include/Day${nn}Types.h"
     "templates/DayTests.swift.template:Tests/SolutionsTests/Day${nn}Tests.swift"
 )
+registry=Sources/Solutions/Registry.swift
+examples=Tests/SolutionsTests/RegisteredSolutionTests.swift
+for file in "$registry" "$examples"; do
+    if [[ $(grep -c '// new-day: insert above' "$file") != 1 ]]; then
+        echo "Expected one new-day insertion marker in $file" >&2
+        exit 1
+    fi
+done
+
 for pair in "${targets[@]}"; do
     if [[ -e "${pair#*:}" ]]; then
         echo "${pair#*:} already exists; not overwriting anything." >&2
@@ -68,7 +77,6 @@ fi
 # notices the new DayNNTypes.h when the module map itself changes.
 touch Sources/AoCShared/include/module.modulemap
 
-registry=Sources/Solutions/Registry.swift
 if ! grep -q "Day$nn.self" "$registry"; then
     # swift-format strips the trailing comma from a one-element array (multiElement… only covers
     # two or more), so the entry above the marker may lack one: add it before inserting.
@@ -79,10 +87,16 @@ if ! grep -q "Day$nn.self" "$registry"; then
     echo "registered Day$nn in $registry"
 fi
 
+if ! grep -q "Day$nn.id:" "$examples"; then
+    sed -i '' "s|^\([[:space:]]*\)// new-day: insert above|\1Day${nn}.id: Day${nn}Tests.examples,\\
+\1// new-day: insert above|" "$examples"
+    xcrun swift-format format --in-place "$examples"
+fi
+
 cat <<EOF
 
 Next:
-  1. Paste the puzzle's examples into Tests/SolutionsTests/Day${nn}Tests.swift
+  1. Replace the sample sum in Day${nn}.swift and Day${nn}Tests.swift with the puzzle's examples and expected answers.
   2. swift test --filter Day${nn}              # TDD against the examples
   3. swift run aoc2026 $day                    # downloads input/$year/day$nn.txt on first run
   4. swift run aoc2026-viz $day                # visualize

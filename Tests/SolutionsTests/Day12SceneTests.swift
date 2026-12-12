@@ -1,6 +1,5 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -14,7 +13,7 @@ struct Day12SceneTests {
         try checkPath(Input(Day12.exampleInput!), expansions: expansions)
     }
 
-    @Test(.enabled(if: hasRealInput(Day12.id)))
+    @Test(.enabled(if: hasRealInput(Day12.id), "input/2026/day12.txt not downloaded"))
     func realPathWalksThroughTheExpandedMap() throws {
         try checkPath(try #require(realInput(Day12.id)), expansions: 0)
     }
@@ -119,15 +118,8 @@ struct Day12SceneTests {
         for text in texts {
             let scene = try Day12.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.onError = { Issue.record($0) }
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for position in [0, 2.5, 4.4, 10, 16.9, 18.5, 22, 25.4, 30, 38.2, 41.9] {
-                renderer.playback.position = position
-                #expect(!scene.caption(step: Int(position), part: .one).isEmpty)
-                #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                #expect(scene.instanceCount > 0)
+            try renderer.checkFrames(scene, parts: [.one]) { _ in
+                [0, 2.5, 4.4, 10, 16.9, 18.5, 22, 25.4, 30, 38.2, 41.9]
             }
         }
     }

@@ -41,7 +41,8 @@ struct Example02Tests {
 
     /// The GPU loop search (jump table + Brent) must agree with a plain step-by-step simulation on
     /// lots of small random maps, including ones with no loops and guards that leave at once.
-    @Test func matchesCPUReferenceOnRandomMaps() throws {
+    @Test(.tags(.cpuReference))
+    func matchesCPUReferenceOnRandomMaps() throws {
         var random = SplitMix64(seed: 2024_06)
         var checked = 0
 

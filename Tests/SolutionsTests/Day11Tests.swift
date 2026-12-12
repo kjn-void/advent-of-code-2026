@@ -1,4 +1,5 @@
 import AoCKit
+import AoCRender
 import AoCShared
 import Testing
 
@@ -13,7 +14,7 @@ struct Day11Tests {
             "example",
             part1: "3545",
             part2: "40",
-            Day11.exampleInput!
+            Day11.exampleInput ?? ""
         )
     ]
 
@@ -33,7 +34,7 @@ struct Day11Tests {
 
     /// Short random programs that stay within a few hundred of 2026, so every location ID that
     /// can end there can be tried.
-    @Test(arguments: 0..<60)
+    @Test(.tags(.cpuReference), arguments: 0..<60)
     func matchesBruteForce(seed: Int) throws {
         // A linear congruential generator, so a failing program can be run again.
         var state = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15 | 1
@@ -62,6 +63,25 @@ struct Day11Tests {
 
         #expect(try solution.part1() == "\(Self.run(instructions, on: 2026))", "\(program)")
         #expect(try solution.part2() == "\(starts.count)", "\(program)")
+    }
+
+    @Test @MainActor func sceneRendersEveryPhase() throws {
+        let renderer = try Renderer(gpu: .shared)
+
+        for example in Self.examples {
+            let scene = try Day11.makeScene(input: Input(example.input), gpu: .shared)
+
+            try renderer.checkFrames(scene) { steps in
+                [0, 0.1, 0.25, 0.5, 0.75, 0.9, 0.999].map { $0 * steps }
+            }
+
+            for part in PuzzlePart.allCases {
+                let expected = try #require(part == .one ? example.part1 : example.part2)
+                let finale = scene.caption(step: scene.stepCount(part: part) - 1, part: part)
+
+                #expect(finale.split(separator: " ").contains(Substring(expected)))
+            }
+        }
     }
 
     /// The visualization replays the program on the CPU; it has to agree with the kernels.

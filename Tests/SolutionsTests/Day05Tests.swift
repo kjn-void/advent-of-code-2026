@@ -1,6 +1,5 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -10,9 +9,9 @@ struct Day05Tests {
     /// Every example from the puzzle text, with the answers it states. Use `part1:` / `part2:`
     /// only for the parts an example applies to (part 2 often has its own example).
     static let examples = [
-        Example("example", part1: "4268", part2: "35332647", "[9] [*9] [/2] [1->9] [oct] [bksp]"),
+        Example("example", part1: "4268", part2: "35332647", Day05.exampleInput ?? ""),
         Example("appending to 0 replaces it", part1: "369", part2: "3702", "[3]"),
-        Example("oct twice", part1: "1393", part2: nil, "[9] [oct]"),
+        Example("oct twice", part1: "1393", "[9] [oct]"),
     ]
 
     @Test(arguments: examples)
@@ -70,9 +69,22 @@ struct Day05Tests {
         #expect(try boundary.part1() == "\(expected.reduce(0, +))")
     }
 
+    /// Nine buttons generate 820 sequences, ten generate 1,111. Crossing 1,024 forces the
+    /// sort to span multiple threadgroups even on devices with the largest threadgroups.
+    @Test(.tags(.cpuReference), arguments: [9, 10])
+    func matchesReferenceAcrossSortBoundary(buttonCount: Int) throws {
+        let labels = (0..<buttonCount).map(String.init)
+        let text = labels.map { "[\($0)]" }.joined(separator: " ")
+        let expected = Self.reachable(labels, presses: 3).reduce(0, +)
+        let solution = try Day05(input: Input(text), gpu: .shared)
+
+        #expect(try solution.part1() == "\(expected)")
+    }
+
     /// The GPU against a CPU reference that presses buttons on the display's text, on random
     /// microwaves (leading zeros and multi-digit replacements included).
-    @Test func matchesReferenceOnRandomButtons() throws {
+    @Test(.tags(.cpuReference))
+    func matchesReferenceOnRandomButtons() throws {
         var random = SplitMix64(seed: 2026_05)
 
         func digits(_ count: UInt64) -> String {
@@ -130,20 +142,8 @@ struct Day05Tests {
         ] {
             let scene = try Day05.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                for position in [0, 0.05, 0.5, 1.3, 2.9, 0.5 * steps, steps - 4.5, steps - 0.1]
-
-                where position >= 0 {
-                    renderer.playback.position = position
-                    _ = scene.caption(step: Int(position), part: part)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
+            try renderer.checkFrames(scene) { steps in
+                [0, 0.05, 0.5, 1.3, 2.9, 0.5 * steps, steps - 4.5, steps - 0.1]
             }
         }
     }

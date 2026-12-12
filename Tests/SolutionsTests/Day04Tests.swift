@@ -1,6 +1,5 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -9,22 +8,9 @@ import Testing
 struct Day04Tests {
     /// Every example from the puzzle text, with the answers it states.
     static let examples = [
-        Example(
-            "part 1 example",
-            part1: "16",
-            part2: nil,
-            """
-            rgbrgbrgbr
-            ?rv
-            o??v???y
-            ??bg?v??
-            ??b?????
-            ???
-            """
-        ),
+        Example("part 1 example", part1: "16", Day04.exampleInput ?? ""),
         Example(
             "part 2 example",
-            part1: nil,
             part2: "16",
             """
             rro??
@@ -75,24 +61,12 @@ struct Day04Tests {
         for text in inputs {
             let scene = try Day04.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                // Slide-in, trials, repaint, lift (or wrap, marks, fill), the middle and the finale.
-                for position in [
+            // Slide-in, trials, repaint, lift (or wrap, marks, fill), the middle and the finale.
+            try renderer.checkFrames(scene) { steps in
+                [
                     0, 0.05, 0.3, 0.6, 0.85, 0.95, 0.5 * steps, steps - 4.5, steps - 2.5,
                     steps - 0.1,
                 ]
-
-                where position >= 0 {
-                    renderer.playback.position = position
-                    _ = scene.caption(step: Int(position), part: part)
-                    #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
-                }
             }
         }
     }
@@ -152,7 +126,8 @@ struct Day04Tests {
     }
 
     /// The GPU against a brute-force CPU reference on random barcodes, long ones included.
-    @Test func matchesReferenceOnRandomBarcodes() throws {
+    @Test(.tags(.cpuReference))
+    func matchesReferenceOnRandomBarcodes() throws {
         var random = SplitMix64(seed: 2026_04)
         let alphabet = Array("?roygbv")
         var lines: [String] = []
@@ -191,7 +166,8 @@ struct Day04Tests {
 
     /// Part 2 on long barcodes with a planted period, blurred by `?`, sometimes broken by one
     /// stray color, split into lines at random.
-    @Test func findsPlantedPeriodsInJoinedBarcodes() throws {
+    @Test(.tags(.cpuReference))
+    func findsPlantedPeriodsInJoinedBarcodes() throws {
         var random = SplitMix64(seed: 4_2026)
         let colors = Array("roygbv")
 

@@ -2,22 +2,38 @@ import AoCKit
 import Solutions
 import Testing
 
-/// One worked example from a puzzle description. `part1`/`part2` are nil when that example
-/// does not apply to a part (AoC often gives a separate example for part 2).
+/// Each example requires an answer for at least one part. The puzzle may give a separate
+/// example for part 2.
 struct Example: Sendable, CustomTestStringConvertible {
     let name: String
     let input: String
     let part1: String?
     let part2: String?
 
-    init(_ name: String, part1: String? = nil, part2: String? = nil, _ input: String) {
+    init(_ name: String, part1: String, part2: String? = nil, _ input: String) {
         self.name = name
         self.input = input
         self.part1 = part1
         self.part2 = part2
     }
 
+    init(_ name: String, part2: String, _ input: String) {
+        self.name = name
+        self.input = input
+        self.part1 = nil
+        self.part2 = part2
+    }
+
+    func answer(for part: PuzzlePart) -> String? {
+        part == .one ? part1 : part2
+    }
+
     var testDescription: String { name }
+}
+
+extension Tag {
+    /// Compare the GPU result with a CPU calculation or a known answer planted in generated input.
+    @Tag static var cpuReference: Self
 }
 
 extension Trait where Self == ConditionTrait {
@@ -28,16 +44,20 @@ extension Trait where Self == ConditionTrait {
     }
 }
 
-/// Solves `example` with `type` and checks every expected answer it carries.
+/// Run both orders on the same buffers to catch stale results between calls, as in stream mode.
 func check<S: Solution>(_ type: S.Type, _ example: Example, gpu: GPU = .shared) throws {
     let solution = try type.init(input: Input(example.input), gpu: gpu)
+    let parts = PuzzlePart.allCases
 
-    if let expected = example.part1 {
-        #expect(try solution.part1() == expected, "part 1 of \(example.name)")
-    }
+    for part in parts + parts.reversed() {
+        guard let expected = example.answer(for: part) else {
+            continue
+        }
 
-    if let expected = example.part2 {
-        #expect(try solution.part2() == expected, "part 2 of \(example.name)")
+        #expect(
+            try solution.solve(part: part) == expected,
+            "part \(part.rawValue) of \(example.name)"
+        )
     }
 }
 

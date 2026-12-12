@@ -1,6 +1,5 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -9,14 +8,14 @@ import Testing
 struct Day02Tests {
     /// Every example from the puzzle text, with the answers it states.
     static let examples = [
-        Example("worked example", part1: "16", part2: nil, "obbvb"),
-        Example("part 2 worked example", part1: nil, part2: "32", "rybryb"),
-        Example("part 2, vrvbvg", part1: nil, part2: "33", "vrvbvg"),
-        Example("part 2, groovyyoyo", part1: nil, part2: "55", "groovyyoyo"),
-        Example("part 2, three of each", part1: nil, part2: "103", "roygbvroygbvroygbv"),
-        Example("one of each", part1: "11", part2: nil, "roygbv"),
-        Example("one of each, backwards", part1: "30", part2: nil, "vbgyor"),
-        Example("same color", part1: "35", part2: nil, "vvvvvv"),
+        Example("worked example", part1: "16", "obbvb"),
+        Example("part 2 worked example", part1: "16", part2: "32", Day02.exampleInput ?? ""),
+        Example("part 2, vrvbvg", part2: "33", "vrvbvg"),
+        Example("part 2, groovyyoyo", part2: "55", "groovyyoyo"),
+        Example("part 2, three of each", part2: "103", "roygbvroygbvroygbv"),
+        Example("one of each", part1: "11", "roygbv"),
+        Example("one of each, backwards", part1: "30", "vbgyor"),
+        Example("same color", part1: "35", "vvvvvv"),
     ]
 
     @Test(arguments: examples)
@@ -32,7 +31,8 @@ struct Day02Tests {
     }
 
     /// The closed form against the greedy rule played out move by move.
-    @Test func rearrangedDistanceMatchesGreedySimulation() {
+    @Test(.tags(.cpuReference))
+    func rearrangedDistanceMatchesGreedySimulation() throws {
         var state: UInt64 = 42
 
         for _ in 0..<200 {
@@ -47,16 +47,16 @@ struct Day02Tests {
             var at = 0
             var total = 0
 
-            while let next = left.indices.filter({ left[$0] > 0 })
-                .max(by: {
-                    Day02.distance(from: at, to: $0) < Day02.distance(from: at, to: $1)
-                })
-            {
-                total += Day02.distance(from: at, to: next)
-                left[next] -= 1
-                at = next
+            while let steps = (1...6).last(where: { left[(at + $0) % 6] > 0 }) {
+                total += steps
+                at = (at + steps) % 6
+                left[at] -= 1
             }
 
+            let program = zip("roygbv", counts).map { String(repeating: $0, count: $1) }.joined()
+            let solution = try Day02(input: Input(program), gpu: .shared)
+
+            #expect(try solution.part2() == "\(total)")
             #expect(Day02.rearrangedDistance(counts) == total)
             #expect(Day02Route(program: Day02.rearrangedProgram(counts)).total == total)
         }
@@ -67,7 +67,8 @@ struct Day02Tests {
     }
 
     /// A program long enough for many SIMD-groups and threadgroups, against a CPU reference.
-    @Test func matchesCPUReference() throws {
+    @Test(.tags(.cpuReference))
+    func matchesCPUReference() throws {
         var state: UInt64 = 0x2545_f491_4f6c_dd1d
 
         let colors = (0..<100_003)
@@ -78,11 +79,19 @@ struct Day02Tests {
 
         let letters = Array("roygbv")
         let text = String(colors.map { letters[$0] })
-        let reference = Day02Route(program: colors).total
+        var distance = 0
+
+        for color in colors {
+            repeat {
+                distance += 1
+            } while distance % 6 != color
+        }
+
         let expectedCounts = (0..<6).map { color in colors.count { $0 == color } }
         let solution = try Day02(input: Input(text), gpu: .shared)
 
-        #expect(try solution.part1() == "\(reference)")
+        #expect(try solution.part1() == "\(distance)")
+        #expect(Day02Route(program: colors).total == distance)
         #expect(try solution.colorCounts() == expectedCounts)
         #expect(try solution.part2() == "\(Day02.rearrangedDistance(expectedCounts))")
     }
@@ -137,21 +146,9 @@ struct Day02Tests {
         for text in ["obbvb", "", "r", String(repeating: "roygbv", count: 300)] {
             let scene = try Day02.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
             // Start, under way, the last stops and the finale.
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                let steps = Double(scene.stepCount(part: part))
-
-                for position in [0, 0.1, 0.5, 0.9, 0.97, 0.999].map({ $0 * steps }) {
-                    renderer.playback.position = position
-                    _ = scene.caption(step: Int(position), part: part)
-                    let image = try renderer.snapshot(width: 64, height: 36)
-
-                    #expect(image.width == 64)
-                }
+            try renderer.checkFrames(scene, emptyInput: text.isEmpty) { steps in
+                [0, 0.1, 0.5, 0.9, 0.97, 0.999].map { $0 * steps }
             }
         }
     }

@@ -1,6 +1,5 @@
 import AoCKit
 import AoCRender
-import CoreGraphics
 import Testing
 
 @testable import Solutions
@@ -54,10 +53,26 @@ struct Day01Tests {
         #expect(throws: SolutionError.self) { try Day01(input: "12\nabc\n", gpu: .shared) }
     }
 
-    /// The GPU histogram must match a plain CPU count on the real input.
+    /// Sparse IDs span many ranking groups. Give each a distinct count to avoid ties.
+    @Test(.tags(.cpuReference))
+    func matchesCPUReferenceAcrossRankingGroups() throws {
+        var ids: [String] = []
+
+        for count in 1...40 {
+            let id = (count * 17 % 41) * 4096
+
+            ids += Array(repeating: String(id), count: count)
+        }
+
+        try checkHistogram(Input(ids.joined(separator: "\n")))
+    }
+
     @Test(.enabled(if: hasRealInput(Day01.id), "input/2026/day01.txt not downloaded"))
     func matchesCPUReferenceOnRealInput() throws {
-        let input = try #require(realInput(Day01.id))
+        try checkHistogram(#require(realInput(Day01.id)))
+    }
+
+    private func checkHistogram(_ input: Input) throws {
         let solution = try Day01(input: input, gpu: .shared)
         let tally = Dictionary(input.integers.map { ($0, 1) }, uniquingKeysWith: +)
 
@@ -76,21 +91,9 @@ struct Day01Tests {
         for text in [try #require(Day01.exampleInput), "", "7\n"] {
             let scene = try Day01.makeScene(input: Input(text), gpu: .shared)
 
-            renderer.scene = scene
-            renderer.playback.reset(for: scene)
-
-            for part in PuzzlePart.allCases {
-                renderer.playback.part = part
-                // Start, mid-race, and the finale's flight, smash, impact and product.
-                let steps = Double(scene.stepCount(part: part))
-
-                for position in [0, 0.5, 0.9, 0.93, 0.95, 0.97, 0.999].map({ $0 * steps }) {
-                    renderer.playback.position = position
-                    _ = scene.caption(step: Int(position), part: part)
-                    let image = try renderer.snapshot(width: 64, height: 36)
-
-                    #expect(image.width == 64)
-                }
+            // Start, mid-race, and the finale's flight, smash, impact and product.
+            try renderer.checkFrames(scene, emptyInput: text.isEmpty) { steps in
+                [0, 0.5, 0.9, 0.93, 0.95, 0.97, 0.999].map { $0 * steps }
             }
         }
     }
