@@ -221,7 +221,13 @@ public enum Benchmark {
     ) -> String {
         var out = "# Benchmark Summary — \(machine)\n\n"
 
-        out += "Release build. Median wall-clock time per call, mean GPU execution time, and the "
+        #if DEBUG
+            out += "Debug build. "
+        #else
+            out += "Release build. "
+        #endif
+
+        out += "Median wall-clock time per call, mean GPU execution time, and the "
         out += "smallest iteration count of the row's phases.\n\n"
         out += "## Single run\n\n"
         out += "A fresh instance per iteration: parse, allocate every buffer, solve, free.\n\n"
