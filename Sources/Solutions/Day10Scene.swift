@@ -37,6 +37,29 @@ struct Day10PartPlan: Sendable {
     let answerText: String
 }
 
+/// Keep the camera and captions on the same timeline as the buffers the shader reads.
+private struct PartScene: Sendable {
+    let plan: Day10PartPlan
+    let regions: GPUBuffer<Day10VizRegion>
+    let robots: GPUBuffer<Day10VizRobot>
+    let robotCells: GPUBuffer<UInt16>
+    let moves: GPUBuffer<UInt8>
+    let shelters: GPUBuffer<Day10VizShelter>
+    let firstVisit: GPUBuffer<UInt16>
+
+    init(plan: Day10PartPlan, gpu: GPU) {
+        self.plan = plan
+        regions = gpu.buffer(plan.regions)
+        firstVisit = gpu.buffer(plan.firstVisit)
+
+        // Metal needs a buffer even when the plan has no elements for that input.
+        robots = gpu.buffer(plan.robots.isEmpty ? [Day10VizRobot()] : plan.robots)
+        robotCells = gpu.buffer(plan.robotCells.isEmpty ? [0] : plan.robotCells)
+        moves = gpu.buffer(plan.moves.isEmpty ? [0] : plan.moves)
+        shelters = gpu.buffer(plan.shelters.isEmpty ? [Day10VizShelter()] : plan.shelters)
+    }
+}
+
 @MainActor
 final class Day10Scene: VisualizationScene {
     let instances: GPUBuffer<AoCInstance>
@@ -48,17 +71,11 @@ final class Day10Scene: VisualizationScene {
 
     private let pipeline: any MTLComputePipelineState
     private let replay: Day10Replay
-    private let regionOrigins: [SIMD2<Float>]
-    private let plans: [Day10PartPlan]
+    private let individual: PartScene
+    private let broadcast: PartScene
     private let mapBuffer: GPUBuffer<UInt8>
     private let cellRegionBuffer: GPUBuffer<UInt16>
     private let bfsBuffer: GPUBuffer<UInt16>
-    private let regionBuffers: [GPUBuffer<Day10VizRegion>]
-    private let robotBuffers: [GPUBuffer<Day10VizRobot>]
-    private let robotCellBuffers: [GPUBuffer<UInt16>]
-    private let moveBuffers: [GPUBuffer<UInt8>]
-    private let shelterBuffers: [GPUBuffer<Day10VizShelter>]
-    private let visitBuffers: [GPUBuffer<UInt16>]
     private let labelZ: Float
     private let labelScale: Float
     private let overviewRadius: Float
@@ -71,7 +88,6 @@ final class Day10Scene: VisualizationScene {
 
         let (origins, worldMin, worldMax) = Self.layoutRegions(replay.regions)
 
-        regionOrigins = origins
         let spanX = worldMax.x - worldMin.x
         let spanZ = worldMax.y - worldMin.y
         let span = max(spanX, spanZ, 16)
@@ -80,24 +96,19 @@ final class Day10Scene: VisualizationScene {
         labelZ = worldMax.y + 4.8 * labelScale + 6.0
         overviewRadius = max(span * 0.62, 14)
 
-        let p1 = Self.buildPlan(replay: replay, origins: origins, part: .one)
-        let p2 = Self.buildPlan(replay: replay, origins: origins, part: .two)
+        individual = PartScene(
+            plan: Self.buildPlan(replay: replay, origins: origins, part: .one),
+            gpu: gpu
+        )
 
-        plans = [p1, p2]
+        broadcast = PartScene(
+            plan: Self.buildPlan(replay: replay, origins: origins, part: .two),
+            gpu: gpu
+        )
 
         mapBuffer = gpu.buffer(replay.map, label: "day10 viz map")
         cellRegionBuffer = gpu.buffer(Self.buildCellRegions(replay), label: "day10 cellRegion")
         bfsBuffer = gpu.buffer(replay.bfsDist, label: "day10 bfsDist")
-        regionBuffers = plans.map { gpu.buffer($0.regions) }
-        robotBuffers = plans.map { gpu.buffer($0.robots.isEmpty ? [Day10VizRobot()] : $0.robots) }
-        robotCellBuffers = plans.map { gpu.buffer($0.robotCells.isEmpty ? [0] : $0.robotCells) }
-        moveBuffers = plans.map { gpu.buffer($0.moves.isEmpty ? [0] : $0.moves) }
-
-        shelterBuffers = plans.map {
-            gpu.buffer($0.shelters.isEmpty ? [Day10VizShelter()] : $0.shelters)
-        }
-
-        visitBuffers = plans.map { gpu.buffer($0.firstVisit) }
 
         let totalInstances = Self.totalInstanceCount(replay: replay)
 
@@ -110,15 +121,19 @@ final class Day10Scene: VisualizationScene {
         )
     }
 
+    private func scene(for part: PuzzlePart) -> PartScene {
+        part == .one ? individual : broadcast
+    }
+
     func stepCount(part: PuzzlePart) -> Int {
-        let plan = plans[part == .two ? 1 : 0]
+        let plan = scene(for: part).plan
 
         return max(Int(plan.endTime.rounded(.up)), 1)
     }
 
     func update(_ frame: FrameContext) throws {
-        let partIndex = frame.part == .two ? 1 : 0
-        let plan = plans[partIndex]
+        let current = scene(for: frame.part)
+        let plan = current.plan
         let time = Float(frame.step) + frame.progress
         let active = Self.activeRegionIndex(in: plan, at: time)
         let finale = simd_smoothstep(plan.finaleStart, plan.finaleStart + 1.1, time)
@@ -132,7 +147,7 @@ final class Day10Scene: VisualizationScene {
                 pad: 0
             ),
             counts: Day10VizCounts(
-                part: UInt32(partIndex + 1),
+                part: UInt32(frame.part.rawValue),
                 regionCount: UInt32(replay.regions.count),
                 totalCells: UInt32(replay.map.count),
                 shelterCount: UInt32(replay.shelters.count),
@@ -150,12 +165,12 @@ final class Day10Scene: VisualizationScene {
                 .buffer(mapBuffer),
                 .buffer(cellRegionBuffer),
                 .buffer(bfsBuffer),
-                .buffer(visitBuffers[partIndex]),
-                .buffer(regionBuffers[partIndex]),
-                .buffer(robotBuffers[partIndex]),
-                .buffer(robotCellBuffers[partIndex]),
-                .buffer(moveBuffers[partIndex]),
-                .buffer(shelterBuffers[partIndex]),
+                .buffer(current.firstVisit),
+                .buffer(current.regions),
+                .buffer(current.robots),
+                .buffer(current.robotCells),
+                .buffer(current.moves),
+                .buffer(current.shelters),
                 .buffer(instances),
                 .value(params)
             )
@@ -176,7 +191,7 @@ final class Day10Scene: VisualizationScene {
         at time: Float,
         part: PuzzlePart
     ) -> (focus: SIMD3<Float>, radius: Float) {
-        let plan = plans[part == .two ? 1 : 0]
+        let plan = scene(for: part).plan
         let overviewFocus = SIMD3<Float>(0, 0, 0)
 
         if plan.regions.isEmpty {
@@ -253,8 +268,7 @@ final class Day10Scene: VisualizationScene {
     // MARK: Captions
 
     func caption(step: Int, part: PuzzlePart) -> String {
-        let partIndex = part == .two ? 1 : 0
-        let plan = plans[partIndex]
+        let plan = scene(for: part).plan
         let time = Float(step) + 0.5
 
         if part == .two, replay.part2Answer == nil {

@@ -8,47 +8,12 @@ import Testing
 
 @Suite("Day 10 — Icy Expanse", .requiresGPU)
 struct Day10Tests {
-    static let first = """
-        ###################
-        #@#...#@....#@....#
-        #.#.#.#.###.#.#####
-        #...#.#.#.#.#.#...#
-        #.#####.#.#.#.#.#.#
-        #....S#...#S#...#S#
-        ###################
-        """
-    static let second = """
-        #########################
-        #@..#.#@....#@..#.#@....#
-        #.###.#.#####.#.#.#####.#
-        #.....#.#...#.#.#.#.#...#
-        #####.#.#.###.###.#.#.###
-        #....S#....S#....S#....S#
-        #########################
-        """
-    static let third = """
-        #########################
-        #@..#...#@....#.#@......#
-        #.#.#.#.#.#####.#.#.#####
-        #.#...#.#.#.....#.#.....#
-        #.#######.#.###.#.#####.#
-        #...#...#.#...#.#.#...#.#
-        #.#.#.###.###.#.#.###.#.#
-        #.#....S#.....#S#...#..S#
-        #########################
-        """
-
     /// Every example from the puzzle text, with the answers it states.
     static let examples = [
-        Example("first region", part1: "28", part2: "21", first),
-        Example("second region", part1: "36", part2: "16", second),
-        Example("third region", part1: "48", part2: "34", third),
-        Example(
-            "all three",
-            part1: "48384",
-            part2: "11424",
-            [first, second, third].joined(separator: "\n\n")
-        ),
+        Example("first region", part1: "28", part2: "21", Day10.exampleRegions[0]),
+        Example("second region", part1: "36", part2: "16", Day10.exampleRegions[1]),
+        Example("third region", part1: "48", part2: "34", Day10.exampleRegions[2]),
+        Example("all three", part1: "48384", part2: "11424", Day10.exampleInput!),
     ]
 
     @Test(arguments: examples)
@@ -141,6 +106,10 @@ struct Day10Tests {
             for part in PuzzlePart.allCases {
                 renderer.playback.part = part
                 let steps = Double(scene.stepCount(part: part))
+                let expected = try #require(part == .one ? example.part1 : example.part2)
+                let finale = scene.caption(step: Int(steps) - 1, part: part)
+
+                #expect(finale.filter { $0 != "," }.hasSuffix(" = \(expected)"))
 
                 for fraction in [0, 0.15, 0.4, 0.65, 0.85, 0.999] {
                     renderer.playback.position = fraction * steps

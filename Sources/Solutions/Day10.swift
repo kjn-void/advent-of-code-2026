@@ -4,55 +4,54 @@ import Metal
 
 /// Day 10 — Icy Expanse (https://adventofcode.com/2026/day/10)
 ///
-/// Regions of maze, each with robots (`@`) and shelters (`S`). One instruction moves one robot one
-/// tile; the answer multiplies, over the regions, the fewest instructions that put every robot in
-/// its own shelter.
+/// In each region, get every robot (`@`) onto a separate shelter (`S`) at the same time.
+/// Multiply the minimum instruction counts for all regions.
 ///
-/// Robots are interchangeable: when one would block another, they swap jobs, so blocking never
-/// costs anything and the answer is the cheapest robot-to-shelter assignment by walking distance.
-/// `day10_distances` runs one BFS per robot, `day10_assign` builds the assignment DP over subsets
-/// of shelters one robot at a time, and `day10_product` multiplies the regions' minimums.
+/// Part 1 moves one robot one tile. If another robot blocks the way, they can swap destinations
+/// without adding moves. Find the shortest walks, then assign robots to distinct shelters by
+/// keeping the cheapest cost for each subset of shelters.
+///
+/// Part 2 broadcasts one direction to every robot, even those already in shelters. A blocked
+/// robot stays put. Any sequence that shelters the whole group must also shelter each pair.
+/// The slowest pair gives a lower bound on the number of moves the group still needs.
+///
+/// On the GPU, `day10_distances` computes walking distances for both parts. Part 1 uses
+/// `day10_assign`. Part 2 builds pair distances with `day10_pairs_small` and `day10_pairs_large`
+/// before `day10_broadcast` searches the group. Both finish with `day10_product`.
 public final class Day10: Solution, Sendable {
     public static let id = PuzzleID.day(10)
     public static let title = "Icy Expanse"
-    public static let exampleInput: String? = """
-        ###################
-        #@#...#@....#@....#
-        #.#.#.#.###.#.#####
-        #...#.#.#.#.#.#...#
-        #.#####.#.#.#.#.#.#
-        #....S#...#S#...#S#
-        ###################
-        """
 
     public static func algorithm(part: PuzzlePart) -> String? {
         part == .two
             ? """
-            **Broadcast moves every robot at once: search whole states, pruned by pairs.**
+            **Broadcast one direction to every robot. They must all be sheltered at once.**
 
-            • **Each robot is walled into its own compartment**, so robots never meet and a state \
-            is just where every robot is.
-            • **Pairs first** (`day10_pairs_small` and `day10_pairs_large`): for every pair of robots, \
-            find the exact number of broadcast instructions from any two cells to both shelters, \
-            by a BFS backward from the goal.
-            • **The worst pair is a lower bound** for the whole group. `day10_broadcast` runs a \
-            BFS over whole states, layer by layer, and drops every state whose depth plus worst \
-            pair exceeds a bound; duplicates in a layer are merged through a hash table.
-            • **No goal within the bound?** The bound rises to the smallest depth plus worst pair \
-            that was dropped (iterative deepening), and the search starts over.
-            • **One thread** (`day10_product`) multiplies the regions' minimums.
+            A robot facing a wall stays put. A robot in a shelter can still move out.
+
+            • **Solve pairs first.** Each robot has its own walled compartment. A sequence that \
+            shelters all robots must also work for each pair, so the slowest pair sets the initial \
+            search limit for the group.
+            • **Search backward** from pairs of shelters to find how many broadcasts each pair \
+            needs from its current positions.
+            • **Search forward** one broadcast at a time for the whole group. Skip positions where \
+            the broadcasts already sent plus the slowest pair’s remaining count exceed the limit. \
+            If the search fails, raise the limit to the smallest total skipped and try again.
+            • **On the GPU**, `day10_pairs_small` and `day10_pairs_large` compute pair distances, \
+            `day10_broadcast` solves each region and `day10_product` multiplies the minimums.
             """
             : """
-            **Robots are interchangeable, so blocking is free: it is an assignment problem.**
+            **Move one robot one tile per instruction. Each robot needs its own shelter.**
 
-            • **When a robot would bump into another**, the two swap jobs: the one in the way walks \
-            the rest of the first one's path, and the total number of instructions does not change. \
-            So the fewest instructions is the cheapest way to give every robot its own shelter.
-            • **One GPU thread per robot** (`day10_distances`) runs a BFS over its region.
-            • **The assignment DP** (`day10_assign`) adds one robot at a time. For each subset of \
-            shelters, try giving the new robot each shelter in turn and add its walking distance \
-            to the best cost for filling the remaining shelters.
-            • **One thread** (`day10_product`) multiplies the regions' minimums, checking for overflow.
+            • **Robots can trade destinations.** When one robot blocks another, it can take over \
+            the blocked robot’s route. The total distance stays the same. We can assign shelters \
+            using each robot’s shortest walking distances, ignoring other robots.
+            • **Assign one robot at a time.** For each set of shelters, try giving the new robot \
+            each shelter in turn. Add its walking distance to the cheapest cost of filling the \
+            remaining shelters with the previous robots. Keep the lowest total.
+            • **On the GPU**, `day10_distances` runs a breadth-first search per robot, \
+            `day10_assign` finds each region’s cheapest assignment and `day10_product` \
+            multiplies the minimums.
             """
     }
 
@@ -291,4 +290,40 @@ public final class Day10: Solution, Sendable {
             return "\(answer.product)"
         }
     }
+}
+
+extension Day10 {
+    static let exampleRegions = [
+        """
+        ###################
+        #@#...#@....#@....#
+        #.#.#.#.###.#.#####
+        #...#.#.#.#.#.#...#
+        #.#####.#.#.#.#.#.#
+        #....S#...#S#...#S#
+        ###################
+        """,
+        """
+        #########################
+        #@..#.#@....#@..#.#@....#
+        #.###.#.#####.#.#.#####.#
+        #.....#.#...#.#.#.#.#...#
+        #####.#.#.###.###.#.#.###
+        #....S#....S#....S#....S#
+        #########################
+        """,
+        """
+        #########################
+        #@..#...#@....#.#@......#
+        #.#.#.#.#.#####.#.#.#####
+        #.#...#.#.#.....#.#.....#
+        #.#######.#.###.#.#####.#
+        #...#...#.#...#.#.#...#.#
+        #.#.#.###.###.#.#.###.#.#
+        #.#....S#.....#S#...#..S#
+        #########################
+        """,
+    ]
+
+    public static let exampleInput: String? = exampleRegions.joined(separator: "\n\n")
 }
