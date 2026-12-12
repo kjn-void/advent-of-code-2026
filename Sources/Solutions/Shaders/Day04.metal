@@ -1,55 +1,15 @@
 // Day 4 — Perilous Pier (compute kernels)
 //
-//   * `day04_periods` (Part 1) — one thread per barcode finds its shortest period; SIMD sums
-//   * `day04_giant_period`   (Part 2) — one SIMD-group per candidate period of the joined barcode, its
-//                               lanes checking consecutive positions together; atomic min
-//
-// The kernels solve the WHOLE puzzle: Swift only parses the input into buffers, dispatches these
-// kernels in one `gpu.run`, and reads the final answer back (scripts/gpu-lint.py checks this).
-// Sequential steps run in a single-thread kernel; follow-up stages are further dispatches in the
-// same encoder, never CPU code between them.
+// Find the fewest repeating printer instructions that reproduce the readable colors. For a period
+// p, positions with the same index modulo p share an instruction. Day04Period.h checks for clashes
+// between readable colors in those positions, even across unreadable stripes.
+//   * `day04_periods` (part 1) finds and sums the shortest periods, one thread per barcode.
+//   * `day04_giant_period` (part 2) tests the joined barcode, one SIMD-group per candidate period.
 #include "AoCKernels.h"
+#include "Day04Period.h"
 #include "Day04Types.h"
 
 using namespace metal;
-
-namespace {
-
-/// Whether `period` instructions can print the barcode `codes[0..<length]` (0 = `?`): every
-/// readable color must equal the nearest readable color a whole number of periods before it.
-/// Comparing with the nearest one is enough, since equality chains through the rest.
-bool repeatsEvery(const device uchar* codes, uint length, uint period) {
-    constexpr uchar kUnreadable = 0;  // `?`
-
-    for (uint i = period; i < length; ++i) {
-        const uchar color = codes[i];
-
-        if (color == kUnreadable) {
-            continue;
-        }
-
-        // Walk back one period at a time to the nearest readable color in the same class.
-        for (uint earlier = i - period;; earlier -= period) {
-            if (codes[earlier] != kUnreadable) {
-                if (codes[earlier] != color) {
-                    return false;
-                }
-
-                break;
-            }
-
-            const bool firstInClass = earlier < period;
-
-            if (firstInClass) {
-                break;
-            }
-        }
-    }
-
-    return true;
-}
-
-}  // namespace
 
 /// Part 1: the total of every barcode's shortest repeating period.
 ///
@@ -80,7 +40,7 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
         period = length;  // the whole barcode always fits
 
         for (uint p = 1; p < length; ++p) {
-            if (repeatsEvery(codes, length, p)) {
+            if (day04::firstClash(codes, length, p) == length) {
                 period = p;
                 break;
             }
@@ -106,36 +66,6 @@ bool repeatsEvery(const device uchar* codes, uint length, uint period) {
 ///
 /// Output -> Final answer (`Day04.part2`):
 ///   CPU reads `shortestPeriod[0]` directly as the Part 2 answer.
-namespace {
-
-bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
-    constexpr uchar kUnreadable = 0;  // `?`
-
-    if (i >= count) {
-        return false;
-    }
-
-    const uchar color = colors[i];
-
-    if (color == kUnreadable) {
-        return false;
-    }
-
-    for (uint earlier = i - period;; earlier -= period) {
-        const uchar prior = colors[earlier];
-
-        if (prior != kUnreadable) {
-            return prior != color;
-        }
-
-        if (earlier < period) {
-            return false;
-        }
-    }
-}
-
-}  // namespace
-
 [[kernel]] void day04_giant_period(const device uchar* colors [[buffer(0)]],
                                    device atomic_uint* shortestPeriod [[buffer(1)]],
                                    constant Day04Params& params [[buffer(2)]],
@@ -149,7 +79,9 @@ bool clashesAt(const device uchar* colors, uint i, uint period, uint count) {
     }
 
     for (uint base = period; base < params.count; base += simdWidth) {
-        if (simd_any(clashesAt(colors, base + lane, period, params.count))) {
+        const uint i = base + lane;
+
+        if (simd_any(i < params.count && day04::clashesAt(colors, i, period))) {
             return;
         }
 

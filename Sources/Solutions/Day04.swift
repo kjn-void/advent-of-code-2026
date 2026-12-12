@@ -4,50 +4,56 @@ import Metal
 
 /// Day 4 — Perilous Pier (https://adventofcode.com/2026/day/4)
 ///
-/// Every barcode is a list of colors (`r o y g b v`) with unreadable ones (`?`). The printer
-/// repeats its instructions until the barcode is long enough, so the fewest instructions for a
-/// barcode is its shortest period: the smallest `p` where all readable colors `p` apart agree.
-/// Part 1 sums those periods. Part 2 joins all lines into one giant barcode and asks for its period.
+/// Find the shortest repeating list of printer instructions that reproduces every readable color
+/// of a damaged barcode. Part 1 sums the lengths for individual barcodes. Part 2 joins the lines
+/// into one barcode and asks for a single length.
 ///
-/// `init` parses every barcode into one flat GPU buffer of color codes plus an
-/// `(offset, length)` record per barcode. Part 1 runs one GPU thread per barcode and sums the
-/// periods. The flat buffer already is part 2's giant barcode (newlines are skipped), so part 2
-/// runs one SIMD-group per candidate period, its lanes checking consecutive positions together and
-/// stopping together at the first clash, and keeps the smallest period that fits with an atomic min.
+/// With `p` instructions, position `i` uses instruction `i % p`. All readable colors using that
+/// instruction must agree. For `r?v` and `p = 1`, red and violet clash despite the unreadable
+/// position between them. To test a period, compare each color to the previous readable one
+/// using the same instruction.
+///
+/// The GPU tests periods in increasing order for each barcode (`day04_periods`). For the joined
+/// barcode it tests periods in parallel and keeps the smallest that fits (`day04_giant_period`).
 public final class Day04: Solution, Sendable {
     public static let id = PuzzleID.day(4)
     public static let title = "Perilous Pier"
 
     public static func algorithm(part: PuzzlePart) -> String? {
-        part == .one
+        let rule = """
+            With `p` instructions, position `i` uses instruction `i % p`. All readable colors that \
+            use the same instruction must agree. For `r?v` with `p = 1`, the printer would need \
+            one instruction to print both red and violet. The `?` between them cannot fix that.
+            """
+
+        return part == .one
             ? """
             **Sum the shortest repeating period of every barcode.**
 
-            The printer repeats its instructions, so `p` instructions can print a barcode exactly \
-            when every readable color matches the readable colors `p`, `2p`, … positions before \
-            it. Unreadable `?` positions match anything.
+            \(rule)
 
             • **Parse** the list into one shared GPU buffer of color codes (0 for `?`) and an \
             `(offset, length)` record per barcode.
             • **One GPU thread per barcode** (`day04_periods`) tries `p = 1, 2, …` and keeps the \
-            first that fits. A period fits when each readable color equals the nearest readable \
-            color a whole number of periods back, so `r?v` with `p = 2` is caught too.
+            first that fits. For each readable color, step back by `p` until you find another \
+            readable color to compare or reach the start.
             • **Reduce:** `simd_sum` per SIMD-group and one 64-bit atomic add per group give the \
             total.
 
-            Cost: O(length² log length) per barcode, all barcodes in parallel.
+            Cost: O(length²) per barcode. For each period, each gap of unreadable colors is \
+            crossed at most once per instruction.
             """
             : """
             **Join every line into one giant barcode and find its shortest period.**
 
-            The parsed color buffer already holds the barcodes back to back without newlines, so \
-            it *is* the giant barcode; no extra work.
+            \(rule)
 
-            • **One SIMD-group per candidate period** `p = 1 … length − 1` (`day04_giant_period`) checks \
-            positions in coalesced 32-byte waves over the whole barcode, bailing together via \
-            `simd_any` at the first clash.
-            • **Atomic min:** when a period fits, lane 0 lowers `shortestPeriod` with `atomic_fetch_min`. \
-            Groups broadcast it and skip periods longer than one that already fits.
+            • **Join** the barcodes by reading the color buffer straight through. Parsing \
+            already skipped the newlines.
+            • **One SIMD-group per candidate period** (`day04_giant_period`) checks several \
+            positions at once. The group stops as soon as any two colors clash.
+            • **Keep the shortest period** with an atomic minimum. The full length always \
+            works, and groups can stop once a shorter period is known to fit.
 
             Cost: O(length) per candidate at worst, usually far less, all candidates in parallel.
             """

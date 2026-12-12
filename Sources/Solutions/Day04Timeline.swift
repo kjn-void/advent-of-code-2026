@@ -2,8 +2,8 @@
 
 /// Part 2's story, from where every candidate period first clashes (`day04_first_clash`).
 ///
-/// `day04_giant_period` runs one thread per candidate period, all at once; each scans the joined barcode
-/// and stops at its first clash. The timeline:
+/// The replay kernel `day04_first_clash` assigns each candidate period to one thread. Each scans
+/// the joined barcode and stops at its first clash. The timeline:
 ///   * demo: one small thread (`demo`) checks color after color against its tape until it clashes
 ///   * race: every thread at once; the close-up follows the near miss (`nearMiss`), then the answer
 ///   * best: the threads that reached the end (`fits`) meet `atomic_fetch_min`; the smallest stays

@@ -17,7 +17,7 @@
 //   0.78  -> 0.90  the tape repaints the rusty `?` stripes (the total pops at 0.82)
 //   0.90  -> 1     the container lifts off; it lands on the pier from 0.92
 //
-// Part 2 (Day04Race): `day04_giant_period` runs one thread per period `p`; thread `p` reads the joined
+// Part 2 (Day04Race): `day04_first_clash` runs one thread per period `p`. Each thread reads the joined
 // barcode in order, and color `i` must match instruction `i mod p` (the first readable color that
 // landed there). The close-up lays the barcode out under the tape, `p` colors per row, so each
 // color sits under its instruction, and shows a window on the first DAY04_CLOSE_COLS columns.
@@ -32,6 +32,7 @@
 //
 // `day04_first_clash` runs once when the scene is made, to find where each lane stops.
 #include "AoCKernels.h"
+#include "Day04Period.h"
 #include "Day04Types.h"
 
 using namespace metal;
@@ -720,26 +721,7 @@ static AoCInstance labelPixel(uint index, uint pixel, constant Day04VizParams& p
         return;
     }
 
-    uint fail = params.count;
-
-    for (uint k = period; k < params.count && fail == params.count; ++k) {
-        if (colors[k] == 0) {
-            continue;
-        }
-
-        for (uint j = k - period;; j -= period) {
-            if (colors[j] != 0) {
-                fail = colors[j] != colors[k] ? k : fail;
-                break;
-            }
-
-            if (j < period) {
-                break;
-            }
-        }
-    }
-
-    clashes[i] = fail;
+    clashes[i] = day04::firstClash(colors, params.count, period);
 }
 
 /// Inputs: the barcodes (`colors`, `barcodes`), their periods and dock order (Day04Scene), every

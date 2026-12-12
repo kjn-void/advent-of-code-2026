@@ -13,11 +13,11 @@ extension Day04: Visualizable {
 ///
 /// Part 1, one barcode after another: its container slides onto the dock (left), and a tape of `p`
 /// instructions drops above it for `p = 1, 2, …`, printing its repeats below. A clash draws a red
-/// arc between the two colors `p` apart that disagree, and the tape goes; the tape that fits
+/// arc between two colors that disagree on the same instruction. The tape that fits
 /// repaints the rusty `?` stripes, the total pops, and the container lifts off to the pier
 /// (right), where piles of four fill the yard.
 ///
-/// Part 2 follows `day04_giant_period`, which runs one GPU thread per candidate period. The close-up
+/// Part 2 replays `day04_first_clash`, which runs one GPU thread per candidate period. The close-up
 /// (left) is one thread's tape of `p` instructions: each color of the joined barcode drops onto
 /// instruction `i mod p` and writes it (first readable color), matches it, is skipped (`?`) or
 /// clashes, which ends the thread. The race (right) has a lane per period, all growing at once
@@ -226,7 +226,7 @@ final class Day04Scene: VisualizationScene {
     }
 
     /// The first readable color that disagrees with the nearest readable color a whole number of
-    /// periods before it, as `(before, at)`; nil when `period` fits (`repeatsEvery` in Day04.metal).
+    /// periods before it, as `(before, at)`. Returns nil when `period` fits (see Day04Period.h).
     nonisolated static func firstClash(_ codes: [UInt8], period: Int) -> (Int, Int)? {
         guard period < codes.count else {
             return nil
