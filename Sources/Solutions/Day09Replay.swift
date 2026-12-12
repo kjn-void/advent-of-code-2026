@@ -9,7 +9,11 @@ import AoCShared
 /// obstructions carry `DAY09_OBSTRUCTION`.
 struct Day09Replay: Sendable {
     /// The shapes that connect up, right, down and left.
-    static let connects: [UInt8] = [0x31, 0x16, 0x0D, 0x2A]
+    static let connects = [
+        UInt8(DAY09_CONNECTS_UP), UInt8(DAY09_CONNECTS_RIGHT),
+        UInt8(DAY09_CONNECTS_DOWN), UInt8(DAY09_CONNECTS_LEFT),
+    ]
+
     static let basePrintTime: [UInt64] = [2, 3, 5, 7, 11, 13]
     static let shapes = UInt8(DAY09_SHAPES)
 

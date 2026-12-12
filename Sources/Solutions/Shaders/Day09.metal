@@ -1,16 +1,13 @@
 // Day 9 — Peaceful Parlor (compute kernels)
 //
-// Every trace connects in exactly two directions, and a connection has to be returned by the
-// neighbor on the other side. Each damaged trace starts as any of the six shapes; shapes that no
-// neighbor can agree with are crossed off until nothing changes (arc consistency):
-//   * `day09_deduce`  one threadgroup narrows the board in threadgroup SRAM (with a device-memory
-//                     fallback for oversized boards) using zero-division red-black checkerboard
-//                     sweeps, then adds up the print time
-// Part 2 needs one closed loop through every trace. On top of the same narrowing, a join between two
-// cells already on the same path would close a loop early, so it is cut:
-//   * `day09_loop`    runs Round 0 across the full board, then compacts the remaining undecided
-//                     cells into an SRAM active list so subsequent rounds only narrow, label, and
-//                     cut the tiny shrinking frontier
+// Sum the print times of known traces. Each damaged cell starts with all six shapes in Day09Types.h.
+// Adjacent traces must agree on whether they connect. If even one neighbor cannot agree with a
+// shape, remove it. In part 2, also remove shapes that would close a loop before it spans the board.
+//
+//   * `day09_deduce` alternates the two colors of a checkerboard until no cell changes, then sums
+//     print times. The board stays in threadgroup memory when it fits.
+//   * `day09_loop` labels connected paths to detect premature loops. After the first pass it
+//     tracks the undecided cells so later passes can skip settled traces.
 #include "AoCKernels.h"
 #include "Day09Types.h"
 
@@ -21,11 +18,10 @@ namespace {
 constant uint kMaxSramCells = 22528u;  // 22 KB in threadgroup SRAM (fits up to ~150x150 boards)
 constant uint kMaxActive = 4096u;      // 8 KB ushort active list in threadgroup SRAM
 
-// Shape bits: | - F 7 L J. The shapes that connect up, right, down and left.
-constant uchar connectsUp = 0x31;     // | L J
-constant uchar connectsRight = 0x16;  // - F L
-constant uchar connectsDown = 0x0D;   // | F 7
-constant uchar connectsLeft = 0x2A;   // - 7 J
+constant uchar connectsUp = DAY09_CONNECTS_UP;
+constant uchar connectsRight = DAY09_CONNECTS_RIGHT;
+constant uchar connectsDown = DAY09_CONNECTS_DOWN;
+constant uchar connectsLeft = DAY09_CONNECTS_LEFT;
 constant uchar sideShapes[4] = {connectsUp, connectsRight, connectsDown, connectsLeft};
 
 constant ulong basePrintTime[6] = {2, 3, 5, 7, 11, 13};

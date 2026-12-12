@@ -6,10 +6,23 @@
 
 #include "AoCShared.h"
 
-// A cell is a byte. Bits 0-5 are the trace shapes it may still be, in the order | - F 7 L J.
-// Obstructions carry DAY09_OBSTRUCTION and no shapes.
-#define DAY09_SHAPES      0x3Fu
-#define DAY09_OBSTRUCTION 0x40u
+enum {
+    // Each set bit is a possible trace. The bit order | - F 7 L J also indexes the print times.
+    DAY09_VERTICAL = 1u << 0,
+    DAY09_HORIZONTAL = 1u << 1,
+    DAY09_BEND_F = 1u << 2,
+    DAY09_BEND_7 = 1u << 3,
+    DAY09_BEND_L = 1u << 4,
+    DAY09_BEND_J = 1u << 5,
+    DAY09_OBSTRUCTION = 1u << 6,
+    DAY09_SHAPES = DAY09_VERTICAL | DAY09_HORIZONTAL | DAY09_BEND_F | DAY09_BEND_7 | DAY09_BEND_L | DAY09_BEND_J,
+
+    // Shapes with an arm on each side, clockwise from the top.
+    DAY09_CONNECTS_UP = DAY09_VERTICAL | DAY09_BEND_L | DAY09_BEND_J,
+    DAY09_CONNECTS_RIGHT = DAY09_HORIZONTAL | DAY09_BEND_F | DAY09_BEND_L,
+    DAY09_CONNECTS_DOWN = DAY09_VERTICAL | DAY09_BEND_F | DAY09_BEND_7,
+    DAY09_CONNECTS_LEFT = DAY09_HORIZONTAL | DAY09_BEND_7 | DAY09_BEND_J
+};
 
 typedef struct Day09Params {
     uint32_t width;

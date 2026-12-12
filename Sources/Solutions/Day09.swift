@@ -4,14 +4,14 @@ import Metal
 
 /// Day 9 — Peaceful Parlor (https://adventofcode.com/2026/day/9)
 ///
-/// A grid of obstructions, intact traces and damaged traces. Every trace connects in exactly two
-/// directions and every connection is returned by the neighbor across it, so some damaged traces
-/// can only have one shape. The answer is the print time of every trace whose shape is known.
+/// Add up the print times of the traces whose shapes are known. Part 2 adds one constraint.
+/// All traces must form a single loop.
 ///
-/// `day09_deduce` crosses off shapes until nothing changes, in one threadgroup, then adds up the
-/// print time in the same dispatch. Part 2 needs one closed loop through every trace:
-/// `day09_loop` alternates the same narrowing with cutting every join that would close a loop
-/// early, also in one threadgroup.
+/// Neighbors must agree on whether they connect. For example, an `F` connects right and down,
+/// so the cell to its right can only be `-`, `7` or `J`. Cross off incompatible shapes until
+/// nothing changes. For part 2, also rule out joins that would close a loop too soon.
+///
+/// Each kernel uses one threadgroup to repeat these checks and sum the print times.
 public final class Day09: Solution, Sendable {
     public static let id = PuzzleID.day(9)
     public static let title = "Peaceful Parlor"
@@ -31,24 +31,22 @@ public final class Day09: Solution, Sendable {
     public static func algorithm(part: PuzzlePart) -> String? {
         part == .two
             ? """
-            **The same narrowing, plus: never close a loop early.**
+            **All traces must form one loop. Rule out any join that closes a smaller loop.**
 
-            • **Every trace connects in two directions**, so narrowing the shapes as in part 1 \
-            already rules out dead ends and forks.
-            • **Joins every remaining shape agrees on** form paths. `day09_loop` labels them in \
-            parallel (hook the larger root onto the smaller, then point every cell at its root).
-            • **An open join between two cells with the same label** would close a loop before \
-            every trace is on it, so both cells lose the shapes that use it, unless it is the last \
-            join of the loop through everything.
-            • **One threadgroup** repeats narrowing, labeling and cutting until a round cuts \
-            nothing, then checks for exactly one loop and adds up the print time.
+            • **Find the paths.** Apply the neighbor checks from part 1. If every remaining \
+            shape in a cell connects to the right, for example, that connection is certain. \
+            Give all cells linked by certain connections the same label.
+            • **Keep paths open.** Joining two ends with the same label closes a loop. Unless \
+            the path already includes every trace, remove all shapes that would make that join.
+            • **Repeat.** One GPU threadgroup (`day09_loop`) repeats these checks until it can \
+            rule out no more joins. It then verifies the single loop and sums the print times.
             """
             : """
-            **Arc consistency: cross off every shape a neighbor can't agree with.**
+            **Cross off shapes that disagree with a neighbor. Sum the print times of known traces.**
 
-            • **Each damaged trace** starts as any of | - F 7 L J. A shape that connects across a \
-            side needs a neighbor there that can connect back; a shape that doesn't needs one that \
-            can stay apart. Edges and obstructions can only stay apart.
+            • **Each damaged trace** starts with six possible shapes (`| - F 7 L J`). Adjacent \
+            traces must either connect to each other or both leave a gap. A trace can never \
+            connect to an obstruction or point off the board.
             • **One threadgroup** (`day09_deduce`) narrows the board in place, each thread a \
             strided slice of cells, and stops after a sweep in which nothing changed.
             • **The same kernel** adds base time × (1 + row + 1000 × column) for every trace with \
@@ -68,12 +66,12 @@ public final class Day09: Solution, Sendable {
 
     private static func tileMask(_ byte: UInt8) -> UInt8? {
         switch byte {
-        case UInt8(ascii: "|"): 1 << 0
-        case UInt8(ascii: "-"): 1 << 1
-        case UInt8(ascii: "F"): 1 << 2
-        case UInt8(ascii: "7"): 1 << 3
-        case UInt8(ascii: "L"): 1 << 4
-        case UInt8(ascii: "J"): 1 << 5
+        case UInt8(ascii: "|"): UInt8(DAY09_VERTICAL)
+        case UInt8(ascii: "-"): UInt8(DAY09_HORIZONTAL)
+        case UInt8(ascii: "F"): UInt8(DAY09_BEND_F)
+        case UInt8(ascii: "7"): UInt8(DAY09_BEND_7)
+        case UInt8(ascii: "L"): UInt8(DAY09_BEND_L)
+        case UInt8(ascii: "J"): UInt8(DAY09_BEND_J)
         case UInt8(ascii: "."): UInt8(DAY09_SHAPES)
         case UInt8(ascii: "#"): UInt8(DAY09_OBSTRUCTION)
         default: nil

@@ -18,7 +18,7 @@ using namespace metal;
 
 namespace {
 
-constant uchar kConnects[4] = {0x31, 0x16, 0x0D, 0x2A};
+constant uchar kConnects[4] = {DAY09_CONNECTS_UP, DAY09_CONNECTS_RIGHT, DAY09_CONNECTS_DOWN, DAY09_CONNECTS_LEFT};
 
 constant float3 kBoard = float3(0.008f, 0.038f, 0.024f);
 constant float3 kBoardRim = float3(0.55f, 0.40f, 0.14f);
