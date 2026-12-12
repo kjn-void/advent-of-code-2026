@@ -1,10 +1,8 @@
 // Day 12 — Unfathomable Workshop (compute kernels)
 //
-// The fully expanded workshop is about 6 * 10^12 cells on a side, so nothing walks it. Every room
-// has one door in the middle of each wall, and in a block of rooms built from one recursive
-// diagram, only the door in the middle of each side leads anywhere (`day12_expand` checks this).
-// So a block of any size is four doors and the 4 x 4 table of fewest steps between them, and the
-// table of a block one level up follows from the tables of the blocks it is made of.
+// The workshop is trillions of cells across. Store one 4 x 4 table of shortest distances per
+// block type at each level. The parser verifies that the room doors are centered. At each new
+// level, `day12_expand` checks that no off-center door can reach another exterior door.
 //
 //   * `day12_rooms`   one thread per room type and door: BFS through the mundane diagram.
 //   * `day12_expand`  one threadgroup per room type, once per level: Bellman-Ford over the doors
@@ -396,8 +394,8 @@ threadgroup const uint* components(Level level, threadgroup uint* buffers, threa
 ///   params    [buffer(3)]  `Day12Params`; `workshop` is the type the workshop is a block of.
 ///
 /// GPU computation:
-///   One thread. Only the middle doors of a side lead anywhere, so the front door is the west one
-///   and the receiving department the east one.
+///   One thread reads the west-to-east distance. When the side-door checks pass, every other
+///   opening on the left or right leads to a dead end.
 ///
 /// Output -> Final answer (`Day12.part1`):
 ///   result = { steps, status }; the CPU throws unless status is 0.

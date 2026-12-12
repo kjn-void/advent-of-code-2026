@@ -4,15 +4,17 @@ import Metal
 
 /// Day 7 — Lava Flows (https://adventofcode.com/2026/day/7)
 ///
-/// Each instruction places one named location: at fixed coordinates, at an offset from another
-/// location, or halfway between two others. Part 1 wants the location named SHOVEL, part 2 the one
-/// named X.
+/// Find the shovel at SHOVEL in part 1 and the barrel at X in part 2. Each instruction gives
+/// fixed coordinates, an offset from another location or the midpoint of two locations.
 ///
-/// All three sentences are the same rule, `target = midpoint(a, b) + offset`, once "is at" counts
-/// from a virtual origin. SHOVEL follows from applying rules: one GPU threadgroup
-/// (`day07_resolve`) applies them all, round after round, until no new location becomes known. No
-/// rule places X; it only follows from all of them together, so `day07_eliminate` solves them as
-/// sparse linear equations.
+/// Write every instruction as `target = midpoint(a, b) + offset`. For a fixed position, both
+/// sources are the origin. For an offset, both sources are the same location.
+///
+/// To find SHOVEL, apply rules whose sources are known until no new location can be placed.
+/// X only appears as a source, so solve the rules together as simultaneous equations.
+///
+/// One GPU threadgroup applies the rules in rounds (`day07_resolve`) or eliminates unknowns
+/// from the sparse equations (`day07_eliminate`).
 public final class Day07: Solution, Sendable {
     public static let id = PuzzleID.day(7)
     public static let title = "Lava Flows"
@@ -166,7 +168,7 @@ public final class Day07: Solution, Sendable {
     /// Where all the rules together put `goal`, or nil if they leave it open.
     func locate(_ goal: UInt32) throws -> SIMD2<Int32>? {
         try gpu.run("Day07 part 2") { encoder in
-            // One threadgroup with 1 thread per rule; falls back if rules exceed a threadgroup.
+            // Start with one thread per rule and a fixed amount of space per equation.
             encoder.dispatch(
                 eliminate,
                 count: min(eliminate.maxTotalThreadsPerThreadgroup, rules.count),
@@ -178,6 +180,7 @@ public final class Day07: Solution, Sendable {
             )
         }
 
+        // More rules, columns or entries than fit above. Reuse the pool with variable-length rows.
         if result[0].overflow != 0 {
             try gpu.run("Day07 part 2 (large)") { encoder in
                 encoder.dispatch(

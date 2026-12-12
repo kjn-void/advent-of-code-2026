@@ -1,9 +1,9 @@
-// Day 3 — Foggy Forest (compute kernel)
+// Day 3 — Foggy Forest (compute kernels)
 //
-//   * `day03_aligned_squares` (Part 1) — one thread per tree walks the later trees on its row as the
-//                                    bottom edge of a grid-aligned square
-//   * `day03_all_squares`     (Part 2) — one thread per pair of trees, tried as one edge of a square
-//                                    at any rotation
+// Count squares with a tree at every corner. Each square has a unique edge pointing right and
+// level or down when walking counterclockwise. Rotate that edge to locate the other two trees.
+//   * `day03_aligned_squares` (part 1) checks horizontal bottom edges, one thread per starting tree.
+//   * `day03_all_squares` (part 2) allows tilted edges, one thread per pair of trees.
 #include "AoCKernels.h"
 #include "Day03Types.h"
 
@@ -70,13 +70,11 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
 ///   params [buffer(3)]  `Day03Params { treeCount, width, height }`.
 ///
 /// GPU computation:
-///   2D thread `(j, i)` takes trees `from = trees[i]` and `to = trees[j]` (with `j > i`) as the edge
-///   `edge = to - from` of a square, walked clockwise on screen (rows grow downward). The other two
-///   corners are `to + side` and `from + side` with `side = (edge.y, -edge.x)`, `edge` turned a quarter. Each square
-///   has four such edges, one per corner, and exactly one of them points right and not up
-///   (`edge.x > 0, edge.y >= 0`), so only that one counts. In row-major order `edge.y >= 0` (and `edge.x > 0`
-///   on the same row) just means `to` comes after `from`. Each thread's 0 or 1 goes into a SIMD-group
-///   sum and one 64-bit atomic add.
+///   Thread `(j, i)` tries the edge from `trees[i]` to `trees[j]`. Reading order (`j > i`) puts the
+///   second tree on the same row or below. The separate `edge.x > 0` check puts it strictly to the right.
+///   This selects exactly one edge of each square in counterclockwise order. Rows increase downward,
+///   so a counterclockwise quarter turn gives `side = (edge.y, -edge.x)`. The other corners are
+///   `to + side` and `from + side`. Each thread contributes 0 or 1 to its SIMD-group's sum.
 ///
 /// Output -> Final answer (`Day03.part2`):
 ///   CPU reads `total.uint64()` (`lo | (hi << 32)`) directly as the answer.
@@ -94,8 +92,7 @@ static bool isTree(const device uchar* grid, constant Day03Params& params, int2 
         const bool pointsRight = edge.x > 0;
 
         if (pointsRight) {
-            const int2 side =
-                int2(edge.y, -edge.x);  // edge turned a quarter: the other two corners are to + side, from + side
+            const int2 side = int2(edge.y, -edge.x);
 
             squares = isTree(grid, params, to + side) && isTree(grid, params, from + side) ? 1u : 0u;
         }

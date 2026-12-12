@@ -4,14 +4,17 @@ import Metal
 
 /// Day 12 — Unfathomable Workshop (https://adventofcode.com/2026/day/12)
 ///
-/// The workshop is room T deployed recursively, expanded eight more times, then every room
-/// deployed in mundane mode: about 6 * 10^12 cells on a side. The answer is the fewest steps from
-/// its leftmost column to its rightmost.
+/// Find the shortest path from any open cell on the left edge to any open cell on the right.
+/// After deploying room T recursively and expanding it eight more times, the workshop is
+/// trillions of cells across. Repeated blocks of the same type and depth have identical paths.
 ///
-/// Every mundane room has its doors in the middle of its walls, and in the input (and the
-/// example) the doors off the middle of a block's side lead nowhere. So a block of any size is
-/// four doors and a 4 x 4 table of steps between them, and one level's tables follow from the
-/// level below. `day12_expand` builds them level by level and checks the side doors as it goes.
+/// The puzzle specifies one opening per room wall. This solver checks two extra properties
+/// of the input. Each room's openings are centered, and no off-center entrance to a larger
+/// block reaches another exit. A path through a block can therefore use only its middle doors.
+///
+/// Store the distances between those four doors in a 4 × 4 table for each block type and depth.
+/// `day12_rooms` computes the first tables. `day12_expand` combines them one level at a time
+/// and checks the entrances. The final west-to-east distance is the answer.
 ///
 /// There is only one part. The second star is awarded for all the others.
 public final class Day12: Solution, Sendable {
@@ -79,20 +82,23 @@ public final class Day12: Solution, Sendable {
 
     public static func algorithm(part _: PuzzlePart) -> String? {
         """
-        **Shrink every block to its four doors, one level at a time.**
+        **Find the shortest crossing by reusing distances between doors.**
 
-        • **Rooms** (`day12_rooms`): one GPU thread per room type and door runs a BFS through the \
-        mundane diagram, giving a 4 x 4 table of steps between the doors.
-        • **Blocks** (`day12_expand`): a block one level up is the recursive diagram's grid of \
-        blocks. Its graph has a node per door; a block joins its own doors by its table, and facing \
-        doors are one step apart. One threadgroup per room type runs Bellman-Ford from the four \
-        middle doors in threadgroup memory, and nine dispatches build the levels in turn.
-        • **Only the middle doors count.** Each level also labels the graph's components and fails \
-        if a door off the middle of a block's side connects to any other door on the outside.
-        • **The answer** (`day12_answer`) is the workshop's table entry from west to east.
+        Any opening on the left or right edge can be an endpoint. In this input, only the \
+        middle doors can lead to another side. The solver checks this shortcut as it goes.
 
-        Cost: levels × room types × (19 × 19 × 4 doors) × Bellman-Ford rounds, whatever the size of \
-        the workshop.
+        • **Rooms.** The parser checks that each wall's opening is centered. One GPU thread \
+        per door runs a breadth-first search through the room (`day12_rooms`). Together they \
+        fill a 4 × 4 table of distances for each room type.
+        • **Blocks.** Use each smaller block's table for paths inside it. Crossing to the \
+        facing door of a neighboring block costs one step. One threadgroup per block type \
+        finds the shortest paths between the four middle doors with Bellman-Ford (`day12_expand`).
+        • **Check each level.** Reject the shortcut if any off-center entrance shares a connected \
+        component with another exterior door. Otherwise that entrance is a dead end.
+        • **Answer.** After nine levels, read the west-to-east distance for T (`day12_answer`).
+
+        For an n × n recursive diagram, each search works on 4n² doors at every level, \
+        regardless of how many cells the blocks contain.
         """
     }
 
@@ -161,7 +167,7 @@ public final class Day12: Solution, Sendable {
 
         if fewest.status & DAY12_SIDE_DOOR != 0 {
             throw SolutionError.malformedInput(
-                "a door off the middle of a block's side leads somewhere"
+                "the four-door model cannot represent an off-center entrance that reaches another exit"
             )
         }
 
@@ -387,7 +393,7 @@ struct Day12Schematic {
 
         guard side >= 3, Set(openings) == doors else {
             throw SolutionError.malformedInput(
-                "room \(name) needs exactly one door, in the middle, in each wall"
+                "the four-door model requires one centered opening per wall in room \(name)"
             )
         }
 

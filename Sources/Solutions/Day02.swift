@@ -6,18 +6,16 @@ import Metal
 
 /// Day 2 — Fulminating Farmland (https://adventofcode.com/2026/day/2)
 ///
-/// Waypoints repeat red, orange, yellow, green, blue, violet forever; each instruction sends the
-/// robot to the very next waypoint of a color. A step's distance only depends on the color it
-/// leaves from (the previous instruction's, red at the start) and the one it goes to:
-/// `(to - from + 5) % 6 + 1`, so every step is independent. The program is parsed straight into
-/// a shared GPU buffer of color indices and one thread per instruction adds its distance to a
-/// SIMD-group sum.
+/// The robot starts on red and travels to the next waypoint of each requested color. Find its
+/// total distance in the given order, then when it always takes the longest remaining move.
 ///
-/// Part 2 rearranges the program greedily: always the color that goes furthest. That is the
-/// color the robot stands on (6) while any is left, otherwise the one just behind it in the
-/// cycle. So it drains red, then violet, blue, green, yellow and orange, each once, and the total
-/// only depends on how many instructions there are of each color: a GPU histogram of six counts,
-/// then one GPU thread turns them into the total.
+/// The six colors repeat. In part 1 the previous instruction gives the starting color of each
+/// move. In part 2 the longest move is a full cycle back to the same color. Once that color
+/// runs out, the best available color is the first one found going backwards around the cycle.
+/// That fixes the order of the groups as red, violet, blue, green, yellow, orange.
+///
+/// In part 1 each GPU thread computes one move. In part 2 the GPU counts the instructions of
+/// each color, then one thread adds up the distances for the six groups.
 public final class Day02: Solution {
     public static let id = PuzzleID.day(2)
     public static let title = "Fulminating Farmland"
@@ -32,10 +30,9 @@ public final class Day02: Solution {
             ? """
             **Add up the length of every move.**
 
-            A move only depends on the color it leaves from and the color it goes to: \
-            `(to - from + 5) % 6 + 1`, which is 6 for the same color. Where the robot stands \
-            is always the color of the previous instruction (red at the start), so no move \
-            depends on the ones before it.
+            Each move starts on the previous instruction's color (red at the start). The next \
+            waypoint is `(to - from + 5) % 6 + 1` steps away. Asking for the same color means \
+            moving a full six steps. We can compute each distance without knowing the total so far.
 
             • **Parse** the colors into a shared GPU buffer of indices 0...5.
             • **One GPU thread per instruction** (`day02_sum_distances`) reads its own color and its \
@@ -46,8 +43,7 @@ public final class Day02: Solution {
             Cost: O(n) work, all of it parallel. Nothing is simulated.
             """
             : """
-            **Rearrange greedily (always the longest move) and add up the distances, without \
-            simulating.**
+            **Always take the longest remaining move and add up the distances.**
 
             Standing on color c, the longest move is to c again (6). The next best is the \
             color just behind it in the cycle (5), then the one behind that, and so on. So \
@@ -57,12 +53,11 @@ public final class Day02: Solution {
 
             • **Count the colors on the GPU** (`day02_count_colors`): each thread adds its \
             instruction to six SIMD-group sums, one per color.
-            • **Closed form on the GPU** (`day02_rearranged_distance`, one thread, right after the \
-            count in the same encoder): for each color present, in the order r, v, b, g, y, o, \
-            add the move onto it plus 6 for each further instruction of that color.
+            • **Sum the six groups.** One thread (`day02_rearranged_distance`) visits the colors \
+            present in the order r, v, b, g, y, o. For each group, add the distance to the \
+            first waypoint plus 6 for each remaining instruction of that color.
 
-            Cost: O(n) to count, then O(1). Playing the greedy out move by move would be \
-            O(6n), one move after another.
+            Counting takes O(n) work. Summing the groups takes O(1).
             """
     }
 
@@ -171,9 +166,8 @@ public final class Day02: Solution {
         return "\(total.uint64())"
     }
 
-    /// CPU reference for `day02_rearranged_distance` (tests, and the visualizer's route): the distance the
-    /// rearranged program travels. Each color present, in the order of `rearrangedProgram`, costs the move
-    /// onto it plus 6 for each further instruction of that color.
+    /// CPU reference for tests. Each group costs the move to its first waypoint plus six
+    /// steps for each remaining instruction of that color.
     static func rearrangedDistance(_ counts: [Int]) -> Int {
         var standingOn = 0
         var total = 0

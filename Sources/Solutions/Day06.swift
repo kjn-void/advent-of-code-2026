@@ -4,15 +4,16 @@ import Metal
 
 /// Day 6 — Obscured Airfield (https://adventofcode.com/2026/day/6)
 ///
-/// The instruction manual lists, for each light, the lights it is wired to; together the wires
-/// form a square grid. Part 1 wants the light exactly in the middle of the grid; part 2 places the
-/// grid so lights 1, 2 and 3 land on given coordinates, and asks where light 2026 ends up.
+/// The manual lists the wires between neighboring lights in a square grid. Part 1 asks for the
+/// middle light's ID. Part 2 gives the coordinates of lights 1, 2 and 3 and asks for light 2026's
+/// coordinates.
 ///
-/// The middle is the one light the same distance from all four corners (the only lights with two
-/// wires), so one GPU threadgroup floods breadth first from the four corners at once
-/// (`day06_flood`) and picks the light whose four distances agree. Two corners' distances also give
-/// every light's row and column, so one thread (`day06_orient`) tries the grid's eight rotations
-/// and flips against the anchors.
+/// Only corners have two wires. Only the middle light is equally far from all four corners.
+/// A breadth-first search from each corner gives those distances. Distances from two adjacent
+/// corners also determine each light's row and column, up to rotation and reflection.
+///
+/// One GPU threadgroup runs all four searches (`day06_flood`). One thread checks the eight
+/// orientations against the three known coordinates (`day06_orient`).
 public final class Day06: Solution, Sendable {
     public static let id = PuzzleID.day(6)
     public static let title = "Obscured Airfield"
@@ -29,34 +30,31 @@ public final class Day06: Solution, Sendable {
     public static func algorithm(part: PuzzlePart) -> String? {
         part == .one
             ? """
-            **Flood the grid from its four corners at once; the middle is where the four floods \
-            meet at the same distance.**
+            **The middle light is equally far from all four corners.**
 
-            • **Parse** the manual into a compact adjacency list (CSR): each light's wires, both \
-            ways, with the light IDs renumbered 0..<n.
-            • **One threadgroup runs four breadth-first searches** (`day06_flood`). It first \
-            finds the corners (the lights with two wires), then expands every search one ring \
-            per round, with threadgroup barriers between rounds.
-            • A light (r, c) in an n×n grid is r + c, r + (n−1−c), … wires from the corners; only \
-            the middle has all four equal, so each thread checks its lights and the match \
-            writes its ID.
+            • **Find the four corners.** Record each wire in both directions. The corners are \
+            the only lights connected to exactly two neighbors.
+            • **Count wires from each corner.** A breadth-first search reaches lights one wire \
+            farther away each round. In an n×n grid the middle is n−1 wires from every corner.
+            • **Run the searches together.** One GPU threadgroup (`day06_flood`) scans all n² \
+            lights each round. When the searches finish, it returns the ID of the light whose \
+            four distances agree.
 
-            Cost: O(lights) per search, four searches, about n rounds.
+            The farthest corner is 2(n−1) wires away. Including the final round that reaches \
+            no new lights, 2n−1 scans take Θ(n³) light checks and Θ(n²) storage.
             """
             : """
-            **Give every light a row and column, then try the grid's eight orientations against \
+            **Use two corners to give the four lights grid coordinates, then fit the grid to \
             the three anchor lights.**
 
-            • **The same flood** (`day06_flood`) gives each light its distance from every corner, \
-            and notes where lights 1, 2, 3 and 2026 are.
-            • **Coordinates from two corners** (`day06_orient`, one thread): with corner A at \
-            (0, 0) and its neighbor corner B at (0, n−1), a light a wires from A and b from B \
-            sits at row (a + b − (n−1)) / 2, column (a − b + (n−1)) / 2.
-            • **Eight orientations** (swap the axes or not, mirror each axis or not): anchors 1 \
-            and 2 fix the spacing and the offset, anchor 3 checks them. The one that fits \
-            places light 2026.
+            • **Find the row and column.** In an n×n grid, put two adjacent corners at (0, 0) \
+            and (0, n−1). A light a wires from the first and b from the second sits at \
+            row (a + b − (n−1)) / 2, column (a − b + (n−1)) / 2.
+            • **Try all eight rotations and reflections.** Lights 1 and 2 fix the spacing and \
+            offset. Light 3 checks the fit. Apply the same transform to light 2026.
 
-            Cost: the flood, then 8 × 4 lights on one thread.
+            The GPU repeats part 1's Θ(n³) light checks (`day06_flood`). Then one thread \
+            (`day06_orient`) checks just four lights in eight orientations.
             """
     }
 

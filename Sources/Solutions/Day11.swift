@@ -4,13 +4,17 @@ import Metal
 
 /// Day 11 — Sprawling Warehouse (https://adventofcode.com/2026/day/11)
 ///
-/// A program of `acc = acc + X` and `acc = X - acc` lines, each optionally guarded by
-/// `if acc < Y` or `if acc > Y`. Part 1 runs it on 2026; part 2 counts the location IDs from which
-/// it ends at 2026.
+/// Run the warehouse program starting at 2026. Then count how many integer starting values
+/// would make the program finish at 2026.
 ///
-/// Part 2 folds about 10^14 values onto a few thousand, so it neither tries location IDs nor runs
-/// the program backwards. `day11_count_locations` carries the number of location IDs per accumulator value
-/// through the program: a step function that gains at most two steps per instruction.
+/// Once two inputs reach the same accumulator value, they stay together. Track how many
+/// inputs reach each value. Initially every integer has count one. Adding X shifts a range
+/// of counts, and subtracting the accumulator from X reverses it. Where ranges overlap,
+/// add their counts.
+///
+/// One GPU thread executes the program. Part 1 keeps a single value (`day11_run`). Part 2
+/// stores only the points where the count changes (`day11_count_locations`). Each condition
+/// introduces at most two such points.
 public final class Day11: Solution, Sendable {
     public static let id = PuzzleID.day(11)
     public static let title = "Sprawling Warehouse"
@@ -32,19 +36,20 @@ public final class Day11: Solution, Sendable {
     public static func algorithm(part: PuzzlePart) -> String? {
         guard part == .two else {
             return """
-                **Run the program.** Every instruction needs the result of the one before, so one GPU \
-                thread (`day11_run`) executes them in order, in 64-bit arithmetic.
+                **Start at 2026 and run the program in order.** Each instruction checks the current \
+                accumulator before changing it, so one GPU thread (`day11_run`) executes the \
+                program using 64-bit integers.
                 """
         }
 
         return """
-            **Count location IDs by where the program has taken them, all at once.**
+            **Count the starting IDs that finish at 2026.**
 
             • **count(y)** is how many location IDs have the accumulator at y. Before the first \
             instruction it is 1 everywhere.
-            • **It stays a step function.** A condition cuts it in two; the half that meets the \
-            condition is shifted (`acc + X`) or mirrored (`X - acc`), and the halves are added up. \
-            That makes at most two new steps per instruction.
+            • **It stays a step function.** A condition splits the number line in two. Shift \
+            (`acc + X`) or mirror (`X - acc`) the half that meets the condition, then add counts \
+            where the halves overlap. Only the two ends of the cut can add new steps.
             • **One GPU thread** (`day11_count_locations`) keeps only the steps, and reads off count(2026) \
             at the end.
 

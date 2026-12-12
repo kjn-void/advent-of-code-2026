@@ -4,10 +4,13 @@ import Metal
 
 /// Day 1 — Dusty Shed (https://adventofcode.com/2026/day/1)
 ///
-/// Multiply the three IDs that occur most often (part 1) and least often (part 2). The IDs are
-/// parsed straight into a shared GPU buffer and counted with one atomic increment per ID into a
-/// histogram indexed by ID. A top-k reduction on the GPU then shrinks the histogram to its best
-/// four (count, ID) pairs, and one GPU thread checks for a tie and multiplies the top three.
+/// Multiply the three most common IDs in part 1 and the three least common IDs in part 2.
+///
+/// Both parts use the same frequency table. Keep four candidates per group so the fourth
+/// can reveal a tie for third place. Any ID ranked lower in its group also ranks lower overall.
+///
+/// GPU threads count occurrences in `counts[id]`, then repeatedly merge groups of candidates
+/// until four remain. One thread checks for a tie and multiplies the first three IDs.
 public final class Day01: Solution, Sendable {
     public static let id = PuzzleID.day(1)
     public static let title = "Dusty Shed"
@@ -42,20 +45,17 @@ public final class Day01: Solution, Sendable {
         return """
             **Find the three \(pick) common IDs and multiply them.**
 
-            • **Parse** the IDs straight into a shared GPU buffer (no intermediate Swift array).
-            • **Histogram on the GPU:** `day01_histogram` runs one thread per ID, and each does a \
-            single `atomic_fetch_add` on `counts[id]`. The table is indexed by the ID itself, so \
-            there is no hashing and no sorting.
-            • **Top four on the GPU:** `day01_rank` gives every SIMD-group of 32 entries to \
-            four rounds of `simd_max`, keeping its best four (count, ID) pairs. Each pass \
-            shrinks the list eightfold; passes repeat until four are left.
-            • **Answer on the GPU:** `day01_answer` (one thread) rejects a tie for third place \
-            (the fourth pair has the third one's count: the answer would be ambiguous) and \
-            multiplies the three IDs.
+            Why keep four? If the third and fourth counts match, the answer is ambiguous. \
+            An ID outside its group's best four cannot make the final four.
 
-            Cost: O(lines) for the histogram, then O(largest ID) for the reduction, all of it \
-            parallel. The counting is done once in `init`; \(part == .one ? "part 2 reuses the same histogram" : "part 1 used the same histogram"), \
-            ranking it by the \(part == .one ? "lowest" : "highest") counts instead.
+            • **Count.** One GPU thread per input line increments `counts[id]` atomically \
+            (`day01_histogram`). Both parts reuse these counts and ignore IDs that never occur.
+            • **Rank.** Each SIMD-group keeps its best four (count, ID) pairs (`day01_rank`). \
+            Repeat on the survivors until four remain.
+            • **Multiply.** One thread checks for a tie and multiplies the three winning IDs \
+            (`day01_answer`).
+
+            Counting takes O(lines) work. Ranking takes O(largest ID) work.
             """
     }
 

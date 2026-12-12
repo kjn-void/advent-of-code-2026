@@ -4,8 +4,11 @@ import Metal
 
 /// Day __N__ — __TITLE__ (https://adventofcode.com/2026/day/__N__)
 ///
-/// Template skeleton: parses every integer of the input into a flat GPU buffer and sums them on
-/// the GPU. Replace parsing, kernels and visualization with the real thing.
+/// Replace this example with the puzzle's goal, the key observation and the algorithm.
+/// Explain how the GPU divides the work last.
+///
+/// This example sums the input integers. Addition works in any order, so each GPU thread
+/// reads one number and adds it to the shared total with an atomic operation.
 ///
 /// The rule (checked by scripts/gpu-lint.py in `scripts/lint.sh`): `init` parses the input into
 /// GPU-friendly buffers; `part1()` / `part2()` dispatch kernels that compute the whole answer and

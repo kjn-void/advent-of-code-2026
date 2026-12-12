@@ -56,7 +56,7 @@ typedef struct Day07Result {
     uint32_t found;      // 1 if the target's position could be worked out
     uint32_t conflicts;  // rules that disagree with the positions found
     uint32_t inexact;    // midpoints that are not whole numbers
-    uint32_t overflow;   // 1 if the sparse entry pool filled up (caller retries with a larger pool)
+    uint32_t overflow;   // Kernel capacity exceeded. The solver tries the large kernel, the replay grows its pool.
 } Day07Result;
 
 AOC_ASSERT_SIZE(Day07Result, 24);

@@ -4,11 +4,15 @@ import Metal
 
 /// Day 3 — Foggy Forest (https://adventofcode.com/2026/day/3)
 ///
-/// Count squares with a tree on all four corners: grid-aligned ones in part 1, at any rotation in
-/// part 2. Two trees fix a square once you say which edge they are, so the GPU tries every pair of
-/// trees as the one edge that points right and not up, and looks the other two corners up in a
-/// byte grid (`day03_all_squares`). Part 1 only needs horizontal edges, so one thread per tree walks the
-/// later trees on its row and checks the two corners straight above (`day03_aligned_squares`).
+/// Count squares with a tree at every corner. Part 1 counts grid-aligned squares. Part 2
+/// includes tilted squares.
+///
+/// Walk around a square counterclockwise on the map. Exactly one edge goes right and either
+/// stays level or goes down. In part 1 this is the bottom edge. Turn that edge a quarter turn
+/// counterclockwise and add the resulting vector to both endpoints to find the other corners.
+///
+/// The GPU checks for trees at those corners in a byte grid. Part 1 assigns one thread to each
+/// bottom-left tree (`day03_aligned_squares`). Part 2 assigns one to each pair (`day03_all_squares`).
 public final class Day03: Solution {
     public static let id = PuzzleID.day(3)
     public static let title = "Foggy Forest"
@@ -16,19 +20,12 @@ public final class Day03: Solution {
     public static let exampleInput: String? = "#.#.#\n.....\n#.#.#\n.....\n#.#.#"
 
     public static func algorithm(part: PuzzlePart) -> String? {
-        let edge = """
-            A square is fixed by one of its edges, so try every pair of trees as an edge and look \
-            the other two corners up. Each square has four edges; to count it once, only the edge \
-            that points right and not up counts (`dx > 0, dy >= 0`). With the trees in reading \
-            order that is any later tree, except one straight below.
-            """
-
-        return part == .one
+        part == .one
             ? """
             **Try every pair of trees on the same row as the bottom edge of a square.**
 
-            \(edge) Grid-aligned squares only need the horizontal edge: \
-            the other two corners are straight above, the same distance up as the edge is long.
+            If the two trees are `s` columns apart, look for a tree exactly `s` rows above each \
+            of them. Every grid-aligned square has just one bottom edge, so it counts once.
 
             • **Parse** the map into a byte grid (1 for a tree) and a list of tree positions, \
             both shared GPU buffers.
@@ -37,14 +34,17 @@ public final class Day03: Solution {
             • **Reduce:** `simd_sum` adds up the squares in each SIMD-group, and one 64-bit \
             atomic add per group gives the total.
 
-            Cost: O(trees · width) checks, each O(1) and all of them parallel.
+            Cost: O(trees · width) checks, with each starting tree handled in parallel.
             """
             : """
-            **Try every pair of trees as an edge of a square, at any angle.**
+            **Count each square once, even when it is tilted.**
 
-            \(edge) For an edge `v = (dx, dy)` from tree `p` to tree `q`, \
-            turning it a quarter gives `w = (dy, −dx)`, and the other corners are `q + w` and \
-            `p + w`.
+            Walking counterclockwise around a square, exactly one edge goes right and either \
+            stays level or goes down. From each tree `p`, try only trees `q` later in reading \
+            order and strictly to its right (`dx > 0, dy >= 0`).
+
+            Rows increase downward, so a quarter turn counterclockwise takes `(dx, dy)` to \
+            `(dy, −dx)`. Add that offset to both trees to find the other two corners.
 
             • **One GPU thread per pair of trees** (`day03_all_squares`) checks the two corners in \
             the byte grid, and a SIMD-group sum plus one 64-bit atomic add per group counts the \

@@ -25,7 +25,7 @@
 #define DAY12_MAX_TYPES 256u
 
 /// `Day12Result.status` bits.
-#define DAY12_SIDE_DOOR 1u  ///< A door off the middle of a block's side leads somewhere.
+#define DAY12_SIDE_DOOR 1u  ///< An off-center entrance reaches another exterior door.
 #define DAY12_NO_PATH   2u  ///< The front door does not reach the receiving department.
 
 typedef struct Day12Params {
