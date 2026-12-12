@@ -10,6 +10,10 @@ while read -r _ tip _ base; do
 done
 $updates || exit 0
 
+# Apple's Git launcher adds host headers and libraries under /usr/local. Metal targets a
+# different platform. Let xcrun choose the search paths for each compiler.
+unset CPATH LIBRARY_PATH SDKROOT
+
 # Git has consumed the ref list. Run the normal checks once for the local checkout.
 scripts/lint.sh --fast
 log=$(mktemp)
