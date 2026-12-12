@@ -37,3 +37,24 @@ description: Rules for committing and pushing in this repository (github.com/kjn
 
 - Remote `origin` is `https://github.com/kjn-void/advent-of-code-2026`, default branch `main`.
 - Commit or push only when the user asks. Never force-push `main`.
+
+## After pushing: check CI
+
+A push isn't done until CI is green. Everything passing on this Mac proves little: CI builds and
+tests on macOS 26 with GitHub's virtual GPU, whose older Metal compiler rejects code that newer
+ones accept.
+
+1. Find the run for the pushed commit. It can take a few seconds to show up, so retry while the
+   answer is empty:
+   `gh run list --workflow CI --commit "$(git rev-parse HEAD)" --json databaseId -q '.[0].databaseId'`
+2. Wait for it, in the background (it takes 2 to 5 minutes, more when runners are scarce):
+   `gh run watch <id> --exit-status --interval 20 > /dev/null`
+3. Check how it ended: `gh run view <id> --json conclusion,url`.
+   - `success`: tell the user CI is green.
+   - `failure`: read `gh run view <id> --log-failed`, then tell the user what failed and why. The
+     first failing test matters most: one crashing pipeline can take unrelated tests down with it.
+     Fix it, but push the fix only when the user asks.
+   - `cancelled`: a newer push replaced the run. Check that push's run instead.
+
+If `gh` isn't logged in, say so and ask the user to run `gh auth login`. Never report a push as
+finished with its CI result unknown; say that it is unknown.
