@@ -12,12 +12,18 @@ the current solver.
 
 ## Keep the machine awake
 
-Every benchmark command runs under `caffeinate -i`. A Mac that idles into sleep mid-run produces
+Every benchmark command runs under `caffeinate`. A Mac that idles into sleep mid-run produces
 garbage or nothing.
 
-- **The M6 (`ssh m6`) goes to sleep without it.** Wrap every command run there, builds included,
-  in `caffeinate -i`, or before a longer session start a time-limited guard:
-  `ssh m6 'nohup caffeinate -i -t 2700 >/dev/null 2>&1 &'` (45 minutes; it exits by itself).
+- **The M6 (`ssh m6`) must be fully awake, not just answering.** Over SSH it is often only in a
+  *dark wake*: `caffeinate -i` doesn't keep it from going back to sleep between commands, and the
+  GPU runs slower (day 12 took up to 20 % longer). Start a time-limited guard before anything else:
+  `ssh m6 'nohup caffeinate -u -s -i -t 2700 >/dev/null 2>&1 &'` (45 minutes; it exits by itself).
+  `-u` wakes it fully and turns the display on, `-s` keeps it from sleeping at all on AC power.
+  Without `-t`, `-u` only lasts 5 seconds.
+- Check that it worked: `ssh m6 'pmset -g assertions | head -9'` must show `UserIsActive 1` and
+  `PreventSystemSleep 1`.
+- Wrap the M6 commands themselves, builds included, in `caffeinate -s -i`.
 - Locally: `caffeinate -i "$BIN" --bench …`.
 
 ## Procedure
@@ -33,6 +39,8 @@ garbage or nothing.
    `caffeinate -i "$BIN" --bench --markdown <scratch>/dayNN.md N`. Each file holds the day's
    single-run row first and its stream row second.
 5. **Run the control again.** If it moved by more than about 10 %, the run was disturbed: redo it.
+   A steady control doesn't prove the day itself was: if two runs of the day differ by more than
+   about 10 %, find out why before recording either.
 6. **Update README.md**: replace or add the rows in that machine's two tables, in day order, and
    keep the note under the machine heading true (it lists rows that are stale or missing).
 
@@ -53,8 +61,8 @@ git log --format='%h %ad %s' --date=iso -- Sources/Solutions/Day09.swift Sources
 - Puzzle inputs are gitignored, so the M6 may lack new days. Copy them from this Mac:
   `scp input/2026/dayNN.txt m6:repos/advent-of-code-2026/input/2026/`. Never copy or write the
   AoC session cookie.
-- Build and benchmark on the M6 (under `caffeinate -i`), bring the Markdown files back with `scp`,
-  and edit README.md here, not on the M6.
+- Build and benchmark on the M6 (with the guard running, under `caffeinate -s -i`), bring the
+  Markdown files back with `scp`, and edit README.md here, not on the M6.
 
 ## Committing
 
