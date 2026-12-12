@@ -331,6 +331,7 @@ work `init` does.
 
 Each phase gets an untimed warm-up and then repeats until its time budget (default 500 ms) is
 spent, at least 5 times. Medians are reported; Iterations is the smallest sample count in the row.
+Day 12 has no part 2, so its columns are empty and the whole puzzle is part 1 alone.
 
 ```bash
 make bench P=all                 # tables on stdout

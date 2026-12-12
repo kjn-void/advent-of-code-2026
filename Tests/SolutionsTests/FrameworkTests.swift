@@ -182,6 +182,31 @@ struct FrameworkGPUTests {
         #expect(Benchmark.markdown([result]).contains("## Single run"))
     }
 
+    /// Day 12 has no part 2: its columns stay empty, and don't count as zero iterations.
+    @Test func benchmarkSkipsAMissingPartTwo() throws {
+        var options = Benchmark.Options()
+
+        options.budget = .milliseconds(1)
+        options.minIterations = 2
+        options.maxIterations = 2
+
+        let result = try Benchmark.run(
+            Day12.self,
+            input: Input(Day12.exampleInput!),
+            gpu: .shared,
+            options: options
+        )
+
+        let rows = Benchmark.markdown([result]).split(separator: "\n")
+            .filter { $0.contains("Day 12") }
+
+        #expect(result.single.part2.iterations == 0)
+        #expect(result.stream.part2.iterations == 0)
+        #expect(result.single.both.iterations == 2)
+        #expect(rows.count == 2)
+        #expect(rows.allSatisfy { $0.contains("| - | - |") && $0.hasSuffix("| 2 |") })
+    }
+
     @Test @MainActor func rendererSnapshotsScenesIncludingEmptyInput() throws {
         let renderer = try Renderer(gpu: .shared)
 

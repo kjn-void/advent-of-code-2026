@@ -14,6 +14,8 @@ import Foundation
 /// until `budget` is spent (bounded by `minIterations`...`maxIterations`). Every phase also
 /// records the GPU execution time reported by Metal for the command buffers it submitted. In a
 /// single run that includes any GPU work `init` does.
+///
+/// A puzzle without a part 2 has no samples for it, and its whole-puzzle phases run part 1 alone.
 public enum Benchmark {
     public struct Stats: Sendable {
         public let iterations: Int
@@ -22,6 +24,9 @@ public enum Benchmark {
         public let mean: Duration
         /// Mean GPU execution time per iteration (zero if the phase never touched the GPU).
         public let gpuMean: Duration
+
+        /// A phase that wasn't run.
+        static let skipped = Self(samples: [], gpuTotal: .zero)
 
         init(samples: [Duration], gpuTotal: Duration) {
             let sorted = samples.sorted()
@@ -73,17 +78,24 @@ public enum Benchmark {
         gpu: GPU,
         options: Options = Options()
     ) throws -> Result {
+        let hasPart2 = try hasPart2(type.init(input: input, gpu: gpu))
+
         // The fresh instance is a local of the timed closure, so its buffers are freed inside
         // the measurement.
         let single = SingleRun(
             parse: try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu) },
             part1: try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu).part1() },
-            part2: try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu).part2() },
+            part2: hasPart2
+                ? try measure(gpu, options) { _ = try type.init(input: input, gpu: gpu).part2() }
+                : .skipped,
             both: try measure(gpu, options) {
                 let fresh = try type.init(input: input, gpu: gpu)
 
                 _ = try fresh.part1()
-                _ = try fresh.part2()
+
+                if hasPart2 {
+                    _ = try fresh.part2()
+                }
             }
         )
 
@@ -91,14 +103,27 @@ public enum Benchmark {
 
         let stream = Stream(
             part1: try measure(gpu, options) { _ = try solution.part1() },
-            part2: try measure(gpu, options) { _ = try solution.part2() },
+            part2: hasPart2 ? try measure(gpu, options) { _ = try solution.part2() } : .skipped,
             both: try measure(gpu, options) {
                 _ = try solution.part1()
-                _ = try solution.part2()
+
+                if hasPart2 {
+                    _ = try solution.part2()
+                }
             }
         )
 
         return Result(id: type.id, title: type.title, single: single, stream: stream)
+    }
+
+    /// False for day 12: its second star is awarded for all the others.
+    private static func hasPart2(_ solution: any Solution) throws -> Bool {
+        do {
+            _ = try solution.part2()
+            return true
+        } catch SolutionError.notImplemented {
+            return false
+        }
     }
 
     /// Warm-up run, then timed runs until `options.budget` is spent (within the iteration bounds).
@@ -143,9 +168,13 @@ public enum Benchmark {
         "Puzzle", "Part 1", "Part 1 GPU", "Part 2", "Part 2 GPU", "Both", "Iterations",
     ]
 
+    private static func fewestIterations(_ phases: [Stats]) -> Int {
+        phases.map(\.iterations).filter { $0 > 0 }.min() ?? 0
+    }
+
     static func singleRow(_ result: Result) -> [String] {
         let run = result.single
-        let fewest = [run.parse, run.part1, run.part2, run.both].map(\.iterations).min() ?? 0
+        let fewest = fewestIterations([run.parse, run.part1, run.part2, run.both])
 
         return [
             result.id.description,
@@ -158,7 +187,7 @@ public enum Benchmark {
 
     static func streamRow(_ result: Result) -> [String] {
         let stream = result.stream
-        let fewest = [stream.part1, stream.part2, stream.both].map(\.iterations).min() ?? 0
+        let fewest = fewestIterations([stream.part1, stream.part2, stream.both])
 
         return [
             result.id.description,
