@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Cyclomatic complexity gate: no Swift or Metal/C function may exceed complexity 10.
 
-Computes standard McCabe cyclomatic complexity for every function/method/initializer in:
-  - Sources/**/*.swift, Tests/**/*.swift, Plugins/**/*.swift, Package.swift
+Computes McCabe cyclomatic complexity for functions, methods, initializers and Swift accessors in:
+  - Sources/**/*.swift, Tests/**/*.swift, Plugins/**/*.swift, scripts/**/*.swift, Package.swift
   - Sources/**/*.metal, Sources/**/*.h
 
 Definition (per function, with nested Swift functions scored independently):
@@ -36,6 +36,12 @@ METAL_FUNC_SKIP = frozenset({"if", "for", "while", "switch", "catch", "sizeof", 
 METAL_CONTAINER = re.compile(r"\b(?:struct|enum|union|class)\b")
 SWIFT_DECL = re.compile(
     r"\b(func\s+(?:`[^`]+`|[A-Za-z_]\w*|(?:[+\-*/=!<>&|^~%.?]+))|init[?!]?|deinit|subscript)\b"
+)
+# A computed property has an explicit type and no initializer. Do not let a stored
+# property with no initializer claim the body of the next declaration.
+SWIFT_PROPERTY = re.compile(r"\bvar\s+(`[^`\n]+`|\w+)\s*:\s*[^;={}\n]+\s*\{")
+SWIFT_ACCESSOR = re.compile(
+    r"\s*(?:(?:nonmutating|mutating)\s+)?(get|set)\b\s*(?:\(\w+\)\s*)?(?:async\s+)?(?:throws\s*)?\{"
 )
 PREPROC_LINE = re.compile(r"^[ \t]*#[^\n]*", re.MULTILINE)
 
@@ -310,9 +316,34 @@ def find_swift_body(code: str, decl_end: int, is_deinit: bool) -> tuple[int, int
     return None
 
 
+def swift_properties(code: str) -> list[tuple[int, int, int, str]]:
+    """Score shorthand getters directly and explicit get/set bodies independently."""
+    declarations = []
+    for match in SWIFT_PROPERTY.finditer(code):
+        opening = match.end() - 1
+        closing = matching_delim(code, opening, "{", "}")
+        if closing < 0:
+            continue
+        name = f"var {match.group(1)}"
+        accessor = SWIFT_ACCESSOR.match(code, opening + 1)
+        if not accessor:
+            # A protocol's `{ get set }` has no implementation to score.
+            if not re.fullmatch(r"\s*get(?:\s+set)?\s*", code[opening + 1 : closing]):
+                declarations.append((match.start(), opening, closing, name))
+            continue
+        while accessor:
+            start = accessor.end() - 1
+            end = matching_delim(code, start, "{", "}")
+            if end < 0 or end > closing:
+                break
+            declarations.append((accessor.start(1), start, end, f"{name}.{accessor.group(1)}"))
+            accessor = SWIFT_ACCESSOR.match(code, end + 1)
+    return declarations
+
+
 def scan_swift_file(path: Path, text: str) -> list[Finding]:
     code = blank_swift(text)
-    decls: list[tuple[int, int, int, str]] = []  # (decl_start, body_open, body_close, name)
+    decls = swift_properties(code)  # (decl_start, body_open, body_close, name)
 
     for match in SWIFT_DECL.finditer(code):
         # Skip member calls like `.init(` or `Self.init(` or `foo.subscript`.
@@ -361,7 +392,7 @@ def collect_files(explicit: list[str]) -> list[Path]:
     if explicit:
         return [Path(p).resolve() for p in explicit]
     files: list[Path] = []
-    for folder in ("Sources", "Tests", "Plugins"):
+    for folder in ("Sources", "Tests", "Plugins", "scripts"):
         root = ROOT / folder
         if root.exists():
             files.extend(sorted(root.rglob("*.swift")))
@@ -414,8 +445,19 @@ def self_test() -> None:
     protocol P {
         func req(x: Int) -> Int
         init?(raw: String)
+        var required: Int { get set }
     }
     struct S {
+        var stored: Int
+        var initialized: Int = { if flag { return 1 }; return 0 }()
+        var body: some View {
+            func label() -> String { flag ? "a" : "b" }
+            if flag { Text(label()) }
+        }
+        var value: Int {
+            mutating get { stored > 0 ? stored : 0 }
+            set(next) { if next > 0 && next != stored { stored = next } }
+        }
         func helper(for key: Int) -> Int { key }
         func outer(_ x: Int?) -> Int {
             func inner(_ y: Int) -> Int {
@@ -432,13 +474,24 @@ def self_test() -> None:
     }
     """
     s_res = {f.name: f.complexity for f in scan_swift_file(Path("test.swift"), swift_sample)}
-    assert s_res == {"func helper": 1, "func outer": 5, "func inner": 2}, f"swift self-test mismatch: {s_res}"
+    assert s_res == {
+        "var body": 2,
+        "func label": 2,
+        "var value.get": 2,
+        "var value.set": 3,
+        "func helper": 1,
+        "func outer": 5,
+        "func inner": 2,
+    }, f"swift self-test mismatch: {s_res}"
 
     # Boundary check: 9 ifs -> CC 10 (ok), 10 ifs -> CC 11 (violation)
     nine = "void ok(int x) {\n" + "".join(f"if (x == {i}) return;\n" for i in range(9)) + "}\n"
     ten = "void bad(int x) {\n" + "".join(f"if (x == {i}) return;\n" for i in range(10)) + "}\n"
     assert scan_metal_file(Path("b.metal"), nine)[0].complexity == 10
     assert scan_metal_file(Path("b.metal"), ten)[0].complexity == 11
+    for count in (9, 10):
+        getter = "var score: Int {\n" + "if flag { return 1 }\n" * count + "return 0\n}"
+        assert scan_swift_file(Path("b.swift"), getter)[0].complexity == count + 1
     print("complexity-lint: self-test passed")
 
 

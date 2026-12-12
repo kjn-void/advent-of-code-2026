@@ -5,6 +5,7 @@ included:
   - Sources
   - Tests
   - Plugins
+  - scripts
   - Package.swift
 excluded:
   - .build

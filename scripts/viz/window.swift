@@ -26,17 +26,23 @@ struct Window {
 
 func windows(of pid: Int32) -> [Window] {
     let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+
     return all.compactMap { info in
         guard (info[kCGWindowOwnerPID as String] as? Int).map(Int32.init) == pid,
             let id = info[kCGWindowNumber as String] as? Int
-        else { return nil }
+        else {
+            return nil
+        }
+
         let boundsInfo = info[kCGWindowBounds as String] as? [String: Any] ?? [:]
         let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary) ?? .zero
+
         return Window(
             id: id,
             layer: info[kCGWindowLayer as String] as? Int ?? -1,
             onScreen: info[kCGWindowIsOnscreen as String] as? Bool ?? false,
-            bounds: bounds)
+            bounds: bounds
+        )
     }
 }
 
@@ -49,49 +55,75 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
 
 let usage = "usage: window list <pid> | wait <pid> [seconds] | capture <pid> <out.png>"
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 2, let pid = Int32(args[1]) else { fail(usage, code: 2) }
+
+guard args.count >= 2, let pid = Int32(args[1]) else {
+    fail(usage, code: 2)
+}
 
 switch args[0] {
 case "list":
     let owned = windows(of: pid)
-    for window in owned { print(window.summary) }
-    print("\(owned.count) window(s) owned by pid \(pid)\(isAlive(pid) ? "" : " (process is not running)")")
+
+    for window in owned {
+        print(window.summary)
+    }
+
+    print(
+        "\(owned.count) window(s) owned by pid \(pid)\(isAlive(pid) ? "" : " (process is not running)")"
+    )
 
 case "wait":
     let timeout = args.count > 2 ? Double(args[2]) ?? 20 : 20
     let deadline = Date.now.addingTimeInterval(timeout)
+
     while Date.now < deadline {
         if let window = windows(of: pid).first(where: \.isContent) {
             print(window.summary)
             exit(0)
         }
-        if !isAlive(pid) { fail("pid \(pid) exited before opening a window (see its log)", code: 3) }
+
+        if !isAlive(pid) {
+            fail("pid \(pid) exited before opening a window (see its log)", code: 3)
+        }
+
         Thread.sleep(forTimeInterval: 0.25)
     }
+
     let owned = windows(of: pid)
+
     fail(
         "no content window after \(Int(timeout)) s; pid \(pid) owns \(owned.count) window(s):\n"
             + owned.map { "  \($0.summary)" }.joined(separator: "\n")
-            + "\n  (0 windows: inside an agent sandbox, or AppKit never opened one; try `sample \(pid) 1`)")
+            + "\n  (0 windows: inside an agent sandbox, or AppKit never opened one; try `sample \(pid) 1`)"
+    )
 
 case "capture":
-    guard args.count == 3 else { fail(usage, code: 2) }
+    guard args.count == 3 else {
+        fail(usage, code: 2)
+    }
+
     let out = args[2]
+
     guard let window = windows(of: pid).first(where: \.isContent) else {
         fail("pid \(pid) has no on-screen content window (run `window list \(pid)`)")
     }
+
     try? FileManager.default.removeItem(atPath: out)
     let task = Process()
+
     task.executableURL = URL(filePath: "/usr/sbin/screencapture")
     task.arguments = ["-x", "-o", "-l", "\(window.id)", out]  // -l: this window only
     try task.run()
     task.waitUntilExit()
-    let size = (try? FileManager.default.attributesOfItem(atPath: out)[.size] as? Int) ?? nil
+    let size = try? FileManager.default.attributesOfItem(atPath: out)[.size] as? Int
+
     guard task.terminationStatus == 0, let size, size > 0 else {
         fail(
             "screencapture of window \(window.id) failed: the hosting terminal probably lacks Screen Recording "
-                + "permission. Use offscreen snapshots instead: scripts/viz/frames.sh <puzzle> <pos>...")
+                + "permission. Use offscreen snapshots instead: scripts/viz/frames.sh <puzzle> <pos>..."
+        )
     }
+
     print("\(out): window \(window.summary)")
 
 default:

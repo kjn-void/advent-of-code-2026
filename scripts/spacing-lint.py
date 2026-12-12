@@ -373,7 +373,7 @@ def collect_files(explicit: list[str]) -> list[Path]:
     if explicit:
         return [Path(p).resolve() for p in explicit]
     files = [ROOT / "Package.swift"]
-    for folder in ("Sources", "Tests", "Plugins", "templates"):
+    for folder in ("Sources", "Tests", "Plugins", "scripts", "templates"):
         for pattern in ("*.swift", "*.metal", "*.h", "*.template"):
             files.extend(sorted((ROOT / folder).rglob(pattern)))
     return files

@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 check=false
 [[ "${1:-}" == "--check" ]] && check=true
 
-swift_files=$(find Sources Tests Plugins Package.swift -name '*.swift' -not -path '*/.build/*')
+swift_files=$(find Sources Tests Plugins scripts Package.swift -name '*.swift' -not -path '*/.build/*')
 metal_files=$(find Sources -name '*.metal' -o -name '*.h' | grep -v '/.build/')
 
 if $check; then
