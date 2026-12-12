@@ -4,17 +4,16 @@ import Metal
 
 /// Day 5 — Rhythmic Factory (https://adventofcode.com/2026/day/5)
 ///
-/// A microwave display starts at 0, and each button rewrites it: append digits, multiply, divide,
-/// replace digits, show it in octal, or backspace. Part 1 sums every distinct number reachable in
-/// at most three presses; part 2 sums every screen reachable at all when the screen holds four
-/// digits and a press that would need a fifth does nothing.
+/// Add up the distinct numbers reachable from 0 on the microwave display. Part 1 allows up to
+/// three button presses. Part 2 allows any number of presses, but the display holds only four
+/// digits and ignores a press that would need a fifth.
 ///
-/// Every press sequence is independent, so one GPU thread plays each one from 0. A bitonic sort
-/// lines up equal results, and each thread adds its value only when it differs from the one before
-/// it. Up to 1,024 padded sequences that all happens in one threadgroup (`day05_play_sort_sum`);
-/// beyond that it takes `day05_play`, one `day05_sort` dispatch per step and `day05_sum_distinct`.
-/// Part 2 has only 10,000 screens, so one threadgroup floods them breadth first (`day05_flood`),
-/// with `visited` and frontier bitsets in threadgroup memory and barriers between the rounds.
+/// Different press sequences can reach the same number. For part 1, play every sequence and
+/// sort the results so each run of equal numbers contributes once. For part 2, the displayed
+/// number determines what each button does next. Search those 10,000 possible numbers breadth
+/// first, trying the buttons once per newly reached number.
+///
+/// The GPU runs one thread per sequence in part 1 and one threadgroup for the search in part 2.
 public final class Day05: Solution, Sendable {
     public static let id = PuzzleID.day(5)
     public static let title = "Rhythmic Factory"
@@ -23,39 +22,31 @@ public final class Day05: Solution, Sendable {
     public static func algorithm(part: PuzzlePart) -> String? {
         part == .one
             ? """
-            **Play every sequence of up to three presses at once, then add up the distinct \
-            results.**
+            **Different button sequences can produce the same number. Count it once.**
 
-            • **Parse** the buttons into a GPU buffer: kind, A and B (with their digit counts, \
-            so leading zeros survive).
-            • **One GPU thread per press sequence** (`day05_play_sort_sum` for ≤ 1,024 padded \
-            sequences, or `day05_play` + `day05_sort` + `day05_sum_distinct` for larger inputs): \
-            1 + n + n² + n³ sequences for n buttons, each played from 0 in 64 bits, flagging any \
-            value that would overflow.
-            • **Bitonic sort** (in threadgroup memory in one dispatch when it fits, else one \
-            dispatch per step in the same encoder) puts equal values next to each other.
-            • **Sum the distinct values:** a thread adds its value only if it differs from its \
-            left neighbor, low and high 32 bits into separate 64-bit sums so nothing overflows.
+            • **Play every sequence from 0.** With n buttons and up to three presses there are \
+            1 + n + n² + n³ sequences, including the empty one.
+            • **Sort the displayed numbers.** Equal values now sit together, so add a number \
+            only when it starts a new run.
 
-            Cost: O(n³) presses, then O(n³ log² n³) compare-exchanges, all parallel.
+            Each GPU thread plays one sequence. When the padded results fit in one threadgroup, \
+            `day05_play_sort_sum` also sorts and sums them. Larger inputs use `day05_play`, \
+            `day05_sort` and `day05_sum_distinct` for the same steps.
+
+            Playing the sequences takes O(n³) presses. The bitonic sort takes O(n³ log² n) \
+            comparisons.
             """
             : """
-            **Flood the 10,000 possible screens from 0.**
+            **The microwave has just 10,000 possible displays, even with unlimited presses.**
 
-            With at most four digits there are only 10,000 screens, so the question is which \
-            of them 0 can reach, with any number of presses. A press that would need a fifth \
-            digit does nothing, so it adds nothing new.
+            • **Start at 0.** Try each button on each newly reached number. A press that would \
+            need a fifth digit leaves the display alone.
+            • **Visit each number once.** The buttons always act the same way on a given number, \
+            however you got there. When a round finds no new numbers, sum the ones reached.
 
-            • **One threadgroup runs a breadth-first search** (`day05_flood`) with `visited` and \
-            frontier bitsets in on-chip threadgroup memory. Each round, every screen in the \
-            frontier presses every button in 32-bit registers and claims new screens with \
-            `atomic_fetch_or`. Threadgroup barriers separate the rounds, so the whole search is \
-            one dispatch.
-            • It stops after a round that claims nothing. Each thread then adds up its share \
-            of the reached screens, and a SIMD-group sum plus one atomic add per group gives \
-            the total.
-
-            Cost: every screen presses every button at most once: O(10,000 · n).
+            One GPU threadgroup runs this breadth-first search (`day05_flood`). It records the \
+            numbers already visited and those to explore next in bitsets. With n buttons, it \
+            tries at most 10,000 × n presses.
             """
     }
 
@@ -67,7 +58,7 @@ public final class Day05: Solution, Sendable {
     let sequenceCount: Int
     let paddedCount: Int
     private let values: GPUBuffer<UInt64>
-    private let result: GPUBuffer<UInt32>
+    private let result: GPUBuffer<Day05Result>
     let playPipeline: any MTLComputePipelineState
     private let playSortSumPipeline: any MTLComputePipelineState
     private let sortPipeline: any MTLComputePipelineState
@@ -94,11 +85,7 @@ public final class Day05: Solution, Sendable {
         paddedCount = 1 << (Int.bitWidth - (sequenceCount - 1).leadingZeroBitCount)
         values = gpu.buffer(uninitializedCount: paddedCount, of: UInt64.self, label: "values")
 
-        result = gpu.buffer(
-            count: MemoryLayout<Day05Result>.stride / 4,
-            of: UInt32.self,
-            label: "result"
-        )
+        result = gpu.buffer(count: 1, of: Day05Result.self, label: "result")
 
         playPipeline = try gpu.kernel("day05_play")
         playSortSumPipeline = try gpu.kernel("day05_play_sort_sum")
@@ -221,11 +208,17 @@ public final class Day05: Solution, Sendable {
             }
         }
 
-        guard result[4] == 0 else {
+        let sums = result[0]
+
+        guard sums.overflow == 0 else {
             throw SolutionError.malformedInput("a reachable value overflows 64 bits")
         }
 
-        return "\(UInt128(result.uint64(at: 0)) + UInt128(result.uint64(at: 2)) << 32)"
+        // The low halves can sum past 32 bits. Adding preserves that carry into the high sum.
+        let lowSum = UInt128(sums.lowSum)
+        let highSum = UInt128(sums.highSum)
+
+        return "\(lowSum + (highSum << 32))"
     }
 
     private func encodePlaySortSum(into encoder: ComputeEncoder, params: Day05Params) {
@@ -287,7 +280,8 @@ public final class Day05: Solution, Sendable {
             )
         }
 
-        return "\(result.uint64())"
+        // Even all four-digit screens together sum to only 49,995,000.
+        return "\(result[0].lowSum)"
     }
 }
 

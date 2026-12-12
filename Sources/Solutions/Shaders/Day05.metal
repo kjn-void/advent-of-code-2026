@@ -23,6 +23,12 @@ constant ulong kOverflow = 0xffffffffffffffffUL;
 /// Largest displayable value; `kOverflow` itself is reserved as the sentinel.
 constant ulong kMaxDisplay = kOverflow - 1;
 
+/// Split each value before adding so neither running sum can overflow 64 bits.
+void addDisplay(device Day05Result& result, ulong value) {
+    aoc::atomicAdd64(result.lowSum, value & 0xffffffff);
+    aoc::atomicAdd64(result.highSum, value >> 32);
+}
+
 /// Appends a decimal digit to `number`, or returns false when that leaves 64 bits (or hits `kOverflow`).
 bool appendDigit(thread ulong& number, ulong digit) {
     const ulong largestThatFits = (kMaxDisplay - digit) / 10;
@@ -352,8 +358,7 @@ uint pressScreen(uint screen, Day05Button button) {
 }
 
 ulong playSequence(uint tid, const device Day05Button* buttons, constant Day05Params& params,
-                   device atomic_uint* result) {
-    constexpr uint kOverflowFlagWord = 4;  // Day05Result.overflow
+                   device Day05Result& result) {
     uint firstOfLength = 0;
     uint sequencesOfLength = 1;
     uint length = 0;
@@ -369,7 +374,7 @@ ulong playSequence(uint tid, const device Day05Button* buttons, constant Day05Pa
 
     for (uint p = 0; p < length; ++p) {
         if (!press(display, buttons[buttonDigits % params.buttonCount])) {
-            atomic_store_explicit(result + kOverflowFlagWord, 1u, memory_order_relaxed);
+            atomic_store_explicit(&result.overflow, 1u, memory_order_relaxed);
             return kOverflow;
         }
 
@@ -445,7 +450,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 /// Inputs (from `Day05.part1` / `Day05Scene`):
 ///   buttons [buffer(0)]  `params.buttonCount` buttons parsed in `Day05.init`.
 ///   values  [buffer(1)]  `params.paddedCount` slots for the displayed values.
-///   result  [buffer(2)]  `Day05Result` as atomic words; word 4 is the overflow flag.
+///   result  [buffer(2)]  `Day05Result` with the overflow flag cleared.
 ///   params  [buffer(3)]  `Day05Params`.
 ///
 /// GPU computation:
@@ -455,10 +460,8 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 ///
 /// Output -> `day05_sort`: `values[sequence]`, kOverflow (and the flag) when a value left 64 bits.
 [[kernel]] void day05_play(const device Day05Button* buttons [[buffer(0)]], device ulong* values [[buffer(1)]],
-                           device atomic_uint* result [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
+                           device Day05Result& result [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
                            uint sequence [[thread_position_in_grid]]) {
-    constexpr uint kOverflowFlagWord = 4;  // Day05Result.overflow
-
     if (sequence >= params.paddedCount) {
         return;
     }
@@ -487,7 +490,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         const uint button = buttonDigits % params.buttonCount;
 
         if (!press(display, buttons[button])) {
-            atomic_store_explicit(result + kOverflowFlagWord, 1u, memory_order_relaxed);
+            atomic_store_explicit(&result.overflow, 1u, memory_order_relaxed);
             display = kOverflow;
             break;
         }
@@ -529,19 +532,16 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 
 /// Adds every distinct value once.
 ///
-/// Inputs: `values [buffer(0)]` sorted by `day05_sort`, `result [buffer(1)]` (atomic words of a
-/// zeroed `Day05Result`), `params [buffer(2)]`.
+/// Inputs: `values [buffer(0)]` sorted by `day05_sort`, `result [buffer(1)]` with zeroed sums
+/// and the overflow flag from `day05_play`, `params [buffer(2)]`.
 ///
 /// GPU computation:
 ///   Thread i adds `values[i]` when it differs from `values[i - 1]`, its low and high 32 bits
 ///   into separate 64-bit sums so neither can overflow.
 ///
-/// Output -> Final answer: the CPU reads `low + high << 32` (and throws on the overflow flag).
-[[kernel]] void day05_sum_distinct(const device ulong* values [[buffer(0)]], device atomic_uint* result [[buffer(1)]],
+/// Output -> Final answer: the CPU adds `lowSum + (highSum << 32)` in 128 bits and checks overflow.
+[[kernel]] void day05_sum_distinct(const device ulong* values [[buffer(0)]], device Day05Result& result [[buffer(1)]],
                                    constant Day05Params& params [[buffer(2)]], uint i [[thread_position_in_grid]]) {
-    constexpr uint kLowSumWord = 0;   // Day05Result.low
-    constexpr uint kHighSumWord = 2;  // Day05Result.high
-
     if (i >= params.sequenceCount) {
         return;
     }
@@ -554,8 +554,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         return;
     }
 
-    aoc::atomicAdd64(result + kLowSumWord, value & 0xffffffff);
-    aoc::atomicAdd64(result + kHighSumWord, value >> 32);
+    addDisplay(result, value);
 }
 
 /// Single-dispatch Part 1 when `params.paddedCount <= 1024`: plays, bitonic-sorts in threadgroup memory,
@@ -563,16 +562,14 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 ///
 /// Inputs (from `Day05.part1`):
 ///   buttons [buffer(0)]  `params.buttonCount` buttons parsed in `Day05.init`.
-///   result  [buffer(1)]  Zeroed `Day05Result` as atomic words.
+///   result  [buffer(1)]  Zeroed `Day05Result`.
 ///   params  [buffer(2)]  `Day05Params`.
 ///
-/// Output -> Final answer: CPU reads `low + high << 32` (and throws on the overflow flag).
+/// Output -> Final answer: the CPU adds `lowSum + (highSum << 32)` in 128 bits and checks overflow.
 [[kernel]] void day05_play_sort_sum(const device Day05Button* buttons [[buffer(0)]],
-                                    device atomic_uint* result [[buffer(1)]],
+                                    device Day05Result& result [[buffer(1)]],
                                     constant Day05Params& params [[buffer(2)]],
                                     uint tid [[thread_index_in_threadgroup]]) {
-    constexpr uint kLowSumWord = 0;   // Day05Result.low
-    constexpr uint kHighSumWord = 2;  // Day05Result.high
     threadgroup ulong values[1024];
 
     if (tid < params.sequenceCount) {
@@ -596,8 +593,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         return;
     }
 
-    aoc::atomicAdd64(result + kLowSumWord, value & 0xffffffff);
-    aoc::atomicAdd64(result + kHighSumWord, value >> 32);
+    addDisplay(result, value);
 }
 
 /// Part 2: every screen reachable in any number of presses, summed.
@@ -605,7 +601,7 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 /// Inputs (from `Day05.part2`):
 ///   buttons      [buffer(0)]  `params.buttonCount` buttons parsed in `Day05.init`.
 ///   reachedRound [buffer(1)]  DAY05_SCREEN zeroed words: 0 = not reached, else the round it was reached.
-///   total        [buffer(2)]  Zeroed `{lo, hi}` 64-bit accumulator.
+///   result       [buffer(2)]  Zeroed `Day05Result`. The total fits in the first 64-bit accumulator.
 ///   params       [buffer(3)]  `Day05Params` (only `buttons`).
 ///   reachedFrom  [buffer(4)]  DAY05_SCREEN slots: (screen, button) each reached screen was first reached
 ///                             from (for the visualization's press sequences; not read for the answer).
@@ -615,9 +611,9 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
 ///   (3.75 KB total) and expands every screen in the current frontier using 32-bit `pressScreen`,
 ///   writing `reachedRound` and `reachedFrom` to device memory only once when a screen is first claimed.
 ///
-/// Output -> Final answer: the CPU reads `total.uint64()`.
+/// Output -> Final answer: the CPU reads `Day05Result.lowSum`.
 [[kernel]] void day05_flood(const device Day05Button* buttons [[buffer(0)]], device uint* reachedRound [[buffer(1)]],
-                            device atomic_uint* total [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
+                            device Day05Result& result [[buffer(2)]], constant Day05Params& params [[buffer(3)]],
                             device uint2* reachedFrom [[buffer(4)]], uint tid [[thread_index_in_threadgroup]],
                             uint threads [[threads_per_threadgroup]]) {
     constexpr uint kFirstRound = 1;  // the screen starts on 0
@@ -673,5 +669,5 @@ uint sumReachedScreens(threadgroup atomic_uint* visited, uint tid, uint threads)
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 
-    aoc::reduceAdd64(sumReachedScreens(visited, tid, threads), total);
+    aoc::reduceAdd64(sumReachedScreens(visited, tid, threads), result.lowSum);
 }

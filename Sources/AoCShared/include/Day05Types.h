@@ -39,12 +39,21 @@ typedef struct Day05Params {
 
 AOC_ASSERT_SIZE(Day05Params, 20);
 
-/// What `day05_sum_distinct` leaves for the CPU: the sum of distinct values as two 64-bit halves
-/// ({lo, hi} 32-bit pairs for `aoc::atomicAdd64`), and whether any value overflowed.
+// Metal writes each sum as two atomic words, low word first. Swift reads the completed sum.
+#ifdef __METAL_VERSION__
+#include <metal_stdlib>
+typedef metal::atomic_uint Day05Accumulator[2];
+typedef metal::atomic_uint Day05Flag;
+#else
+typedef uint64_t Day05Accumulator;
+typedef uint32_t Day05Flag;
+#endif
+
+/// Part 1 adds lowSum + (highSum << 32) in 128 bits. Part 2 needs only lowSum.
 typedef struct Day05Result {
-    uint32_t low[2];   ///< Sum of the values' low 32 bits.
-    uint32_t high[2];  ///< Sum of the values' high 32 bits.
-    uint32_t overflow;
+    Day05Accumulator lowSum;   ///< Sum of the values' low 32 bits.
+    Day05Accumulator highSum;  ///< Sum of the values' high 32 bits.
+    Day05Flag overflow;        ///< A single display exceeded the supported range.
     uint32_t pad;
 } Day05Result;
 

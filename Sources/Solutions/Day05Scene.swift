@@ -250,7 +250,7 @@ final class Day05Scene: VisualizationScene {
         let buttonCount = solution.buttons.count
         // Part 1: every sequence's display, unsorted (part1() sorts its own copy).
         let values = gpu.buffer(count: solution.paddedCount, of: UInt64.self, label: "scene values")
-        let scratch = gpu.buffer(count: MemoryLayout<Day05Result>.stride / 4, of: UInt32.self)
+        let scratch = gpu.buffer(count: 1, of: Day05Result.self)
 
         let params = Day05Params(
             buttonCount: UInt32(buttonCount),
