@@ -28,8 +28,8 @@ public final class Day09: Solution, Sendable {
         ..........
         """
 
-    public static func algorithm(part: Int) -> String? {
-        part == 2
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .two
             ? """
             **The same narrowing, plus: never close a loop early.**
 

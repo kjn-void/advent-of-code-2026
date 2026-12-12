@@ -525,7 +525,7 @@ final class Day12Scene: VisualizationScene {
 
     // MARK: Captions
 
-    func caption(step: Int, part _: Int) -> String {
+    func caption(step: Int, part _: PuzzlePart) -> String {
         let moment = moment(at: Float(step) + 0.5)
         let link = replay.links[moment.root]
         let type = String(replay.schematic.names[link.type])

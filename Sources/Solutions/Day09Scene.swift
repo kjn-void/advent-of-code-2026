@@ -257,7 +257,7 @@ final class Day09Scene: VisualizationScene {
     let bounds: SceneBounds
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 0.96, distanceScale: 0.72) }
     var preferredStepsPerSecond: Double { 1.0 }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
 
     nonisolated let replay: Day09Replay
     nonisolated let timeline: Day09Timeline
@@ -494,17 +494,17 @@ final class Day09Scene: VisualizationScene {
         }
     }
 
-    func stepCount(part: Int) -> Int {
-        Int((part == 2 ? timeline.part2End : timeline.part1End).rounded(.up))
+    func stepCount(part: PuzzlePart) -> Int {
+        Int((part == .two ? timeline.part2End : timeline.part1End).rounded(.up))
     }
 
     func update(_ frame: FrameContext) throws {
         let time = Float(frame.step) + frame.progress
-        var params = baseParams[frame.part == 2 ? 1 : 0]
+        var params = baseParams[frame.part == .two ? 1 : 0]
 
         params.playback.time = time
 
-        if frame.part == 1 {
+        if frame.part == .one {
             params.playback.framePos = timeline.part1Frame(at: time)
 
             params.playback.part1Dim = simd_smoothstep(
@@ -562,16 +562,16 @@ final class Day09Scene: VisualizationScene {
         min(max(Float(max(replay.width, replay.height)) * 0.12, 6.5), 11)
     }
 
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
+    func cameraFocus(step: Int, progress: Float, part: PuzzlePart) -> SIMD3<Float>? {
         let time = Float(step) + progress
 
-        return part == 2 ? part2Camera(at: time).focus : part1Camera(at: time).focus
+        return part == .two ? part2Camera(at: time).focus : part1Camera(at: time).focus
     }
 
-    func cameraRadius(step: Int, progress: Float, part: Int) -> Float? {
+    func cameraRadius(step: Int, progress: Float, part: PuzzlePart) -> Float? {
         let time = Float(step) + progress
 
-        return part == 2 ? part2Camera(at: time).radius : part1Camera(at: time).radius
+        return part == .two ? part2Camera(at: time).radius : part1Camera(at: time).radius
     }
 
     private func part1Camera(at time: Float) -> (focus: SIMD3<Float>, radius: Float) {
@@ -675,10 +675,10 @@ final class Day09Scene: VisualizationScene {
             .joined()
     }
 
-    func caption(step: Int, part: Int) -> String {
+    func caption(step: Int, part: PuzzlePart) -> String {
         let time = Float(step) + 0.5
 
-        return part == 2 ? loopCaption(at: time) : sweepCaption(at: time)
+        return part == .two ? loopCaption(at: time) : sweepCaption(at: time)
     }
 
     private func sweepCaption(at time: Float) -> String {

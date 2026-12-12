@@ -25,16 +25,16 @@ public final class Day10: Solution, Sendable {
         ###################
         """
 
-    public static func algorithm(part: Int) -> String? {
-        part == 2
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .two
             ? """
             **Broadcast moves every robot at once: search whole states, pruned by pairs.**
 
             • **Each robot is walled into its own compartment**, so robots never meet and a state \
             is just where every robot is.
-            • **Pairs first** (`day10_pairs`): for every two robots of a region, the exact number \
-            of broadcast instructions from any two cells to both being in a shelter, by a BFS \
-            backwards from the goal, one threadgroup claiming table entries with compare-and-swap.
+            • **Pairs first** (`day10_pairs_small` and `day10_pairs_large`): for every pair of robots, \
+            find the exact number of broadcast instructions from any two cells to both shelters, \
+            by a BFS backward from the goal.
             • **The worst pair is a lower bound** for the whole group. `day10_broadcast` runs a \
             BFS over whole states, layer by layer, and drops every state whose depth plus worst \
             pair exceeds a bound; duplicates in a layer are merged through a hash table.
@@ -49,9 +49,9 @@ public final class Day10: Solution, Sendable {
             the rest of the first one's path, and the total number of instructions does not change. \
             So the fewest instructions is the cheapest way to give every robot its own shelter.
             • **One GPU thread per robot** (`day10_distances`) runs a BFS over its region.
-            • **The assignment DP** (`day10_assign`) runs one dispatch per robot: for every subset of \
-            shelters with that many members, the cheapest way to fill it with the first robots, one \
-            thread per subset and region.
+            • **The assignment DP** (`day10_assign`) adds one robot at a time. For each subset of \
+            shelters, try giving the new robot each shelter in turn and add its walking distance \
+            to the best cost for filling the remaining shelters.
             • **One thread** (`day10_product`) multiplies the regions' minimums, checking for overflow.
             """
     }

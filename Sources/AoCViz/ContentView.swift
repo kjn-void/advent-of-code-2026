@@ -93,7 +93,7 @@ private struct PuzzleDetail: View {
             }
 
             if model.hasScene {
-                TimelineBar(model: model, playback: model.playback)
+                TimelineBar(model: model, playback: model.playback, parts: type.supportedParts)
             }
         }
         .sheet(isPresented: $model.isShowingPuzzleBrowser) {
@@ -152,23 +152,19 @@ private struct AlgorithmView: View {
     @Bindable var playback: Playback
 
     var body: some View {
+        let parts = type.supportedParts
+        let part = parts.contains(playback.part) ? playback.part : .one
+
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("How part \(playback.part) is solved").font(.headline)
+                Text("How part \(part.rawValue) is solved").font(.headline)
                 Spacer()
-
-                Picker("Part", selection: $playback.part) {
-                    Text("Part 1").tag(1)
-                    Text("Part 2").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 150)
+                PartPicker(parts: parts, selection: $playback.part)
             }
 
             Divider()
 
-            if let text = type.algorithm(part: playback.part) {
+            if let text = type.algorithm(part: part) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(Self.lines(of: text).enumerated()), id: \.offset) { _, line in
                         if line.hasPrefix("• ") {
@@ -213,8 +209,11 @@ private struct AnswerPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let report = state.report {
-                answer("Part 1", report.part1)
-                answer("Part 2", report.part2)
+                ForEach(type.supportedParts, id: \.self) { part in
+                    if let result = report.parts[part] {
+                        answer("Part \(part.rawValue)", result)
+                    }
+                }
 
                 Text(
                     "parse \(report.parse.pretty)"
@@ -257,9 +256,28 @@ private struct AnswerPanel: View {
     }
 }
 
+private struct PartPicker: View {
+    let parts: [PuzzlePart]
+    @Binding var selection: PuzzlePart
+
+    var body: some View {
+        if parts.count > 1 {
+            Picker("Part", selection: $selection) {
+                ForEach(parts, id: \.self) { part in
+                    Text("Part \(part.rawValue)").tag(part)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 150)
+        }
+    }
+}
+
 private struct TimelineBar: View {
     let model: AppModel
     @Bindable var playback: Playback
+    let parts: [PuzzlePart]
 
     /// The slider ←/→ adjust: whichever was focused (Tab) or touched last; timeline by default.
     private enum ArrowTarget { case timeline, speed }
@@ -275,13 +293,7 @@ private struct TimelineBar: View {
                 .truncationMode(.middle)
 
             HStack(spacing: 12) {
-                Picker("Part", selection: $playback.part) {
-                    Text("Part 1").tag(1)
-                    Text("Part 2").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 150)
+                PartPicker(parts: parts, selection: $playback.part)
 
                 // Space is handled by the key monitor below, so it works whatever has focus.
                 Button(action: togglePlay) {

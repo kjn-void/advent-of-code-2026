@@ -20,8 +20,8 @@ public final class Day05: Solution, Sendable {
     public static let title = "Rhythmic Factory"
     public static let exampleInput: String? = "[9] [*9] [/2] [1->9] [oct] [bksp]"
 
-    public static func algorithm(part: Int) -> String? {
-        part == 1
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .one
             ? """
             **Play every sequence of up to three presses at once, then add up the distinct \
             results.**

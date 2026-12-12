@@ -22,10 +22,10 @@ final class Day08Scene: VisualizationScene {
     var instanceCount: Int { instances.count }
     let bounds = SceneBounds(min: SIMD3(-8, 0, -4), max: SIMD3(8, 2, 8))
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 1.1, distanceScale: 1) }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
 
-    func stepCount(part: Int) -> Int {
-        Int((part == 2 ? dive.end : triangle.end).rounded(.up))
+    func stepCount(part: PuzzlePart) -> Int {
+        Int((part == .two ? dive.end : triangle.end).rounded(.up))
     }
 
     let triangle: Day08Triangle
@@ -92,11 +92,11 @@ final class Day08Scene: VisualizationScene {
 
     func update(_ frame: FrameContext) throws {
         let time = Float(frame.step) + frame.progress
-        var params = params[frame.part == 2 ? 1 : 0]
+        var params = params[frame.part == .two ? 1 : 0]
 
         params.time = time
 
-        if frame.part == 1,
+        if frame.part == .one,
             let first = triangle.steps.firstIndex(where: { $0.x + $0.y > time }),
             let last = triangle.steps.lastIndex(where: { $0.x <= time }), first <= last
         {
@@ -119,16 +119,16 @@ final class Day08Scene: VisualizationScene {
 
     // MARK: Camera
 
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
+    func cameraFocus(step: Int, progress: Float, part: PuzzlePart) -> SIMD3<Float>? {
         let time = Float(step) + progress
 
-        return part == 2 ? dive.focus(at: time) : triangle.focus(at: time)
+        return part == .two ? dive.focus(at: time) : triangle.focus(at: time)
     }
 
-    func cameraRadius(step: Int, progress: Float, part: Int) -> Float? {
+    func cameraRadius(step: Int, progress: Float, part: PuzzlePart) -> Float? {
         let time = Float(step) + progress
 
-        return part == 2 ? dive.radius(at: time) : triangle.radius(at: time)
+        return part == .two ? dive.radius(at: time) : triangle.radius(at: time)
     }
 
     // MARK: Captions
@@ -144,22 +144,22 @@ final class Day08Scene: VisualizationScene {
             .joined()
     }
 
-    func caption(step: Int, part: Int) -> String {
+    func caption(step: Int, part: PuzzlePart) -> String {
         let time = Float(step) + 0.5
-        let answer = part == 2 ? dive.answer : triangle.answer
+        let answer = part == .two ? dive.answer : triangle.answer
 
         switch time {
         case answer.wordStart...:
-            return "the password is \(passwords[part == 2 ? 1 : 0])"
+            return "the password is \(passwords[part == .two ? 1 : 0])"
 
         case answer.returnStart...:
             return "the seed's letters run back up the copies"
 
         case answer.traceStart...:
-            return part == 2 ? diveCaption(time) : traceCaption(time)
+            return part == .two ? diveCaption(time) : traceCaption(time)
 
         default:
-            return part == 2
+            return part == .two
                 ? "letter \(Self.grouped(dive.chains.positions[0][0])): nobody is going to build that string"
                 : buildCaption(time)
         }

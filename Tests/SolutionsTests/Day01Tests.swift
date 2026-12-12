@@ -79,7 +79,7 @@ struct Day01Tests {
             renderer.scene = scene
             renderer.playback.reset(for: scene)
 
-            for part in [1, 2] {
+            for part in PuzzlePart.allCases {
                 renderer.playback.part = part
                 // Start, mid-race, and the finale's flight, smash, impact and product.
                 let steps = Double(scene.stepCount(part: part))

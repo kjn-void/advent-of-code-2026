@@ -161,7 +161,7 @@ final class AppModel {
         return scene.caption(step: playback.step, part: playback.part)
     }
 
-    /// Loads input (downloading if needed), builds the scene and solves both parts.
+    /// Loads input (downloading if needed), builds the scene and solves its available parts.
     func load(refresh: Bool = false) async {
         guard let type = selectedType else {
             return
@@ -320,11 +320,13 @@ final class AppModel {
             renderer.playback.speedOverrides = launch.speeds
             renderer.playback.followsChapterSpeeds = launch.sceneSpeeds
 
-            if isFirstScene {
-                renderer.playback.part = launch.part
-            }
+            renderer.playback.reset(
+                for: scene,
+                key: "\(type.id)",
+                parts: type.supportedParts,
+                startingPart: isFirstScene ? launch.part : nil
+            )
 
-            renderer.playback.reset(for: scene, key: "\(type.id)")
             hasScene = true
 
             if isFirstScene {

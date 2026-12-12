@@ -105,8 +105,8 @@ aoc2026 [options] <puzzle>...
       --ui                  launch the visualizer
 ```
 
-The exit code is non-zero if any part failed or is not implemented, so `aoc2026 -q all` works as a
-smoke test.
+`aoc2026 -q all` runs each puzzle's available parts. The exit code is non-zero if a solve fails
+or `--part` requests a part the puzzle lacks.
 
 ## Visualizer
 
@@ -194,7 +194,10 @@ Sources/
     AoCClient.swift InputStore.swift      download + cache
     Runner.swift Benchmark.swift          solve with timings, benchmark runner + reports
   AoCRender/                  VisualizationScene protocol, Playback, orbit camera, instanced box renderer
-  Solutions/                  ONE FILE PER PUZZLE: DayNN.swift = parse + solve + scene
+  Solutions/
+    DayNN.swift               puzzle input, GPU setup, and solve entry points
+    DayNNScene.swift          visualizer conformance and scene
+    DayNNReplay.swift         optional playback data and route reconstruction
     Shaders/DayNN.metal       that puzzle's compute kernels (solve)
     Shaders/DayNNViz.metal    that puzzle's visualization kernels (rendering)
     Registry.swift            list of all puzzles
@@ -211,12 +214,12 @@ scripts/                      new-day.sh, format.sh, lint.sh, gpu-lint.py, spaci
 scripts/new-day.sh 3            # or: make new-day D=3; fetches the title from the puzzle page
 ```
 
-This creates `Sources/Solutions/Day03.swift`, `Shaders/Day03.metal` (compute),
+This creates `Sources/Solutions/Day03.swift`, `Day03Scene.swift`, `Shaders/Day03.metal` (compute),
 `Shaders/Day03Viz.metal` (visualization), `AoCShared/include/Day03Types.h` and
 `Tests/SolutionsTests/Day03Tests.swift` from `templates/`
-and registers `Day03` in `Registry.swift`. The skeleton builds and runs immediately: it sums all
-integers on the GPU and shows them as bars, so you replace working code instead of filling in
-blanks. Then:
+and registers `Day03` in `Registry.swift`. The skeleton sums integers on the GPU in part 1 and
+shows them as bars. When you implement `part2()`, remove the `supportedParts` override to enable
+both parts. Then:
 
 1. Paste the puzzle's examples and expected answers into `Day03Tests.swift`.
 2. `swift test --filter Day03` until green.
@@ -226,46 +229,17 @@ blanks. Then:
 
 ### Writing a solution
 
-```swift
-public final class Day03: Solution {
-    public static let id = PuzzleID.day(3)
-    public static let title = "…"
+Day 12 uses four-door distance tables to solve a recursively expanded map. Its reference test
+checks the answer against a cell-by-cell BFS on smaller maps.
+[Swift solver](Sources/Solutions/Day12.swift) · [Metal kernels](Sources/Solutions/Shaders/Day12.metal)
+· [Reference test](Tests/SolutionsTests/Day12Tests.swift)
 
-    let gpu: GPU
-    let grid: GPUBuffer<UInt8>
-    let size: AoCGridSize
-    private let countKernel: any MTLComputePipelineState
-
-    public init(input: Input, gpu: GPU) throws {       // "Parse" in benchmarks
-        let g = try input.grid()
-        self.gpu = gpu
-        grid = gpu.buffer(g.cells)
-        size = g.size
-        countKernel = try gpu.kernel("day03_count")    // from Shaders/Day03.metal, cached
-    }
-
-    public func part1() throws -> String {
-        let total = gpu.buffer(count: 2, of: UInt32.self)   // {lo, hi} → 64-bit result
-        try gpu.run("part 1") { encoder in
-            encoder.dispatch(countKernel, width: Int(size.width), height: Int(size.height),
-                             .buffer(grid), .buffer(total), .value(size))
-        }
-        return "\(total.uint64())"
-    }
-    …
-}
-```
-
-```metal
-#include "AoCKernels.h"
-#include "Day03Types.h"
-using namespace metal;
-
-[[kernel]] void day03_count(const device uchar* grid [[buffer(0)]], device atomic_uint* total [[buffer(1)]],
-                            constant AoCGridSize& size [[buffer(2)]], uint2 p [[thread_position_in_grid]]) {
-    aoc::reduceAdd64(grid[aoc::index(p, size)] == '#' ? 1u : 0u, total);
-}
-```
+1. `init(input:gpu:)` parses the schematic, uploads the room diagrams, and allocates scratch and
+   result buffers.
+2. `part1()` encodes one command buffer. The room kernel builds the base tables, the expansion
+   kernel builds one level at a time, and the answer kernel reads the workshop's west-to-east distance.
+3. `Day12Replay` uses the same room and expansion dispatches with space for every level so the
+   visualizer can reconstruct the path.
 
 Guidelines:
 

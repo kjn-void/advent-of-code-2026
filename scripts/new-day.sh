@@ -4,7 +4,8 @@
 #   scripts/new-day.sh <day> ["Puzzle Title"]
 #
 # Creates
-#   Sources/Solutions/DayNN.swift              parse + solve + visualization (one file per day)
+#   Sources/Solutions/DayNN.swift              parse and solve
+#   Sources/Solutions/DayNNScene.swift         visualizer conformance and scene
 #   Sources/Solutions/Shaders/DayNN.metal      the day's compute kernels
 #   Sources/Solutions/Shaders/DayNNViz.metal   the day's visualization kernels
 #   Sources/AoCShared/include/DayNNTypes.h     structs shared by Swift and Metal
@@ -33,6 +34,7 @@ fi
 
 targets=(
     "templates/Day.swift.template:Sources/Solutions/Day$nn.swift"
+    "templates/DayScene.swift.template:Sources/Solutions/Day${nn}Scene.swift"
     "templates/Day.metal.template:Sources/Solutions/Shaders/Day$nn.metal"
     "templates/DayViz.metal.template:Sources/Solutions/Shaders/Day${nn}Viz.metal"
     "templates/DayTypes.h.template:Sources/AoCShared/include/Day${nn}Types.h"
@@ -53,7 +55,8 @@ done
 
 # Placeholders are longer than what replaces them ("__NN__" → "03"), which shifts alignment, so
 # format the generated files instead of hand-formatting the templates for one particular length.
-xcrun swift-format format --in-place "Sources/Solutions/Day$nn.swift" "Tests/SolutionsTests/Day${nn}Tests.swift"
+xcrun swift-format format --in-place "Sources/Solutions/Day$nn.swift" "Sources/Solutions/Day${nn}Scene.swift" \
+    "Tests/SolutionsTests/Day${nn}Tests.swift"
 if command -v clang-format >/dev/null; then
     clang-format -i "Sources/Solutions/Shaders/Day$nn.metal" "Sources/Solutions/Shaders/Day${nn}Viz.metal" \
         "Sources/AoCShared/include/Day${nn}Types.h"

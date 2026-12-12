@@ -94,7 +94,7 @@ final class Day11Scene: VisualizationScene {
         var stage = Day11Stage()
         var strip = Day11StripParams()
 
-        if frame.part == 2 {
+        if frame.part == .two {
             let view = paper.view(at: moment)
 
             strip = paper.params(at: moment, view: view)
@@ -289,31 +289,31 @@ final class Day11Scene: VisualizationScene {
 
     // MARK: Camera
 
-    func cameraFocus(step _: Int, progress _: Float, part _: Int) -> SIMD3<Float>? {
+    func cameraFocus(step _: Int, progress _: Float, part _: PuzzlePart) -> SIMD3<Float>? {
         SIMD3(0, 3.1, 0)
     }
 
-    func cameraRadius(step _: Int, progress _: Float, part _: Int) -> Float? { 8.3 }
+    func cameraRadius(step _: Int, progress _: Float, part _: PuzzlePart) -> Float? { 8.3 }
 
     // MARK: Captions
 
-    func caption(step: Int, part: Int) -> String {
+    func caption(step: Int, part: PuzzlePart) -> String {
         let moment = moment(at: Float(step) + 0.5)
         let line = moment.line
 
         if step < Day11Moment.leadIn {
-            return part == 2
+            return part == .two
                 ? "one location ID at every value, as far as you can see"
                 : "item \(Day11Replay.grouped(item)) arrives"
         }
 
         if moment.ended > 0 {
-            return part == 2
+            return part == .two
                 ? "\(answers[1]) location IDs all end at \(Day11Replay.grouped(item))"
                 : "item \(Day11Replay.grouped(item)) belongs at location \(answers[0])"
         }
 
-        let text = part == 2 ? paperCaption(line) : crateCaption(line)
+        let text = part == .two ? paperCaption(line) : crateCaption(line)
 
         return "line \(line + 1) of \(replay.program.count): \(text)"
     }

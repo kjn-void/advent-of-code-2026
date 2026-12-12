@@ -125,7 +125,7 @@ struct Day12SceneTests {
 
             for position in [0, 2.5, 4.4, 10, 16.9, 18.5, 22, 25.4, 30, 38.2, 41.9] {
                 renderer.playback.position = position
-                #expect(!scene.caption(step: Int(position), part: 1).isEmpty)
+                #expect(!scene.caption(step: Int(position), part: .one).isEmpty)
                 #expect(try renderer.snapshot(width: 64, height: 36).width == 64)
                 #expect(scene.instanceCount > 0)
             }

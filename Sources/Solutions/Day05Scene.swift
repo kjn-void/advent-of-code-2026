@@ -167,14 +167,14 @@ final class Day05Scene: VisualizationScene {
     var instanceCount: Int { mainCount }  // the minimap's cells follow (sideViews)
     let bounds: SceneBounds
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 0.1, distanceScale: 0.7) }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
     var preferredStepsPerSecond: Double { 1.5 }
 
-    func stepCount(part: Int) -> Int {
+    func stepCount(part: PuzzlePart) -> Int {
         Int(story(part).pace.itemSteps.rounded(.up)) + Self.finaleSteps
     }
 
-    func preferredStepsPerSecond(part: Int) -> Double { part == 2 ? 2 : 1.5 }
+    func preferredStepsPerSecond(part: PuzzlePart) -> Double { part == .two ? 2 : 1.5 }
     let mainRect = ViewRect(x: 0, y: 0, width: 0.7, height: 1)
 
     var sideViews: [SideView] {
@@ -336,12 +336,12 @@ final class Day05Scene: VisualizationScene {
         return (items, steps, orders)
     }
 
-    private func story(_ part: Int) -> Day05Story { stories[min(max(part, 1), 2) - 1] }
+    private func story(_ part: PuzzlePart) -> Day05Story { stories[part == .one ? 0 : 1] }
 
     /// What the panel shows at timeline position `time`.
     private func state(
         at time: Double,
-        part: Int
+        part: PuzzlePart
     ) -> (item: Int, presses: Float, found: Int, bankedAt: Double?) {
         let story = story(part)
 
@@ -385,16 +385,16 @@ final class Day05Scene: VisualizationScene {
     }
 
     func update(_ frame: FrameContext) throws {
-        let part = min(max(frame.part, 1), 2)
+        let part = frame.part
         let params = makeParams(frame: frame, part: part)
 
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
             encoder.dispatch(
                 pipeline,
                 count: instances.count,
-                .buffer(items[part - 1]),
-                .buffer(steps[part - 1]),
-                .buffer(orders[part - 1]),
+                .buffer(items[part == .one ? 0 : 1]),
+                .buffer(steps[part == .one ? 0 : 1]),
+                .buffer(orders[part == .one ? 0 : 1]),
                 .buffer(labels),
                 .buffer(instances),
                 .value(params)
@@ -402,7 +402,7 @@ final class Day05Scene: VisualizationScene {
         }
     }
 
-    private func makeParams(frame: FrameContext, part: Int) -> Day05VizParams {
+    private func makeParams(frame: FrameContext, part: PuzzlePart) -> Day05VizParams {
         let story = story(part)
         let time = Double(frame.step) + Double(frame.progress)
         let now = state(at: time, part: part)
@@ -423,7 +423,7 @@ final class Day05Scene: VisualizationScene {
             ),
             state: Day05VizState(
                 sum: story.sums[now.found],
-                part: UInt32(part),
+                part: UInt32(part.rawValue),
                 item: now.item >= 0 ? UInt32(now.item) : DAY05_NONE,
                 found: UInt32(now.found),
                 maxPresses: UInt32(story.maxPresses),
@@ -448,7 +448,7 @@ final class Day05Scene: VisualizationScene {
         )
     }
 
-    func caption(step: Int, part: Int) -> String {
+    func caption(step: Int, part: PuzzlePart) -> String {
         let story = story(part)
         let time = Double(step)
         let now = state(at: time, part: part)
@@ -462,7 +462,7 @@ final class Day05Scene: VisualizationScene {
         let sum = story.sums[now.found]
 
         if time >= story.pace.itemSteps {
-            return part == 1
+            return part == .one
                 ? "\(total) different numbers in at most three presses; their sum is \(sum)"
                 : "the search runs out of new displays: \(total) of 0…9999 are reachable; their sum is \(sum)"
         }
@@ -470,12 +470,12 @@ final class Day05Scene: VisualizationScene {
         let keys = item.presses.map { "[\(solution.labels[$0.button])]" }.joined()
         let sequence = item.presses.isEmpty ? "no presses" : keys
         let position =
-            part == 1
+            part == .one
             ? "number \(now.item + 1) of \(total)"
             : "round \(item.presses.count), number \(now.item + 1) of \(total)"
         let intro =
             now.item == 0
-            ? (part == 1
+            ? (part == .one
                 ? "Every sequence starts from 0. "
                 : "Four digits at most: a press that would need a fifth does nothing. ")
             : ""

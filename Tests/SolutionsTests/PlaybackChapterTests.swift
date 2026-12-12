@@ -13,7 +13,7 @@ struct PlaybackChapterTests {
         let stepCount = 100
         let preferredStepsPerSecond = 7.0
 
-        func chapters(part _: Int) -> [Chapter] {
+        func chapters(part _: PuzzlePart) -> [Chapter] {
             [
                 Chapter(.intro, start: 0, stepsPerSecond: 10),
                 Chapter(.main, start: 20, stepsPerSecond: 100),
@@ -78,8 +78,26 @@ struct PlaybackChapterTests {
         let bounds = SceneBounds(min: .zero, max: SIMD3(1, 1, 1))
         let stepCount = 100
 
-        func preferredStepsPerSecond(part: Int) -> Double { part == 1 ? 3 : 30 }
+        func preferredStepsPerSecond(part: PuzzlePart) -> Double { part == .one ? 3 : 30 }
         func update(_: FrameContext) throws {}
+    }
+
+    @Test(.requiresGPU) func singlePartSceneSelectsPartOne() {
+        let playback = Playback()
+        let scene = TwoPartScene()
+
+        playback.reset(for: scene, key: "two parts", startingPart: .two)
+        #expect(playback.part == .two)
+        playback.stepsPerSecond = 90
+
+        playback.reset(for: scene, key: "one part", parts: [.one])
+        #expect(playback.part == .one)
+        #expect(playback.stepsPerSecond == 3)
+        playback.part = .two
+        #expect(playback.part == .one)
+
+        playback.reset(for: scene, key: "two parts", startingPart: .two)
+        #expect(playback.stepsPerSecond == 90)
     }
 
     /// Each scene and part keeps the speed it was left at; untouched ones start at their own default
@@ -95,11 +113,11 @@ struct PlaybackChapterTests {
         #expect(playback.stepsPerSecond == 3)
         #expect(playback.preferredStepsPerSecond == 3)
         playback.stepsPerSecond = 5
-        playback.part = 2
+        playback.part = .two
         #expect(playback.stepsPerSecond == 30)  // part 2 untouched: its own default
         #expect(playback.preferredStepsPerSecond == 30)
         playback.stepsPerSecond = 90
-        playback.part = 1
+        playback.part = .one
         #expect(playback.stepsPerSecond == 5)
 
         playback.reset(for: TwoPartScene(), key: "day 2")
@@ -107,7 +125,7 @@ struct PlaybackChapterTests {
         playback.stepsPerSecond = 4
         playback.reset(for: TwoPartScene(), key: "day 1")
         #expect(playback.stepsPerSecond == 5)
-        playback.part = 2
+        playback.part = .two
         #expect(playback.stepsPerSecond == 90)
         playback.reset(for: TwoPartScene(), key: "day 2")
         #expect(playback.stepsPerSecond == 30)  // day 2's part 2 was never touched

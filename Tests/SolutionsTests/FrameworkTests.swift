@@ -99,7 +99,7 @@ struct FrameworkTests {
             let bounds = SceneBounds(min: .zero, max: SIMD3(1, 1, 1))
             let stepCount = 10
 
-            func preferredStepsPerSecond(part: Int) -> Double { part == 2 ? 4 : 1 }
+            func preferredStepsPerSecond(part: PuzzlePart) -> Double { part == .two ? 4 : 1 }
             func update(_: FrameContext) throws {}
         }
 
@@ -112,7 +112,7 @@ struct FrameworkTests {
         playback.reset(for: DummyScene())
         #expect(playback.stepsPerSecond == 1)
         playback.position = 3.5
-        playback.part = 2
+        playback.part = .two
         #expect(playback.stepsPerSecond == 4)
         #expect(playback.position == 3.5)
     }
@@ -163,7 +163,9 @@ struct FrameworkGPUTests {
             stableBelow: .milliseconds(5)
         )
 
-        #expect(try report.part2.answer.get() == "281")
+        let part2 = try #require(report.parts[.two])
+
+        #expect(try part2.answer.get() == "281")
 
         var options = Benchmark.Options()
 

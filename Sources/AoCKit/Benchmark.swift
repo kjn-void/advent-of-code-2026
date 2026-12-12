@@ -78,7 +78,7 @@ public enum Benchmark {
         gpu: GPU,
         options: Options = Options()
     ) throws -> Result {
-        let hasPart2 = try hasPart2(type.init(input: input, gpu: gpu))
+        let hasPart2 = type.supportedParts.contains(.two)
 
         // The fresh instance is a local of the timed closure, so its buffers are freed inside
         // the measurement.
@@ -114,16 +114,6 @@ public enum Benchmark {
         )
 
         return Result(id: type.id, title: type.title, single: single, stream: stream)
-    }
-
-    /// False for day 12: its second star is awarded for all the others.
-    private static func hasPart2(_ solution: any Solution) throws -> Bool {
-        do {
-            _ = try solution.part2()
-            return true
-        } catch SolutionError.notImplemented {
-            return false
-        }
     }
 
     /// Warm-up run, then timed runs until `options.budget` is spent (within the iteration bounds).

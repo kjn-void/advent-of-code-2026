@@ -125,7 +125,10 @@ struct Day02Tests {
         let scene = try Day02.makeScene(input: input, gpu: .shared)
 
         // Part 1 travels 1100 waypoints (55/s); part 2 travels 3595 waypoints (179.75/s).
-        #expect(scene.preferredStepsPerSecond(part: 2) > scene.preferredStepsPerSecond(part: 1) * 3)
+        #expect(
+            scene.preferredStepsPerSecond(part: .two) > scene.preferredStepsPerSecond(part: .one)
+                * 3
+        )
     }
 
     @Test @MainActor func sceneRendersEveryPhase() throws {
@@ -138,7 +141,7 @@ struct Day02Tests {
             renderer.playback.reset(for: scene)
 
             // Start, under way, the last stops and the finale.
-            for part in [1, 2] {
+            for part in PuzzlePart.allCases {
                 renderer.playback.part = part
                 let steps = Double(scene.stepCount(part: part))
 

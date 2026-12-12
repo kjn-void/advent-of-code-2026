@@ -1,6 +1,5 @@
 import AoCKit
 import AoCShared
-import Metal
 
 /// The way through the workshop, for the visualization: the solver's kernels run again with every
 /// level's tables kept, and the shortest path is traced through them.
@@ -85,43 +84,21 @@ struct Day12Replay: Sendable {
     {
         let doors = schematic.typeCount * Int(DAY12_DOORS)
         let levelBytes = doors * Int(DAY12_DOORS) * MemoryLayout<UInt64>.stride
-        let params = schematic.params
-        let layouts = gpu.buffer(schematic.layouts)
-        let floors = gpu.buffer(schematic.floors)
-        let status = gpu.buffer(count: 1, of: UInt32.self)
-
-        let walk = gpu.buffer(
-            uninitializedCount: doors * schematic.roomSide * schematic.roomSide * 2,
-            of: UInt32.self
-        )
+        let doorDistances = try Day12DoorDistances(schematic, gpu: gpu)
 
         let tables = gpu.buffer(
             uninitializedCount: doors * Int(DAY12_DOORS) * (levels + 1),
             of: UInt64.self
         )
 
-        let rooms = try gpu.kernel("day12_rooms")
-        let expand = try gpu.kernel("day12_expand")
-
         try gpu.run("Day12 replay") { encoder in
-            encoder.dispatch(
-                rooms,
-                count: doors,
-                .buffer(floors),
-                .buffer(walk),
-                .buffer(tables),
-                .value(params)
-            )
+            doorDistances.encodeRoomDistances(encoder, into: tables)
 
             for level in 1...levels {
-                encoder.dispatch(
-                    expand,
-                    count: schematic.typeCount * expand.maxTotalThreadsPerThreadgroup,
-                    .buffer(layouts),
-                    .buffer(tables.raw, offset: (level - 1) * levelBytes),
-                    .buffer(tables.raw, offset: level * levelBytes),
-                    .buffer(status),
-                    .value(params)
+                doorDistances.encodeNextLevel(
+                    encoder,
+                    from: .buffer(tables.raw, offset: (level - 1) * levelBytes),
+                    into: .buffer(tables.raw, offset: level * levelBytes)
                 )
             }
         }

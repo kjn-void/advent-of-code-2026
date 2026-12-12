@@ -33,7 +33,7 @@ final class Day04Scene: VisualizationScene {
 
     let instances: GPUBuffer<AoCInstance>
     var instanceCount: Int { mainCount }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 0.32, distanceScale: 0.8) }
     let mainRect = ViewRect(x: 0, y: 0.13, width: 0.6, height: 0.87)
     var cameraGlideSeconds: Double { 0.35 }
@@ -63,7 +63,7 @@ final class Day04Scene: VisualizationScene {
     private let survivors: GPUBuffer<UInt32>
     private let instancesPipeline: any MTLComputePipelineState
     /// The part last drawn, for the minimap (`sideViews` is read after `update`).
-    private var part = 1
+    private var part = PuzzlePart.one
 
     nonisolated init(solution: Day04) throws {
         self.solution = solution
@@ -260,7 +260,7 @@ final class Day04Scene: VisualizationScene {
         let rect = ViewRect(x: 0.6, y: 0.13, width: 0.4, height: 0.87)
 
         let mini =
-            part == 2
+            part == .two
             ? SideView(
                 rect: rect,
                 bounds: SceneBounds(
@@ -302,16 +302,16 @@ final class Day04Scene: VisualizationScene {
 
     // MARK: Timeline
 
-    func stepCount(part: Int) -> Int {
-        Int((part == 2 ? race.end : pace.itemSteps).rounded(.up)) + Self.finaleSteps
+    func stepCount(part: PuzzlePart) -> Int {
+        Int((part == .two ? race.end : pace.itemSteps).rounded(.up)) + Self.finaleSteps
     }
 
-    func preferredStepsPerSecond(part: Int) -> Double { part == 2 ? 2 : 1.5 }
+    func preferredStepsPerSecond(part: PuzzlePart) -> Double { part == .two ? 2 : 1.5 }
 
-    func chapters(part: Int) -> [Chapter] {
+    func chapters(part: PuzzlePart) -> [Chapter] {
         let speed = preferredStepsPerSecond(part: part)
-        let main = Int((part == 2 ? race.raceStart : pace.start(of: 10)).rounded(.down))
-        let ending = Int((part == 2 ? race.bestStart : pace.itemSteps).rounded(.up))
+        let main = Int((part == .two ? race.raceStart : pace.start(of: 10)).rounded(.down))
+        let ending = Int((part == .two ? race.bestStart : pace.itemSteps).rounded(.up))
 
         return [Chapter(.intro, start: 0, stepsPerSecond: speed)]
             + (main > 0 && main < ending
@@ -340,8 +340,8 @@ final class Day04Scene: VisualizationScene {
         return (columns, max(start, 0), rows)
     }
 
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
-        guard part == 2 else {
+    func cameraFocus(step: Int, progress: Float, part: PuzzlePart) -> SIMD3<Float>? {
+        guard part == .two else {
             return SIMD3(0, 2.1, 0.3)
         }
 
@@ -355,8 +355,8 @@ final class Day04Scene: VisualizationScene {
         )
     }
 
-    func cameraRadius(step: Int, progress: Float, part: Int) -> Float? {
-        guard part == 2 else {
+    func cameraRadius(step: Int, progress: Float, part: PuzzlePart) -> Float? {
+        guard part == .two else {
             return max(Float(maxLength) * 0.6, 4.4)
         }
 
@@ -384,12 +384,12 @@ final class Day04Scene: VisualizationScene {
     nonisolated static let landing: Float = 0.92
 
     func update(_ frame: FrameContext) throws {
-        part = frame.part == 2 ? 2 : 1
+        part = frame.part
         let time = Double(frame.step) + Double(frame.progress)
         let speed = max(frame.stepsPerSecond, 0.01)
         var params = Day04VizParams()
 
-        params.layout.part = UInt32(part)
+        params.layout.part = UInt32(part.rawValue)
         params.layout.mainCount = UInt32(mainCount)
         params.layout.miniCount = UInt32(miniCount)
         params.layout.barcodeCount = UInt32(codes.count)
@@ -402,7 +402,7 @@ final class Day04Scene: VisualizationScene {
         params.trial.clashTo = DAY04_NONE
         params.race.bestLane = -1
 
-        if part == 1 {
+        if part == .one {
             fillPartOne(&params, time: time, speed: speed)
             placed = Float(params.pier.placed)
         } else {
@@ -585,8 +585,8 @@ extension Day04Scene {
 
     private static func text(_ codes: [UInt8]) -> String { String(codes.map { letters[Int($0)] }) }
 
-    func caption(step: Int, part: Int) -> String {
-        part == 2 ? raceCaption(step: step) : dockCaption(step: step)
+    func caption(step: Int, part: PuzzlePart) -> String {
+        part == .two ? raceCaption(step: step) : dockCaption(step: step)
     }
 
     private func dockCaption(step: Int) -> String {

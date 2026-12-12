@@ -31,7 +31,7 @@ let usage = """
 
 struct Options {
     var puzzles: [String] = []
-    var parts: Set<Int> = [1, 2]
+    var part: PuzzlePart?
     var quiet = false
     var time = false
     var inputFile: String?
@@ -110,7 +110,7 @@ private func applyOption(
         exit(0)
 
     case "-p", "--part":
-        options.parts = [try parsePart(value(for: argument))]
+        options.part = try parsePart(value(for: argument))
 
     case "-i", "--input": options.inputFile = try value(for: argument)
 
@@ -127,8 +127,8 @@ private func applyOption(
     }
 }
 
-private func parsePart(_ raw: String) throws -> Int {
-    guard let part = Int(raw), [1, 2].contains(part) else {
+private func parsePart(_ raw: String) throws -> PuzzlePart {
+    guard let number = Int(raw), let part = PuzzlePart(rawValue: number) else {
         throw CLIError.usage("--part must be 1 or 2")
     }
 
@@ -204,23 +204,28 @@ func printReport(_ report: SolveReport, for solution: any Solution.Type, options
         print("🌟 \(solution.id) — \(solution.title) 🌟")
     }
 
-    for (number, part) in [(1, report.part1), (2, report.part2)]
+    for part in solution.supportedParts {
+        guard let result = report.parts[part] else {
+            continue
+        }
 
-    where options.parts.contains(number) {
-        switch part.answer {
+        switch result.answer {
         case .success(let answer):
-            print(options.quiet ? answer : "Part \(number): \(answer)")
+            print(options.quiet ? answer : "Part \(part.rawValue): \(answer)")
 
         case .failure(let error):
-            printError("\(solution.id) part \(number): \(error)")
+            printError("\(solution.id) part \(part.rawValue): \(error)")
             succeeded = false
         }
     }
 
     if options.time {
+        let timings = solution.supportedParts.compactMap { part in
+            report.parts[part].map { " · part \(part.rawValue) \($0.elapsed.pretty)" }
+        }
+
         printStderr(
-            "  parse \(report.parse.pretty) · part 1 \(report.part1.elapsed.pretty)"
-                + " · part 2 \(report.part2.elapsed.pretty)"
+            "  parse \(report.parse.pretty)" + timings.joined()
                 + (report.runs > 1 ? " (fastest of ≥ \(report.runs) warm runs)" : " (one cold run)")
         )
     }
@@ -299,7 +304,7 @@ func execute(
             solution,
             input: input,
             gpu: gpu,
-            parts: options.parts,
+            parts: Set(options.part.map { [$0] } ?? solution.supportedParts),
             stableBelow: options.time ? .milliseconds(100) : nil
         )
 
@@ -334,6 +339,12 @@ func run() async throws -> Int32 {
     var benchResults: [Benchmark.Result] = []
 
     for solution in solutions {
+        if !options.bench, let part = options.part, !solution.supportedParts.contains(part) {
+            printError("\(solution.id) has no part \(part.rawValue)")
+            failed = true
+            continue
+        }
+
         let input: Input
 
         do {

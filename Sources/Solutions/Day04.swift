@@ -18,8 +18,8 @@ public final class Day04: Solution, Sendable {
     public static let id = PuzzleID.day(4)
     public static let title = "Perilous Pier"
 
-    public static func algorithm(part: Int) -> String? {
-        part == 1
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .one
             ? """
             **Sum the shortest repeating period of every barcode.**
 

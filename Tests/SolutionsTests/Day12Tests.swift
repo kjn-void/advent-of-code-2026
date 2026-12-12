@@ -78,11 +78,13 @@ struct Day12Tests {
     }
 
     @Test func hasNoPartTwo() throws {
-        let solution = try Day12(input: Input(Day12.exampleInput!), gpu: .shared)
+        let input = Input(Day12.exampleInput!)
+        let report = try Runner.solve(Day12.self, input: input, gpu: .shared)
+        let result = try #require(report.parts[.one])
 
-        #expect(throws: SolutionError.self) {
-            try solution.part2()
-        }
+        #expect(Day12.supportedParts == [.one])
+        #expect(try result.answer.get() == "19472200")
+        #expect(report.parts[.two] == nil)
     }
 
     // MARK: - CPU reference

@@ -730,10 +730,18 @@ inline void filterAndForbidClaim(const device Day07Entry* cur, uint myLen, uint 
     }
 }
 
-inline void retireChosenPivot(uint tid, uint rowBase, uint myBuf, uint myLen, uint myRhsX, uint myRhsY,
-                              uint claimedColumn, uint claimedEntry, device Day07Row* rows, device Day07Entry* pool,
-                              threadgroup uint* tgColPivot, threadgroup atomic_uint* tgForbidden,
-                              thread bool& myActive) {
+/// One lane's sparse equation, with two slots in the entry pool for substitutions.
+struct LaneRow {
+    uint activeRowBuffer;
+    uint length;
+    uint rhsX;
+    uint rhsY;
+    bool isActive;
+};
+
+inline void retireChosenPivot(uint tid, uint rowBase, thread LaneRow& row, uint claimedColumn, uint claimedEntry,
+                              device Day07Row* rows, device Day07Entry* pool, threadgroup uint* tgColPivot,
+                              threadgroup atomic_uint* tgForbidden) {
     const bool isForbidden = (atomic_load_explicit(&tgForbidden[claimedColumn >> 5], memory_order_relaxed) &
                               (1u << (claimedColumn & 31u))) != 0u;
 
@@ -742,13 +750,13 @@ inline void retireChosenPivot(uint tid, uint rowBase, uint myBuf, uint myLen, ui
         return;
     }
 
-    const device Day07Entry* cur = pool + rowBase + myBuf * kRowCapacity;
-    const uint dstOff = rowBase + (myBuf ^ 1u) * kRowCapacity;
+    const device Day07Entry* cur = pool + rowBase + row.activeRowBuffer * kRowCapacity;
+    const uint dstOff = rowBase + (row.activeRowBuffer ^ 1u) * kRowCapacity;
     device Day07Entry* dst = pool + dstOff;
     const uint inverseLead = inverse(cur[claimedEntry].coefficient);
     uint out = 0u;
 
-    for (uint k = 0u; k < myLen; ++k) {
+    for (uint k = 0u; k < row.length; ++k) {
         if (k != claimedEntry) {
             const Day07Entry e = cur[k];
 
@@ -756,13 +764,13 @@ inline void retireChosenPivot(uint tid, uint rowBase, uint myBuf, uint myLen, ui
         }
     }
 
-    rows[tid] = Day07Row{dstOff, out, multiply(myRhsX, inverseLead), multiply(myRhsY, inverseLead)};
-    myActive = false;
+    rows[tid] = Day07Row{dstOff, out, multiply(row.rhsX, inverseLead), multiply(row.rhsY, inverseLead)};
+    row.isActive = false;
 }
 
-inline uint findFirstPivotHit(const device Day07Entry* cur, uint myLen, uint columnCount, threadgroup uint* tgColPivot,
+inline uint findFirstPivotHit(const device Day07Entry* cur, uint length, uint columnCount, threadgroup uint* tgColPivot,
                               thread uint& pivotRow) {
-    for (uint k = 0u; k < myLen; ++k) {
+    for (uint k = 0u; k < length; ++k) {
         const uint c = cur[k].column;
 
         if (c < columnCount && tgColPivot[c] != kNone) {
@@ -776,12 +784,11 @@ inline uint findFirstPivotHit(const device Day07Entry* cur, uint myLen, uint col
 
 inline void substituteChosenPivots(uint rowBase, uint columnCount, device Day07Row* rows, device Day07Entry* pool,
                                    threadgroup uint* tgColPivot, threadgroup atomic_uint* tgOverflow,
-                                   thread uint& myBuf, thread uint& myLen, thread uint& myRhsX, thread uint& myRhsY,
-                                   thread bool& myActive) {
+                                   thread LaneRow& row) {
     for (;;) {
-        const device Day07Entry* cur = pool + rowBase + myBuf * kRowCapacity;
+        const device Day07Entry* cur = pool + rowBase + row.activeRowBuffer * kRowCapacity;
         uint pivotRow = kNone;
-        const uint hitIdx = findFirstPivotHit(cur, myLen, columnCount, tgColPivot, pivotRow);
+        const uint hitIdx = findFirstPivotHit(cur, row.length, columnCount, tgColPivot, pivotRow);
 
         if (hitIdx == kNone) {
             break;
@@ -789,20 +796,20 @@ inline void substituteChosenPivots(uint rowBase, uint columnCount, device Day07R
 
         const Day07Row pivot = rows[pivotRow];
 
-        if ((myLen - 1u) + pivot.length > kRowCapacity) {
+        if ((row.length - 1u) + pivot.length > kRowCapacity) {
             atomic_store_explicit(tgOverflow, 1u, memory_order_relaxed);
-            myActive = false;
+            row.isActive = false;
             break;
         }
 
         const uint factor = cur[hitIdx].coefficient;
-        const uint nextBuf = myBuf ^ 1u;
+        const uint nextBuf = row.activeRowBuffer ^ 1u;
 
-        myLen = mergeSubstitute(cur, myLen, hitIdx, pool + pivot.offset, pivot.length, factor,
-                                pool + rowBase + nextBuf * kRowCapacity);
-        myRhsX = subtract(myRhsX, multiply(factor, pivot.rhsX));
-        myRhsY = subtract(myRhsY, multiply(factor, pivot.rhsY));
-        myBuf = nextBuf;
+        row.length = mergeSubstitute(cur, row.length, hitIdx, pool + pivot.offset, pivot.length, factor,
+                                     pool + rowBase + nextBuf * kRowCapacity);
+        row.rhsX = subtract(row.rhsX, multiply(factor, pivot.rhsX));
+        row.rhsY = subtract(row.rhsY, multiply(factor, pivot.rhsY));
+        row.activeRowBuffer = nextBuf;
     }
 }
 
@@ -946,14 +953,13 @@ inline bool runElimRound(uint tid, uint threads, uint rowBase, uint columnCount,
                          device Day07Entry* pool, threadgroup atomic_uint* tgColCount,
                          threadgroup atomic_uint* tgBestRow, threadgroup uint* tgColKey, threadgroup uint* tgColPivot,
                          threadgroup atomic_uint* tgForbidden, threadgroup atomic_uint* tgAnyActive,
-                         threadgroup atomic_uint* tgOverflow, thread uint& myBuf, thread uint& myLen,
-                         thread uint& myRhsX, thread uint& myRhsY, thread bool& myActive) {
+                         threadgroup atomic_uint* tgOverflow, thread LaneRow& row) {
     resetElimRound(tgColCount, tgBestRow, tgColKey, tgColPivot, tgForbidden, tgAnyActive, columnCount, tid, threads);
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    if (myActive) {
-        voteRowColumns(pool + rowBase + myBuf * kRowCapacity, myLen, columnCount, tid, tgColCount, tgBestRow,
-                       tgAnyActive);
+    if (row.isActive) {
+        voteRowColumns(pool + rowBase + row.activeRowBuffer * kRowCapacity, row.length, columnCount, tid, tgColCount,
+                       tgBestRow, tgAnyActive);
     }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -966,55 +972,51 @@ inline bool runElimRound(uint tid, uint threads, uint rowBase, uint columnCount,
     uint claimedKey = kNone;
     uint claimedEntry = kNone;
 
-    if (myActive) {
-        claimBestColumn(pool + rowBase + myBuf * kRowCapacity, myLen, columnCount, tid, tgColCount, tgBestRow, tgColKey,
-                        tgColPivot, claimedColumn, claimedKey, claimedEntry);
+    if (row.isActive) {
+        claimBestColumn(pool + rowBase + row.activeRowBuffer * kRowCapacity, row.length, columnCount, tid, tgColCount,
+                        tgBestRow, tgColKey, tgColPivot, claimedColumn, claimedKey, claimedEntry);
     }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (claimedColumn != kNone) {
-        filterAndForbidClaim(pool + rowBase + myBuf * kRowCapacity, myLen, columnCount, claimedColumn, claimedKey,
-                             tgColKey, tgColPivot, tgForbidden);
+        filterAndForbidClaim(pool + rowBase + row.activeRowBuffer * kRowCapacity, row.length, columnCount,
+                             claimedColumn, claimedKey, tgColKey, tgColPivot, tgForbidden);
     }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (claimedColumn != kNone) {
-        retireChosenPivot(tid, rowBase, myBuf, myLen, myRhsX, myRhsY, claimedColumn, claimedEntry, rows, pool,
-                          tgColPivot, tgForbidden, myActive);
+        retireChosenPivot(tid, rowBase, row, claimedColumn, claimedEntry, rows, pool, tgColPivot, tgForbidden);
     }
 
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 
-    if (myActive) {
-        substituteChosenPivots(rowBase, columnCount, rows, pool, tgColPivot, tgOverflow, myBuf, myLen, myRhsX, myRhsY,
-                               myActive);
+    if (row.isActive) {
+        substituteChosenPivots(rowBase, columnCount, rows, pool, tgColPivot, tgOverflow, row);
     }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
     return true;
 }
 
-inline void checkRowAgreement(uint rowBase, uint myBuf, uint myLen, uint myRhsX, uint myRhsY, bool myActive,
-                              const device Day07Entry* pool, threadgroup uint* tgSolution,
-                              threadgroup atomic_uint* tgConflicts) {
-    if (!myActive) {
+inline void checkRowAgreement(uint rowBase, const thread LaneRow& row, const device Day07Entry* pool,
+                              threadgroup uint* tgSolution, threadgroup atomic_uint* tgConflicts) {
+    if (!row.isActive) {
         return;
     }
 
-    const uint coeff = myLen == 1u ? pool[rowBase + myBuf * kRowCapacity].coefficient : 0u;
+    const uint coeff = row.length == 1u ? pool[rowBase + row.activeRowBuffer * kRowCapacity].coefficient : 0u;
 
-    if (multiply(coeff, tgSolution[0]) != myRhsX || multiply(coeff, tgSolution[1]) != myRhsY) {
+    if (multiply(coeff, tgSolution[0]) != row.rhsX || multiply(coeff, tgSolution[1]) != row.rhsY) {
         atomic_fetch_add_explicit(tgConflicts, 1u, memory_order_relaxed);
     }
 }
 
-inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint myRhsX, uint myRhsY, bool myActive,
-                            const device Day07Entry* pool, threadgroup atomic_uint* tgGoalRow,
-                            threadgroup atomic_uint* tgConflicts, threadgroup uint* tgSolution,
-                            device Day07Result* result) {
-    if (myActive && myLen == 1u) {
+inline void finishEliminate(uint tid, uint rowBase, const thread LaneRow& row, const device Day07Entry* pool,
+                            threadgroup atomic_uint* tgGoalRow, threadgroup atomic_uint* tgConflicts,
+                            threadgroup uint* tgSolution, device Day07Result* result) {
+    if (row.isActive && row.length == 1u) {
         atomic_fetch_min_explicit(tgGoalRow, tid, memory_order_relaxed);
     }
 
@@ -1024,10 +1026,10 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
     const bool found = goalRow != kNone;
 
     if (found && tid == goalRow) {
-        const uint scale = inverse(pool[rowBase + myBuf * kRowCapacity].coefficient);
+        const uint scale = inverse(pool[rowBase + row.activeRowBuffer * kRowCapacity].coefficient);
 
-        tgSolution[0] = multiply(myRhsX, scale);
-        tgSolution[1] = multiply(myRhsY, scale);
+        tgSolution[0] = multiply(row.rhsX, scale);
+        tgSolution[1] = multiply(row.rhsY, scale);
     } else if (!found && tid == 0) {
         tgSolution[0] = 0u;
         tgSolution[1] = 0u;
@@ -1035,7 +1037,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    checkRowAgreement(rowBase, myBuf, myLen, myRhsX, myRhsY, myActive, pool, tgSolution, tgConflicts);
+    checkRowAgreement(rowBase, row, pool, tgSolution, tgConflicts);
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (tid == 0) {
@@ -1079,25 +1081,21 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
     }
 
     const uint rowBase = tid * (2u * kRowCapacity);
-    uint myBuf = 0u;
-    uint myLen = 0u;
-    uint myRhsX = 0u;
-    uint myRhsY = 0u;
-    bool myActive = tid < rowCount;
+    LaneRow row{0u, 0u, 0u, 0u, tid < rowCount};
 
-    if (myActive) {
+    if (row.isActive) {
         const Day07Rule rule = rules[tid];
         uint column0 = 0u, coefficient0 = 0u, column1 = 0u, coefficient1 = 0u, column2 = 0u, coefficient2 = 0u;
 
-        myLen = buildRuleEntries(rule, params.goal, columnCount, column0, coefficient0, column1, coefficient1, column2,
-                                 coefficient2);
-        writeRuleToPool(rowBase, myLen, column0, coefficient0, column1, coefficient1, column2, coefficient2, pool);
-        myRhsX = residue(2 * rule.offset.x);
-        myRhsY = residue(2 * rule.offset.y);
+        row.length = buildRuleEntries(rule, params.goal, columnCount, column0, coefficient0, column1, coefficient1,
+                                      column2, coefficient2);
+        writeRuleToPool(rowBase, row.length, column0, coefficient0, column1, coefficient1, column2, coefficient2, pool);
+        row.rhsX = residue(2 * rule.offset.x);
+        row.rhsY = residue(2 * rule.offset.y);
     }
 
     while (runElimRound(tid, threads, rowBase, columnCount, rows, pool, tgColCount, tgBestRow, tgColKey, tgColPivot,
-                        tgForbidden, &tgAnyActive, &tgOverflow, myBuf, myLen, myRhsX, myRhsY, myActive)) {
+                        tgForbidden, &tgAnyActive, &tgOverflow, row)) {
     }
 
     if (atomic_load_explicit(&tgOverflow, memory_order_relaxed) != 0u) {
@@ -1108,8 +1106,7 @@ inline void finishEliminate(uint tid, uint rowBase, uint myBuf, uint myLen, uint
         return;
     }
 
-    finishEliminate(tid, rowBase, myBuf, myLen, myRhsX, myRhsY, myActive, pool, &tgGoalRow, &tgConflicts, tgSolution,
-                    result);
+    finishEliminate(tid, rowBase, row, pool, &tgGoalRow, &tgConflicts, tgSolution, result);
 }
 
 /// Device-memory sparse elimination fallback for inputs exceeding SRAM limits.

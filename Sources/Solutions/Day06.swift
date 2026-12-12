@@ -26,8 +26,8 @@ public final class Day06: Solution, Sendable {
         8-3
         """
 
-    public static func algorithm(part: Int) -> String? {
-        part == 1
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .one
             ? """
             **Flood the grid from its four corners at once; the middle is where the four floods \
             meet at the same distance.**

@@ -4,8 +4,7 @@ import Metal
 import Observation
 import simd
 
-/// A solution that can show itself in the visualizer. Implement it in the same DayNN.swift
-/// file as the solution:
+/// A solution that can show itself in the visualizer. Add the conformance in DayNNScene.swift:
 ///
 /// ```swift
 /// extension Day03: Visualizable {
@@ -50,20 +49,20 @@ public protocol VisualizationScene: AnyObject, Sendable {
 
     /// Timeline length for `part` (1 or 2), for scenes whose parts animate different things.
     /// Defaults to `stepCount`.
-    func stepCount(part: Int) -> Int
+    func stepCount(part: PuzzlePart) -> Int
     /// Default playback speed for `part`. Defaults to `preferredStepsPerSecond`.
-    func preferredStepsPerSecond(part: Int) -> Double
+    func preferredStepsPerSecond(part: PuzzlePart) -> Double
     /// The chapters of `part`'s timeline (intro, main, ending), each with its own suggested speed,
     /// first one starting at step 0. Playback only switches speed at chapters when asked to
     /// (`Playback.speedOverrides`, `Playback.followsChapterSpeeds`); otherwise it keeps the speed
     /// that is set. Defaults to a single main chapter at `preferredStepsPerSecond(part:)`.
-    func chapters(part: Int) -> [Chapter]
+    func chapters(part: PuzzlePart) -> [Chapter]
     /// World point the camera should keep centered (e.g. a character walking around a big map), or
     /// nil for a fixed camera. The renderer glides toward it until the user pans by hand.
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>?
+    func cameraFocus(step: Int, progress: Float, part: PuzzlePart) -> SIMD3<Float>?
     /// How far around `cameraFocus` the camera should keep in view, or nil to keep the distance it
     /// has. While following, scrolling scales this distance instead of replacing it.
-    func cameraRadius(step: Int, progress: Float, part: Int) -> Float?
+    func cameraRadius(step: Int, progress: Float, part: PuzzlePart) -> Float?
     /// Time constant (seconds) of the camera's glide toward `cameraFocus` and `cameraRadius`.
     /// Shorter keeps up with fast moves; scenes whose focus already moves smoothly can go low.
     var cameraGlideSeconds: Double { get }
@@ -79,27 +78,27 @@ public protocol VisualizationScene: AnyObject, Sendable {
     func update(_ frame: FrameContext) throws
 
     /// One-line description of what the current step shows (overlaid in the UI).
-    func caption(step: Int, part: Int) -> String
+    func caption(step: Int, part: PuzzlePart) -> String
 }
 
 public extension VisualizationScene {
     var preferredView: CameraView { CameraView() }
     var preferredStepsPerSecond: Double { 1 }
 
-    func stepCount(part _: Int) -> Int { stepCount }
-    func preferredStepsPerSecond(part _: Int) -> Double { preferredStepsPerSecond }
+    func stepCount(part _: PuzzlePart) -> Int { stepCount }
+    func preferredStepsPerSecond(part _: PuzzlePart) -> Double { preferredStepsPerSecond }
 
-    func chapters(part: Int) -> [Chapter] {
+    func chapters(part: PuzzlePart) -> [Chapter] {
         [Chapter(.main, start: 0, stepsPerSecond: preferredStepsPerSecond(part: part))]
     }
 
-    func cameraFocus(step _: Int, progress _: Float, part _: Int) -> SIMD3<Float>? { nil }
-    func cameraRadius(step _: Int, progress _: Float, part _: Int) -> Float? { nil }
+    func cameraFocus(step _: Int, progress _: Float, part _: PuzzlePart) -> SIMD3<Float>? { nil }
+    func cameraRadius(step _: Int, progress _: Float, part _: PuzzlePart) -> Float? { nil }
     var cameraGlideSeconds: Double { 0.2 }
     var mainRect: ViewRect { .full }
     var sideViews: [SideView] { [] }
 
-    func caption(step _: Int, part _: Int) -> String { "" }
+    func caption(step _: Int, part _: PuzzlePart) -> String { "" }
 }
 
 /// A stretch of a part's timeline with its own default playback speed, e.g. a slow intro, a fast
@@ -130,7 +129,7 @@ public struct FrameContext {
     /// Position within the step, [0, 1).
     public let progress: Float
     /// Which part the user is looking at: 1 or 2.
-    public let part: Int
+    public let part: PuzzlePart
     /// Seconds since the scene was created (for idle animation that need not be scrubbable).
     public let time: Float
     /// Playback speed, e.g. to give an effect a fixed length in seconds whatever the speed.
@@ -217,21 +216,32 @@ public final class Playback {
 
     /// Switching parts switches timelines when the scene's parts differ in length; the position
     /// then restarts at 0 (a step of one part means nothing in the other).
-    public var part = 1 {
-        didSet {
-            guard part != oldValue, timelines.indices.contains(part - 1) else {
+    public var part: PuzzlePart {
+        get { selectedPart }
+
+        set {
+            guard newValue != selectedPart else {
                 return
             }
 
-            remember(part: oldValue)
-            let timeline = timelines[part - 1]
+            if timelines.isEmpty {
+                selectedPart = newValue
+                return
+            }
+
+            guard let timeline = timelines[newValue] else {
+                return
+            }
+
+            rememberSpeed()
+            selectedPart = newValue
 
             if timeline.steps != stepCount {
                 stepCount = timeline.steps
                 position = 0
             }
 
-            stepsPerSecond = rememberedSpeed(part: part) ?? timeline.speed
+            stepsPerSecond = rememberedSpeed ?? timeline.speed
             enterChapter(at: position)
         }
     }
@@ -243,20 +253,30 @@ public final class Playback {
 
     /// The current part's preferred speed (the middle of the speed slider).
     public var preferredStepsPerSecond: Double {
-        timelines.indices.contains(part - 1) ? timelines[part - 1].speed : stepsPerSecond
+        timelines[part]?.speed ?? stepsPerSecond
     }
 
-    /// (steps, preferred speed, chapters) per part, from the scene.
-    private var timelines: [(steps: Int, speed: Double, chapters: [Chapter])] = []
+    private struct Timeline {
+        let steps: Int
+        let speed: Double
+        let chapters: [Chapter]
+
+        @MainActor init(scene: any VisualizationScene, part: PuzzlePart) {
+            steps = scene.stepCount(part: part)
+            speed = scene.preferredStepsPerSecond(part: part)
+            chapters = scene.chapters(part: part)
+        }
+    }
+
+    private var selectedPart = PuzzlePart.one
+    private var timelines: [PuzzlePart: Timeline] = [:]
     /// Which scene the timelines belong to (e.g. "2026-03"), for remembering speeds; nil forgets.
     private var sceneKey: String?
-    /// The speed each scene and part was left at this session, keyed by "sceneKey/part".
-    private var rememberedSpeeds: [String: Double] = [:]
+    /// The speed each scene and part was left at this session.
+    private var rememberedSpeeds: [String: [PuzzlePart: Double]] = [:]
     private var chapterIndex = 0
 
-    private var chapters: [Chapter] {
-        timelines.indices.contains(part - 1) ? timelines[part - 1].chapters : []
-    }
+    private var chapters: [Chapter] { timelines[part]?.chapters ?? [] }
 
     public init() {}
 
@@ -302,44 +322,53 @@ public final class Playback {
         }
     }
 
-    private func remember(part: Int) {
+    private func rememberSpeed() {
         if let sceneKey, !timelines.isEmpty {
-            rememberedSpeeds["\(sceneKey)/\(part)"] = stepsPerSecond
+            rememberedSpeeds[sceneKey, default: [:]][part] = stepsPerSecond
         }
     }
 
-    private func rememberedSpeed(part: Int) -> Double? {
-        sceneKey.flatMap { rememberedSpeeds["\($0)/\(part)"] }
+    private var rememberedSpeed: Double? {
+        sceneKey.flatMap { rememberedSpeeds[$0]?[part] }
     }
 
     public func reset(stepCount: Int, stepsPerSecond: Double) {
-        remember(part: part)
+        rememberSpeed()
         sceneKey = nil
-        timelines = []
+        timelines = [:]
         self.stepCount = stepCount
         self.stepsPerSecond = stepsPerSecond
         position = 0
         isPlaying = true
     }
 
-    /// Loads `scene`'s timelines for both parts, keeping the current part, and starts playing at
-    /// the speed this scene and part were left at earlier (when `key` names the scene), else the
-    /// scene's preferred speed (or the first chapter's cue, when cues are on).
-    public func reset(for scene: any VisualizationScene, key: String? = nil) {
-        remember(part: part)
+    /// Loads the scene's timelines and starts playing the requested or current part when available.
+    /// A named scene resumes at the last speed used for that part, subject to chapter cues.
+    public func reset(
+        for scene: any VisualizationScene,
+        key: String? = nil,
+        parts: [PuzzlePart] = PuzzlePart.allCases,
+        startingPart: PuzzlePart? = nil
+    ) {
+        rememberSpeed()
         sceneKey = key
+        let first = Timeline(scene: scene, part: .one)
 
-        timelines = [1, 2]
-            .map {
-                (
-                    scene.stepCount(part: $0), scene.preferredStepsPerSecond(part: $0),
-                    scene.chapters(part: $0)
-                )
-            }
+        timelines = [.one: first]
 
-        stepCount = timelines[part - 1].steps
+        if parts.contains(.two) {
+            timelines[.two] = Timeline(scene: scene, part: .two)
+        }
+
+        let requestedPart = startingPart ?? part
+
+        selectedPart = timelines[requestedPart] == nil ? .one : requestedPart
+
+        let timeline = timelines[part] ?? first
+
+        stepCount = timeline.steps
         position = 0
-        stepsPerSecond = rememberedSpeed(part: part) ?? timelines[part - 1].speed
+        stepsPerSecond = rememberedSpeed ?? timeline.speed
         enterChapter(at: 0)
         isPlaying = true
     }

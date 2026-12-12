@@ -40,18 +40,22 @@ final class Day01Scene: VisualizationScene {
     let instances: GPUBuffer<AoCInstance>
     let bounds: SceneBounds
     var instanceCount: Int { instances.count }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
 
-    func stepCount(part: Int) -> Int { (part == 1 ? lines : tour.end) + finaleSteps }
+    func stepCount(part: PuzzlePart) -> Int { (part == .one ? lines : tour.end) + finaleSteps }
     var preferredStepsPerSecond: Double { speeds.main }
 
     /// Intro (the first lines, or a look at the front of the field), main (the race, or the pan
     /// down the field) and ending (the finale).
-    func chapters(part: Int) -> [Chapter] {
+    func chapters(part: PuzzlePart) -> [Chapter] {
         [
             Chapter(.intro, start: 0, stepsPerSecond: speeds.intro),
-            Chapter(.main, start: part == 1 ? introLines : tour.hold, stepsPerSecond: speeds.main),
-            Chapter(.ending, start: part == 1 ? lines : tour.end, stepsPerSecond: speeds.ending),
+            Chapter(
+                .main,
+                start: part == .one ? introLines : tour.hold,
+                stepsPerSecond: speeds.main
+            ),
+            Chapter(.ending, start: part == .one ? lines : tour.end, stepsPerSecond: speeds.ending),
         ]
     }
 
@@ -149,7 +153,7 @@ final class Day01Scene: VisualizationScene {
 
     private struct FrameState {
         let time: Float
-        let part: Int
+        let part: PuzzlePart
         let line: Int
         let top: Float
         let racers: Int
@@ -227,7 +231,7 @@ final class Day01Scene: VisualizationScene {
         var rows =
             lines == 0
             ? []
-            : (state.part == 1
+            : (state.part == .one
                 ? raceRows(time: state.time, line: state.line)
                 : tourRows(top: state.top))
         let params = makeBoardParams(rowCount: rows.count, state: state)
@@ -529,9 +533,9 @@ extension Day01Scene {
         let time = Float(frame.step) + frame.progress
         let part = frame.part
         let line = max(min(frame.step, lines - 1), 0)
-        let top = part == 2 ? viewTop(time) : 0
-        let racers = lines == 0 ? 0 : (part == 1 ? field[line] : finalOrder.count)
-        let finaleStart = Float(part == 1 ? lines : tour.end)
+        let top = part == .two ? viewTop(time) : 0
+        let racers = lines == 0 ? 0 : (part == .one ? field[line] : finalOrder.count)
+        let finaleStart = Float(part == .one ? lines : tour.end)
         let finaleProgress = min(max((time - finaleStart) / Float(finaleSteps), 0), 1)
 
         return FrameState(
@@ -541,7 +545,7 @@ extension Day01Scene {
             top: top,
             racers: racers,
             finaleProgress: finaleProgress,
-            answer: finales[part - 1]
+            answer: finales[part == .one ? 0 : 1]
         )
     }
 
@@ -553,7 +557,7 @@ extension Day01Scene {
             firstPlace: 1,
             idDigits: UInt32(idDigits),
             maxCount: UInt32(maxCount),
-            part: UInt32(state.part),
+            part: UInt32(state.part.rawValue),
             highlight: min(state.finaleProgress / 0.12, 1),
             liftOff: state.finaleProgress >= 0.12 && state.answer != nil ? 1 : 0,
             viewTop: state.top,
@@ -568,14 +572,14 @@ extension Day01Scene {
                 size: Self.minimapSize
             ),
             state: Day01MinimapState(
-                line: UInt32(state.part == 1 ? state.line : lines - 1),
+                line: UInt32(state.part == .one ? state.line : lines - 1),
                 racers: UInt32(state.racers),
                 maxField: UInt32(slotIDs.count),
                 maxCount: UInt32(maxCount),
                 boardSize: UInt32(Self.boardSize),
-                part: UInt32(state.part),
+                part: UInt32(state.part.rawValue),
                 windowTop: state.top,
-                time: state.part == 1 ? state.time : Float(lines) + 1e6
+                time: state.part == .one ? state.time : Float(lines) + 1e6
             ),
             motion: Day01MinimapMotion(
                 overtakeSteps: overtakeSteps(at: state.line),
@@ -602,16 +606,16 @@ extension Day01Scene {
             centerX: boardWidth * 0.5 - 6,
             topY: Self.equationY,
             rowHeight: Self.rowHeight,
-            part: UInt32(state.part)
+            part: UInt32(state.part.rawValue)
         )
     }
 
-    func caption(step: Int, part: Int) -> String {
+    func caption(step: Int, part: PuzzlePart) -> String {
         guard lines > 0 else {
             return ""
         }
 
-        if part == 2 {
+        if part == .two {
             let places = finalOrder.count
 
             if step >= tour.end {

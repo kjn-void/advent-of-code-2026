@@ -20,8 +20,8 @@ public final class Example02: Solution, Sendable {
     public static let id = PuzzleID.example(2, year: 2024, day: 6)
     public static let title = "Guard Gallivant"
 
-    public static func algorithm(part: Int) -> String? {
-        part == 1
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .one
             ? """
             **Count the distinct cells the guard visits before she walks off the map.**
 

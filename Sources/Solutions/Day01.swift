@@ -36,8 +36,8 @@ public final class Day01: Solution, Sendable {
         76
         """
 
-    public static func algorithm(part: Int) -> String? {
-        let pick = part == 1 ? "most" : "least"
+    public static func algorithm(part: PuzzlePart) -> String? {
+        let pick = part == .one ? "most" : "least"
 
         return """
             **Find the three \(pick) common IDs and multiply them.**
@@ -54,8 +54,8 @@ public final class Day01: Solution, Sendable {
             multiplies the three IDs.
 
             Cost: O(lines) for the histogram, then O(largest ID) for the reduction, all of it \
-            parallel. The counting is done once in `init`; \(part == 1 ? "part 2 reuses the same histogram" : "part 1 used the same histogram"), \
-            ranking it by the \(part == 1 ? "lowest" : "highest") counts instead.
+            parallel. The counting is done once in `init`; \(part == .one ? "part 2 reuses the same histogram" : "part 1 used the same histogram"), \
+            ranking it by the \(part == .one ? "lowest" : "highest") counts instead.
             """
     }
 

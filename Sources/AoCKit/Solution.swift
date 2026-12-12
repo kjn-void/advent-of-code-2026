@@ -1,3 +1,9 @@
+/// A part number as used by the CLI and shader parameters.
+public enum PuzzlePart: Int, CaseIterable, Hashable, Sendable {
+    case one = 1
+    case two = 2
+}
+
 /// One Advent of Code puzzle solution.
 ///
 /// Lifecycle (identical in the CLI, tests, benchmarks and visualizer):
@@ -14,6 +20,8 @@ public protocol Solution: AnyObject, SendableMetatype {
     static var id: PuzzleID { get }
     /// Puzzle title shown in the CLI header and the visualizer sidebar.
     static var title: String { get }
+    /// Parts this solution implements, in display order. Every puzzle has part 1.
+    static var supportedParts: [PuzzlePart] { get }
     /// The worked example from the puzzle text, if the solution carries one. The visualizer can
     /// show it instead of the real input (`--example` on the command line).
     static var exampleInput: String? { get }
@@ -21,7 +29,7 @@ public protocol Solution: AnyObject, SendableMetatype {
     /// How part `part` (1 or 2) is solved, shown by the visualizer's info button. Inline Markdown
     /// (`**bold**`, `` `code` ``); blank lines separate paragraphs, lines starting with "• " are
     /// bullets. Nil when there is no write-up.
-    static func algorithm(part: Int) -> String?
+    static func algorithm(part: PuzzlePart) -> String?
 
     init(input: Input, gpu: GPU) throws
     func part1() throws -> String
@@ -29,9 +37,19 @@ public protocol Solution: AnyObject, SendableMetatype {
 }
 
 public extension Solution {
+    static var supportedParts: [PuzzlePart] { PuzzlePart.allCases }
     static var exampleInput: String? { nil }
 
-    static func algorithm(part _: Int) -> String? { nil }
+    static func algorithm(part _: PuzzlePart) -> String? { nil }
+
+    func part2() throws -> String { throw SolutionError.unsupportedPart(.two) }
+
+    func solve(part: PuzzlePart) throws -> String {
+        switch part {
+        case .one: try part1()
+        case .two: try part2()
+        }
+    }
 }
 
 /// Identifies a solution slot.
@@ -88,12 +106,12 @@ public struct PuzzleID: Hashable, Sendable, Comparable, CustomStringConvertible 
 /// Errors a solution may throw instead of crashing on malformed input.
 public enum SolutionError: Error, CustomStringConvertible {
     case malformedInput(String)
-    case notImplemented
+    case unsupportedPart(PuzzlePart)
 
     public var description: String {
         switch self {
         case .malformedInput(let why): "malformed input: \(why)"
-        case .notImplemented: "not implemented yet"
+        case .unsupportedPart(let part): "part \(part.rawValue) is unavailable"
         }
     }
 }

@@ -181,7 +181,7 @@ bool sameState(const device ushort* first, const device ushort* second, uint cou
 ///   fewestInstructions [buffer(5)]  Output: fewest instructions per region.
 ///   params             [buffer(6)]  `Day10Params { regionCount }`.
 ///
-/// GPU computation (one threadgroup per region):
+/// GPU computation (one dispatch, one threadgroup per region):
 ///   Runs all layers `assigned = 1...robotCount` inside threadgroup SRAM (or device `subsetCosts` when
 ///   `shelterCount > 12`), then reduces the final layer to `fewestInstructions[regionIndex]`.
 ///

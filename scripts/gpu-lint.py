@@ -5,7 +5,7 @@ For every solution file Sources/Solutions/{Day,Example}NN.swift it checks:
 
   1. A compute shader exists: Shaders/<Name>.metal with at least one [[kernel]].
   2. part1() and part2() each reach `gpu.run` (directly or through functions they call in the
-     same file). A part that only throws `SolutionError.notImplemented` is exempt.
+     same file). A solution declaring `supportedParts: [PuzzlePart] = [.one]` may omit part2().
   3. No CPU computation on the solve path: in part1/part2 and every function they reach (not
      `init`, which is where parsing belongs), code outside `gpu.run { ... }` closures may not
      loop (`for`, `while`, `repeat`) or run collection algorithms (`.map`, `.reduce`, `.sorted`,
@@ -196,13 +196,13 @@ def lint_file(path: Path) -> list[Finding]:
         return any(start <= offset <= end for start, end in gpu_ranges)
 
     checked: set[tuple[int, int]] = set()
+    only_part_one = re.search(r"\bstatic\s+let\s+supportedParts\s*:\s*\[PuzzlePart\]\s*=\s*\[\s*\.one\s*,?\s*\]", code)
     for part in ("part1", "part2"):
         if part not in funcs:
-            findings.append(Finding(path, 1, f"no {part}() found"))
+            if part == "part1" or not only_part_one:
+                findings.append(Finding(path, 1, f"no {part}() found"))
             continue
         bodies = funcs[part]
-        if all(re.fullmatch(r"\s*throw\s+SolutionError\.notImplemented\s*", code[s + 1 : e]) for s, e in bodies):
-            continue
         names = reachable(part)
         ranges = [r for n in names for r in funcs[n]]
         if not any(GPU_WORK.search(code[s:e]) for s, e in ranges):
@@ -270,8 +270,8 @@ public final class Day99: Solution {
 
 SELF_TEST_GOOD = '''
 public final class Day98: Solution {
+    public static let supportedParts: [PuzzlePart] = [.one]
     public func part1() throws -> String { "\\(try solve(1))" }
-    public func part2() throws -> String { throw SolutionError.notImplemented }
     func solve(_ part: Int) throws -> UInt64 {
         repeat {
             try gpu.run("step") { encoder in encoder.dispatch(k, count: 1) }

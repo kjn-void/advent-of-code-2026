@@ -20,8 +20,8 @@ public final class Example03: Solution, Sendable {
     public static let title = "Pyroclastic Flow"
     public static let exampleInput: String? = ">>><<><>><<<>><>>><<<>>><<<><<<>><>><<>>\n"
 
-    public static func algorithm(part: Int) -> String? {
-        let rocks = part == 1 ? "2,022" : "1,000,000,000,000"
+    public static func algorithm(part: PuzzlePart) -> String? {
+        let rocks = part == .one ? "2,022" : "1,000,000,000,000"
 
         return """
             **Drop \(rocks) rocks, pushed sideways by the jets, and report the tower height.**
@@ -33,7 +33,7 @@ public final class Example03: Solution, Sendable {
             simulation is strictly sequential. A single GPU thread runs it, cycle detection \
             included, and writes the final height.
             """
-                + (part == 1
+                + (part == .one
                     ? """
 
                     Part 1 runs the same kernel with a target of 2,022 rocks; it may still stop \

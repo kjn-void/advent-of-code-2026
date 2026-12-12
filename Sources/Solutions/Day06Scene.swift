@@ -21,12 +21,12 @@ final class Day06Scene: VisualizationScene {
     var instanceCount: Int { instances.count }
     let bounds: SceneBounds
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 1.0, distanceScale: 0.75) }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
     var preferredStepsPerSecond: Double { 1 }
 
-    func stepCount(part: Int) -> Int {
+    func stepCount(part: PuzzlePart) -> Int {
         Int(
-            (part == 1 ? params.timeline.middleLands + 3 : params.timeline.revealStart + 3.5)
+            (part == .one ? params.timeline.middleLands + 3 : params.timeline.revealStart + 3.5)
                 .rounded(.up)
         )
     }
@@ -364,7 +364,7 @@ final class Day06Scene: VisualizationScene {
     func update(_ frame: FrameContext) throws {
         var params = params
 
-        params.board.part = UInt32(frame.part)
+        params.board.part = UInt32(frame.part.rawValue)
         params.timeline.time = Float(frame.step) + frame.progress
 
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
@@ -380,10 +380,10 @@ final class Day06Scene: VisualizationScene {
         }
     }
 
-    func caption(step: Int, part: Int) -> String {
+    func caption(step: Int, part: PuzzlePart) -> String {
         let time = Double(step) + 0.5
 
-        return part == 1 ? jigsawCaption(time: time) : placingCaption(time: Float(time))
+        return part == .one ? jigsawCaption(time: time) : placingCaption(time: Float(time))
     }
 
     private func jigsawCaption(time: Double) -> String {

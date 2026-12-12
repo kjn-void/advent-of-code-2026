@@ -1,3 +1,4 @@
+import AoCKit
 import AoCRender
 import CoreGraphics
 
@@ -10,7 +11,7 @@ struct LaunchOptions: Sendable {
     /// Start on the puzzle's worked example instead of the real input.
     var example = false
     /// Part to show first.
-    var part = 1
+    var part = PuzzlePart.one
     /// Chapter cues: the speed to switch to at each named chapter (`--speed 200` sets all of
     /// them). Without `--speed` the speed set in the window holds for the whole scene.
     var speeds: [Chapter.Name: Double] = [:]
@@ -66,8 +67,8 @@ struct LaunchOptions: Sendable {
         }
     }
 
-    private static func parsePart(_ raw: String) throws(VizError) -> Int {
-        guard let part = Int(raw), [1, 2].contains(part) else {
+    static func parsePart(_ raw: String?) throws(VizError) -> PuzzlePart {
+        guard let raw, let number = Int(raw), let part = PuzzlePart(rawValue: number) else {
             throw VizError.usage("--part must be 1 or 2")
         }
 

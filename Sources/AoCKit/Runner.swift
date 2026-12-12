@@ -7,8 +7,8 @@ public struct SolveReport: Sendable {
 
     public let id: PuzzleID
     public let parse: Duration
-    public let part1: Part
-    public let part2: Part
+    /// Results for the available parts that were requested.
+    public let parts: [PuzzlePart: Part]
     /// Timed runs per phase behind the durations: 1 for the cold first run, more when a fast
     /// solve was re-timed (the durations are then the fastest warm run of each phase).
     public var runs = 1
@@ -34,14 +34,13 @@ public enum Runner {
         _ type: any Solution.Type,
         input: Input,
         gpu: GPU,
-        parts: Set<Int> = [1, 2],
+        parts: Set<PuzzlePart> = Set(PuzzlePart.allCases),
         stableBelow: Duration? = nil
     ) throws -> SolveReport {
         let first = try solveOnce(type, input: input, gpu: gpu, parts: parts)
+        let elapsed = first.parts.values.reduce(first.parse) { $0 + $1.elapsed }
 
-        guard let threshold = stableBelow,
-            first.parse + first.part1.elapsed + first.part2.elapsed < threshold
-        else {
+        guard let threshold = stableBelow, elapsed < threshold else {
             return first
         }
 
@@ -49,8 +48,8 @@ public enum Runner {
     }
 
     /// Re-times every phase of `first` with the benchmark loop (warm-up, then repeat until each
-    /// phase used a third of `budget`) and swaps in the fastest runs. Failed or skipped parts keep
-    /// their single run.
+    /// phase used a third of `budget`) and swaps in the fastest runs. Failed parts keep their
+    /// single run.
     private static func retime(
         _ first: SolveReport,
         _ type: any Solution.Type,
@@ -70,74 +69,42 @@ public enum Runner {
 
         let solution = try type.init(input: input, gpu: gpu)
         var runs = parse.iterations
+        var parts = first.parts
 
-        func stable(
-            _ part: SolveReport.Part,
-            _ body: () throws -> String
-        ) throws -> SolveReport.Part {
-            guard case .success = part.answer else {
-                return part
+        for part in type.supportedParts {
+            guard let result = first.parts[part], case .success = result.answer else {
+                continue
             }
 
-            let stats = try Benchmark.measure(gpu, options) { _ = try body() }
+            let stats = try Benchmark.measure(gpu, options) { _ = try solution.solve(part: part) }
 
             runs = min(runs, stats.iterations)
-            return .init(answer: part.answer, elapsed: stats.min)
+            parts[part] = .init(answer: result.answer, elapsed: stats.min)
         }
 
-        var report = SolveReport(
-            id: first.id,
-            parse: parse.min,
-            part1: try stable(first.part1, solution.part1),
-            part2: try stable(first.part2, solution.part2)
-        )
-
-        report.runs = runs
-        return report
+        return SolveReport(id: first.id, parse: parse.min, parts: parts, runs: runs)
     }
 
     private static func solveOnce(
         _ type: any Solution.Type,
         input: Input,
         gpu: GPU,
-        parts: Set<Int>
+        parts: Set<PuzzlePart>
     ) throws -> SolveReport {
         let clock = ContinuousClock()
-        var solution: (any Solution)?
-        let parse = try clock.measure { solution = try type.init(input: input, gpu: gpu) }
+        let parseStart = clock.now
+        let solution = try type.init(input: input, gpu: gpu)
+        let parse = parseStart.duration(to: clock.now)
+        var results: [PuzzlePart: SolveReport.Part] = [:]
 
-        guard let solution else {
-            throw SolutionError.malformedInput("init produced no solution")
+        for part in type.supportedParts where parts.contains(part) {
+            let start = clock.now
+            let answer = Result { try solution.solve(part: part) }.mapError(SolveFailure.init)
+
+            results[part] = .init(answer: answer, elapsed: start.duration(to: clock.now))
         }
 
-        func run(_ part: Int, _ body: () throws -> String) -> SolveReport.Part {
-            guard parts.contains(part) else {
-                return .init(answer: .failure(SolveFailure(SkippedPart())), elapsed: .zero)
-            }
-
-            var result: Result<String, SolveFailure> = .failure(SolveFailure(SkippedPart()))
-
-            let elapsed = clock.measure {
-                do {
-                    result = .success(try body())
-                } catch {
-                    result = .failure(SolveFailure(error))
-                }
-            }
-
-            return .init(answer: result, elapsed: elapsed)
-        }
-
-        return SolveReport(
-            id: type.id,
-            parse: parse,
-            part1: run(1, solution.part1),
-            part2: run(2, solution.part2)
-        )
-    }
-
-    struct SkippedPart: Error, CustomStringConvertible {
-        var description: String { "skipped" }
+        return SolveReport(id: type.id, parse: parse, parts: results)
     }
 }
 

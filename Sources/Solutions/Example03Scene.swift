@@ -65,15 +65,15 @@ final class Example03Scene: VisualizationScene {
         bounds = SceneBounds(min: SIMD3(-7.5, -1.0, -4.0), max: SIMD3(7.5, 25.0, 4.0))
     }
 
-    func stepCount(part: Int) -> Int {
-        part == 2 ? part2TotalSteps : Int(Example03.part1Rocks)
+    func stepCount(part: PuzzlePart) -> Int {
+        part == .two ? part2TotalSteps : Int(Example03.part1Rocks)
     }
 
-    func preferredStepsPerSecond(part: Int) -> Double {
-        part == 2 ? (part2TotalSteps <= 150 ? 2.5 : 24) : 4
+    func preferredStepsPerSecond(part: PuzzlePart) -> Double {
+        part == .two ? (part2TotalSteps <= 150 ? 2.5 : 24) : 4
     }
 
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
+    func cameraFocus(step: Int, progress: Float, part: PuzzlePart) -> SIMD3<Float>? {
         let state = timelineState(step: step, progress: progress, part: part)
 
         return SIMD3(0, state.cameraY, 0)
@@ -91,7 +91,7 @@ final class Example03Scene: VisualizationScene {
                 popAmount: state.popAmount
             ),
             window: Example03VizWindow(
-                part: UInt32(frame.part),
+                part: UInt32(frame.part.rawValue),
                 totalRows: UInt32(recording.rows),
                 windowBottom: windowBottom,
                 settledCount: UInt32(state.settledCount)
@@ -123,8 +123,8 @@ final class Example03Scene: VisualizationScene {
         }
     }
 
-    func caption(step: Int, part: Int) -> String {
-        if part == 2 {
+    func caption(step: Int, part: PuzzlePart) -> String {
+        if part == .two {
             return partTwoCaption(step: step)
         }
 
@@ -190,15 +190,15 @@ final class Example03Scene: VisualizationScene {
         let popAmount: Float
     }
 
-    private func timelineState(step: Int, progress: Float, part: Int) -> TimelineState {
-        if part == 2, step == part2JumpStep {
+    private func timelineState(step: Int, progress: Float, part: PuzzlePart) -> TimelineState {
+        if part == .two, step == part2JumpStep {
             return hyperJumpState(progress: progress)
         }
 
         return rockDropState(
             step: step,
             progress: progress,
-            afterJump: part == 2 && step > part2JumpStep
+            afterJump: part == .two && step > part2JumpStep
         )
     }
 

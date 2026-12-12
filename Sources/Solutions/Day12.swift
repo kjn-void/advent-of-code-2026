@@ -17,6 +17,8 @@ import Metal
 public final class Day12: Solution, Sendable {
     public static let id = PuzzleID.day(12)
     public static let title = "Unfathomable Workshop"
+    /// The second star is awarded for solving every other puzzle.
+    public static let supportedParts: [PuzzlePart] = [.one]
     public static let exampleInput: String? = """
         Room "T":
 
@@ -75,7 +77,7 @@ public final class Day12: Solution, Sendable {
         ##.##
         """
 
-    public static func algorithm(part _: Int) -> String? {
+    public static func algorithm(part _: PuzzlePart) -> String? {
         """
         **Shrink every block to its four doors, one level at a time.**
 
@@ -98,17 +100,11 @@ public final class Day12: Solution, Sendable {
     static let expansions = 8
 
     let gpu: GPU
-    private let params: Day12Params
     private let levels: Int
-    private let floors: GPUBuffer<UInt8>
-    private let layouts: GPUBuffer<UInt8>
-    private let walk: GPUBuffer<UInt32>
     private let evenLevels: GPUBuffer<UInt64>
     private let oddLevels: GPUBuffer<UInt64>
-    private let status: GPUBuffer<UInt32>
     private let result: GPUBuffer<Day12Result>
-    private let rooms: any MTLComputePipelineState
-    private let expand: any MTLComputePipelineState
+    private let doorDistances: Day12DoorDistances
     private let answer: any MTLComputePipelineState
 
     public convenience init(input: Input, gpu: GPU) throws {
@@ -124,55 +120,30 @@ public final class Day12: Solution, Sendable {
         self.gpu = gpu
         let schematic = try Day12Schematic(input.text)
         let tables = schematic.typeCount * Int(DAY12_DOORS * DAY12_DOORS)
-        let roomCells = schematic.roomSide * schematic.roomSide
 
-        params = schematic.params
         levels = expansions + 1
-        floors = gpu.buffer(schematic.floors, label: "floors")
-        layouts = gpu.buffer(schematic.layouts, label: "layouts")
-
-        walk = gpu.buffer(
-            uninitializedCount: schematic.typeCount * Int(DAY12_DOORS) * roomCells * 2,
-            of: UInt32.self,
-            label: "walk"
-        )
-
+        doorDistances = try Day12DoorDistances(schematic, gpu: gpu)
         evenLevels = gpu.buffer(uninitializedCount: tables, of: UInt64.self, label: "even levels")
         oddLevels = gpu.buffer(uninitializedCount: tables, of: UInt64.self, label: "odd levels")
-        status = gpu.buffer(count: 1, of: UInt32.self, label: "status")
         result = gpu.buffer(count: 1, of: Day12Result.self, label: "result")
-        rooms = try gpu.kernel("day12_rooms")
-        expand = try gpu.kernel("day12_expand")
         answer = try gpu.kernel("day12_answer")
     }
 
     public func part1() throws -> String {
-        status.clear()
-        let typeCount = Int(params.typeCount)
+        doorDistances.status.clear()
         let workshopLevel = levels.isMultiple(of: 2) ? evenLevels : oddLevels
 
         try gpu.run("Day12 part 1") { encoder in
-            encoder.dispatch(
-                rooms,
-                count: typeCount * Int(DAY12_DOORS),
-                .buffer(floors),
-                .buffer(walk),
-                .buffer(evenLevels),
-                .value(params)
-            )
+            doorDistances.encodeRoomDistances(encoder, into: evenLevels)
 
             for level in 1...levels {
                 let (inner, outer) =
                     level % 2 == 1 ? (evenLevels, oddLevels) : (oddLevels, evenLevels)
 
-                encoder.dispatch(
-                    expand,
-                    count: typeCount * expand.maxTotalThreadsPerThreadgroup,
-                    .buffer(layouts),
-                    .buffer(inner),
-                    .buffer(outer),
-                    .buffer(status),
-                    .value(params)
+                doorDistances.encodeNextLevel(
+                    encoder,
+                    from: .buffer(inner),
+                    into: .buffer(outer)
                 )
             }
 
@@ -180,9 +151,9 @@ public final class Day12: Solution, Sendable {
                 answer,
                 count: 1,
                 .buffer(workshopLevel),
-                .buffer(status),
+                .buffer(doorDistances.status),
                 .buffer(result),
-                .value(params)
+                .value(doorDistances.params)
             )
         }
 
@@ -200,10 +171,63 @@ public final class Day12: Solution, Sendable {
 
         return "\(fewest.steps)"
     }
+}
 
-    /// Day 12 has no part 2: its star is awarded for solving every other puzzle.
-    public func part2() throws -> String {
-        throw SolutionError.notImplemented
+/// Builds the four-door distance tables shared by the solver and replay.
+struct Day12DoorDistances {
+    let params: Day12Params
+    let status: GPUBuffer<UInt32>
+    private let floors: GPUBuffer<UInt8>
+    private let layouts: GPUBuffer<UInt8>
+    private let searchScratch: GPUBuffer<UInt32>
+    private let rooms: any MTLComputePipelineState
+    private let expand: any MTLComputePipelineState
+
+    init(_ schematic: Day12Schematic, gpu: GPU) throws {
+        let roomCells = schematic.roomSide * schematic.roomSide
+        let doorCount = schematic.typeCount * Int(DAY12_DOORS)
+
+        params = schematic.params
+        floors = gpu.buffer(schematic.floors, label: "floors")
+        layouts = gpu.buffer(schematic.layouts, label: "layouts")
+        status = gpu.buffer(count: 1, of: UInt32.self, label: "status")
+
+        searchScratch = gpu.buffer(
+            uninitializedCount: doorCount * roomCells * 2,
+            of: UInt32.self,
+            label: "room search scratch"
+        )
+
+        rooms = try gpu.kernel("day12_rooms")
+        expand = try gpu.kernel("day12_expand")
+    }
+
+    func encodeRoomDistances(_ encoder: ComputeEncoder, into tables: GPUBuffer<UInt64>) {
+        encoder.dispatch(
+            rooms,
+            count: Int(params.typeCount) * Int(DAY12_DOORS),
+            .buffer(floors),
+            .buffer(searchScratch),
+            .buffer(tables),
+            .value(params)
+        )
+    }
+
+    /// Each table starts at the offset of its first room type in the supplied buffer.
+    func encodeNextLevel(
+        _ encoder: ComputeEncoder,
+        from inner: KernelArgument,
+        into outer: KernelArgument
+    ) {
+        encoder.dispatch(
+            expand,
+            count: Int(params.typeCount) * expand.maxTotalThreadsPerThreadgroup,
+            .buffer(layouts),
+            inner,
+            outer,
+            .buffer(status),
+            .value(params)
+        )
     }
 }
 

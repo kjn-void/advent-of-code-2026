@@ -157,16 +157,16 @@ final class Example02Scene: VisualizationScene {
         scoreVoxel = halfHeight * 0.04
     }
 
-    func stepCount(part: Int) -> Int {
-        part == 2 ? max(loopSearch.candidates.count, 1) : walk.ticks.count
+    func stepCount(part: PuzzlePart) -> Int {
+        part == .two ? max(loopSearch.candidates.count, 1) : walk.ticks.count
     }
 
-    func preferredStepsPerSecond(part: Int) -> Double {
-        part == 2
+    func preferredStepsPerSecond(part: PuzzlePart) -> Double {
+        part == .two
             ? (loopSearch.candidates.count <= 60 ? 0.6 : 3) : (walk.ticks.count <= 200 ? 6 : 15)
     }
 
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
+    func cameraFocus(step: Int, progress: Float, part: PuzzlePart) -> SIMD3<Float>? {
         guardPose(at: guardTime(step: step, progress: progress, part: part)).position
             * SIMD3(1, 0, 1)
     }
@@ -176,7 +176,7 @@ final class Example02Scene: VisualizationScene {
         let candidate = Int(params.candidate.index)
 
         try frame.gpu.encode(into: frame.commandBuffer) { encoder in
-            if frame.part == 2, candidate < loopSearch.candidates.count {
+            if frame.part == .two, candidate < loopSearch.candidates.count {
                 stamp = stamp == .max ? 1 : stamp + 1
 
                 let routeParams = Example02RouteParams(
@@ -217,17 +217,17 @@ final class Example02Scene: VisualizationScene {
         }
     }
 
-    func caption(step: Int, part: Int) -> String {
-        part == 2 ? partTwoCaption(candidate: step) : partOneCaption(tick: step)
+    func caption(step: Int, part: PuzzlePart) -> String {
+        part == .two ? partTwoCaption(candidate: step) : partOneCaption(tick: step)
     }
 
     // MARK: Frame parameters
 
-    private func makeParams(step: Int, progress: Float, part: Int) -> Example02VizParams {
+    private func makeParams(step: Int, progress: Float, part: PuzzlePart) -> Example02VizParams {
         var params = Example02VizParams()
 
         params.frame.size = solution.size
-        params.frame.part = UInt32(part)
+        params.frame.part = UInt32(part.rawValue)
         let time = guardTime(step: step, progress: progress, part: part)
 
         params.frame.time = Float(time)
@@ -248,7 +248,7 @@ final class Example02Scene: VisualizationScene {
         params.score.sinceMilestone = never
         var ripples: [(cell: UInt32, age: Float)] = []
 
-        if part == 2 {
+        if part == .two {
             fillPart2Params(
                 &params,
                 step: step,
@@ -339,8 +339,8 @@ final class Example02Scene: VisualizationScene {
 
     /// Where the guard is on her original walk, in ticks. In part 2 she walks from one candidate's
     /// start to the next during the first 15 % of a step.
-    private func guardTime(step: Int, progress: Float, part: Int) -> Double {
-        guard part == 2 else {
+    private func guardTime(step: Int, progress: Float, part: PuzzlePart) -> Double {
+        guard part == .two else {
             return Double(step) + Double(progress)
         }
 

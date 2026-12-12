@@ -29,8 +29,8 @@ public final class Day11: Solution, Sendable {
         acc = acc + -359
         """
 
-    public static func algorithm(part: Int) -> String? {
-        guard part == 2 else {
+    public static func algorithm(part: PuzzlePart) -> String? {
+        guard part == .two else {
             return """
                 **Run the program.** Every instruction needs the result of the one before, so one GPU \
                 thread (`day11_run`) executes them in order, in 64-bit arithmetic.

@@ -20,9 +20,9 @@ public final class Day08: Solution, Sendable {
         Password length: 8
         """
 
-    public static func algorithm(part: Int) -> String? {
+    public static func algorithm(part: PuzzlePart) -> String? {
         let shift =
-            part == 1
+            part == .one
             ? "" : " Part 2 only adds 100000000000000 to the start; the kernel is the same."
 
         return """

@@ -222,7 +222,7 @@ struct Day09Tests {
             renderer.scene = scene
             renderer.playback.reset(for: scene)
 
-            for part in [1, 2] {
+            for part in PuzzlePart.allCases {
                 renderer.playback.part = part
                 let steps = Double(scene.stepCount(part: part))
 

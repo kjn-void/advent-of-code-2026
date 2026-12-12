@@ -27,8 +27,8 @@ public final class Day02: Solution {
     /// Waypoint color names in the order they repeat along the road (r, o, y, g, b, v).
     static let colorNames = ["red", "orange", "yellow", "green", "blue", "violet"]
 
-    public static func algorithm(part: Int) -> String? {
-        part == 1
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .one
             ? """
             **Add up the length of every move.**
 
@@ -329,11 +329,11 @@ final class Day02Scene: VisualizationScene {
     var instanceCount: Int { instances.count }
     var stepCount: Int { drives[0].stepCount }
 
-    func stepCount(part: Int) -> Int { drive(part).stepCount }
+    func stepCount(part: PuzzlePart) -> Int { drive(part).stepCount }
     var preferredStepsPerSecond: Double { drives[0].speeds.main }
 
-    func preferredStepsPerSecond(part: Int) -> Double { drive(part).speeds.main }
-    func chapters(part: Int) -> [Chapter] { drive(part).chapters }
+    func preferredStepsPerSecond(part: PuzzlePart) -> Double { drive(part).speeds.main }
+    func chapters(part: PuzzlePart) -> [Chapter] { drive(part).chapters }
     var preferredView: CameraView { CameraView(yaw: 0, pitch: Self.pitch, distanceScale: 0.46) }
 
     /// Part 1's drive and part 2's.
@@ -355,8 +355,8 @@ final class Day02Scene: VisualizationScene {
         )
     }
 
-    private func drive(_ part: Int) -> Day02Drive {
-        drives[min(max(part, 1), 2) - 1]
+    private func drive(_ part: PuzzlePart) -> Day02Drive {
+        drives[part == .one ? 0 : 1]
     }
 
     func update(_ frame: FrameContext) throws {
@@ -398,7 +398,7 @@ final class Day02Scene: VisualizationScene {
                 incrementAge: score == 0 ? 99 : age(since: score, lasting: Self.hopSeconds),
                 finale: min(max((time - Float(route.total)) / Float(drive.finaleSteps), 0), 1),
                 time: frame.time,
-                part: UInt32(frame.part)
+                part: UInt32(frame.part.rawValue)
             )
         )
 
@@ -407,18 +407,18 @@ final class Day02Scene: VisualizationScene {
         }
     }
 
-    func caption(step: Int, part: Int) -> String {
+    func caption(step: Int, part: PuzzlePart) -> String {
         let route = drive(part).route
         let time = Float(step)
 
         guard let i = route.instruction(at: time) else {
-            return part == 1
+            return part == .one
                 ? "program done: the robot traveled \(route.total)"
                 : "rearranged program done: the robot traveled \(route.total)"
         }
 
         let distance = route.stops[i + 1] - route.stops[i]
-        let what = part == 1 ? "instruction" : "rearranged instruction"
+        let what = part == .one ? "instruction" : "rearranged instruction"
 
         return
             "\(what) \(i + 1)/\(route.program.count): next \(Day02.colorNames[route.program[i]]) waypoint, "

@@ -28,8 +28,8 @@ public final class Day07: Solution, Sendable {
         D is between E and B
         """
 
-    public static func algorithm(part: Int) -> String? {
-        part == 1
+    public static func algorithm(part: PuzzlePart) -> String? {
+        part == .one
             ? """
             **Apply every instruction at once, again and again, until nothing new is known.**
 

@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct SnapshotOptions {
     var puzzle: String?
     var position = 0.5
-    var part = 1
+    var part = PuzzlePart.one
     var size = (1600, 900)
     var out = "snapshot.png"
     var inputFile: String?
@@ -110,7 +110,7 @@ struct SnapshotOptions {
         switch argument {
         case "--at": position = try Self.parsePosition(iterator.next())
 
-        case "--part": part = try Self.parsePart(iterator.next())
+        case "--part": part = try LaunchOptions.parsePart(iterator.next())
 
         case "--out": out = try Self.requireValue(iterator.next(), flag: "--out")
 
@@ -143,14 +143,6 @@ struct SnapshotOptions {
     private static func parsePosition(_ raw: String?) throws -> Double {
         guard let raw, let parsed = Double(raw), parsed.isFinite, parsed >= 0 else {
             throw VizError.usage("--at requires a non-negative number")
-        }
-
-        return parsed
-    }
-
-    private static func parsePart(_ raw: String?) throws -> Int {
-        guard let raw, let parsed = Int(raw), [1, 2].contains(parsed) else {
-            throw VizError.usage("--part must be 1 or 2")
         }
 
         return parsed
@@ -202,14 +194,17 @@ func snapshot(_ arguments: [String]) async throws {
         throw VizError.usage("\(type.id) is not Visualizable")
     }
 
+    guard type.supportedParts.contains(options.part) else {
+        throw VizError.usage("\(type.id) has no part \(options.part.rawValue)")
+    }
+
     let gpu = GPU.shared
     let input = try await loadSnapshotInput(for: type, options: options, store: InputStore())
     let renderer = try Renderer(gpu: gpu)
     let scene = try visual.makeScene(input: input, gpu: gpu)
 
     renderer.scene = scene
-    renderer.playback.part = options.part
-    renderer.playback.reset(for: scene)
+    renderer.playback.reset(for: scene, parts: type.supportedParts, startingPart: options.part)
     renderer.playback.isPlaying = false
     renderer.playback.position = options.position
 
@@ -329,7 +324,13 @@ if let index = arguments.firstIndex(of: "--snapshot") {
 }
 
 do {
-    _ = try LaunchOptions(arguments)
+    let launch = try LaunchOptions(arguments)
+
+    if let name = launch.puzzle, let type = Registry.solution(named: name),
+        !type.supportedParts.contains(launch.part)
+    {
+        throw VizError.usage("\(type.id) has no part \(launch.part.rawValue)")
+    }
 } catch {
     FileHandle.standardError.write(Data("error: \(error)\n".utf8))
     exit(2)

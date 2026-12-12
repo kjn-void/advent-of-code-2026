@@ -43,7 +43,7 @@ final class Day10Scene: VisualizationScene {
     var instanceCount: Int { instances.count }
     let bounds: SceneBounds
     var preferredView: CameraView { CameraView(yaw: 0.0, pitch: 0.92, distanceScale: 0.88) }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
     var preferredStepsPerSecond: Double { 1.0 }
 
     private let pipeline: any MTLComputePipelineState
@@ -80,8 +80,8 @@ final class Day10Scene: VisualizationScene {
         labelZ = worldMax.y + 4.8 * labelScale + 6.0
         overviewRadius = max(span * 0.62, 14)
 
-        let p1 = Self.buildPlan(replay: replay, origins: origins, part: 1)
-        let p2 = Self.buildPlan(replay: replay, origins: origins, part: 2)
+        let p1 = Self.buildPlan(replay: replay, origins: origins, part: .one)
+        let p2 = Self.buildPlan(replay: replay, origins: origins, part: .two)
 
         plans = [p1, p2]
 
@@ -110,14 +110,14 @@ final class Day10Scene: VisualizationScene {
         )
     }
 
-    func stepCount(part: Int) -> Int {
-        let plan = plans[part == 2 ? 1 : 0]
+    func stepCount(part: PuzzlePart) -> Int {
+        let plan = plans[part == .two ? 1 : 0]
 
         return max(Int(plan.endTime.rounded(.up)), 1)
     }
 
     func update(_ frame: FrameContext) throws {
-        let partIndex = frame.part == 2 ? 1 : 0
+        let partIndex = frame.part == .two ? 1 : 0
         let plan = plans[partIndex]
         let time = Float(frame.step) + frame.progress
         let active = Self.activeRegionIndex(in: plan, at: time)
@@ -164,16 +164,19 @@ final class Day10Scene: VisualizationScene {
 
     // MARK: Camera
 
-    func cameraFocus(step: Int, progress: Float, part: Int) -> SIMD3<Float>? {
+    func cameraFocus(step: Int, progress: Float, part: PuzzlePart) -> SIMD3<Float>? {
         cameraPose(at: Float(step) + progress, part: part).focus
     }
 
-    func cameraRadius(step: Int, progress: Float, part: Int) -> Float? {
+    func cameraRadius(step: Int, progress: Float, part: PuzzlePart) -> Float? {
         cameraPose(at: Float(step) + progress, part: part).radius
     }
 
-    private func cameraPose(at time: Float, part: Int) -> (focus: SIMD3<Float>, radius: Float) {
-        let plan = plans[part == 2 ? 1 : 0]
+    private func cameraPose(
+        at time: Float,
+        part: PuzzlePart
+    ) -> (focus: SIMD3<Float>, radius: Float) {
+        let plan = plans[part == .two ? 1 : 0]
         let overviewFocus = SIMD3<Float>(0, 0, 0)
 
         if plan.regions.isEmpty {
@@ -194,7 +197,7 @@ final class Day10Scene: VisualizationScene {
 
     private func multiRegionCamera(
         plan: Day10PartPlan,
-        part: Int,
+        part: PuzzlePart,
         at time: Float
     ) -> (focus: SIMD3<Float>, radius: Float) {
         let overview = (focus: SIMD3<Float>(0, 0, 0), radius: overviewRadius)
@@ -249,12 +252,12 @@ final class Day10Scene: VisualizationScene {
 
     // MARK: Captions
 
-    func caption(step: Int, part: Int) -> String {
-        let partIndex = part == 2 ? 1 : 0
+    func caption(step: Int, part: PuzzlePart) -> String {
+        let partIndex = part == .two ? 1 : 0
         let plan = plans[partIndex]
         let time = Float(step) + 0.5
 
-        if part == 2, replay.part2Answer == nil {
+        if part == .two, replay.part2Answer == nil {
             return "Broadcast mode requires crystal-walled compartments for each robot"
         }
 
@@ -268,7 +271,7 @@ final class Day10Scene: VisualizationScene {
         if time >= plan.finaleStart {
             let factors = plan.regions.map { "\($0.chapter.answer)" }.joined(separator: " × ")
 
-            return part == 1
+            return part == .one
                 ? "Individual control: \(factors) = \(plan.answerText)"
                 : "Broadcast control: \(factors) = \(plan.answerText)"
         }
@@ -280,12 +283,17 @@ final class Day10Scene: VisualizationScene {
         return regionCaption(idx: idx, plan: plan, part: part, time: time)
     }
 
-    private func regionCaption(idx: Int, plan: Day10PartPlan, part: Int, time: Float) -> String {
+    private func regionCaption(
+        idx: Int,
+        plan: Day10PartPlan,
+        part: PuzzlePart,
+        time: Float
+    ) -> String {
         let region = replay.regions[idx]
         let chapter = plan.regions[idx].chapter
         let label = "Region \(idx + 1)/\(replay.regions.count)"
 
-        if part == 1 {
+        if part == .one {
             if time < chapter.runStart {
                 return
                     "\(label): BFS frost wave scanning \(region.robotCount) robots' shortest paths"
@@ -418,7 +426,7 @@ extension Day10Scene {
     }
 
     private struct PlanBuilder {
-        let part: Int
+        let part: PuzzlePart
         let rawShelters: [UInt32]
         var regions: [Day10VizRegion] = []
         var robots: [Day10VizRobot] = []
@@ -431,7 +439,7 @@ extension Day10Scene {
     nonisolated static func buildPlan(
         replay: Day10Replay,
         origins: [SIMD2<Float>],
-        part: Int
+        part: PuzzlePart
     ) -> Day10PartPlan {
         var builder = PlanBuilder(part: part, rawShelters: replay.shelters)
 
@@ -440,7 +448,7 @@ extension Day10Scene {
         }
 
         let answerText =
-            part == 1
+            part == .one
             ? Self.grouped(replay.part1Answer) : (replay.part2Answer.map(Self.grouped) ?? "")
 
         return Day10PartPlan(
@@ -449,7 +457,7 @@ extension Day10Scene {
             robotCells: builder.robotCells,
             moves: builder.moves,
             shelters: builder.shelters,
-            firstVisit: part == 1 ? replay.part1FirstVisit : replay.part2FirstVisit,
+            firstVisit: part == .one ? replay.part1FirstVisit : replay.part2FirstVisit,
             finaleStart: builder.cursor,
             endTime: builder.cursor + Day10PartPlan.finaleSteps,
             answerText: answerText
@@ -462,7 +470,7 @@ extension Day10Scene {
         origin: SIMD2<Float>,
         into builder: inout PlanBuilder
     ) {
-        let isP1 = builder.part == 1
+        let isP1 = builder.part == .one
         let paths = isP1 ? r.part1Paths : r.part2Paths
         let answer = isP1 ? r.part1Answer : (r.part2Answer ?? 0)
         let maxPath = paths.map { max($0.count - 1, 0) }.max() ?? 0
@@ -520,7 +528,7 @@ extension Day10Scene {
         window: (start: Float, end: Float, maxPath: Int),
         into builder: inout PlanBuilder
     ) {
-        let isP1 = builder.part == 1
+        let isP1 = builder.part == .one
         let paths = isP1 ? r.part1Paths : r.part2Paths
         let runDur = window.end - window.start
         var arrivalByCell: [Int: Float] = [:]
@@ -610,14 +618,14 @@ extension Day10Scene {
     /// that stands to the region's left (`towerBox` in Day10Viz.metal).
     nonisolated static func regionPose(
         _ grid: Day10VizGrid,
-        part: Int
+        part: PuzzlePart
     ) -> (focus: SIMD3<Float>, radius: Float) {
         let widthFit: Float = 0.34
         let depthFit: Float = 0.50
         let margin: Float = 7  // room for the beacons, which lean outward in perspective
         let counterRoom: Float = 6
         let right = grid.origin.x + Float(grid.width)
-        let left = grid.origin.x - (part == 2 ? towerReach(grid) : 0)
+        let left = grid.origin.x - (part == .two ? towerReach(grid) : 0)
         let centerZ = grid.origin.y + Float(grid.height) * 0.5
 
         let radius = max(

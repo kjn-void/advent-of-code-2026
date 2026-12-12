@@ -26,9 +26,11 @@ final class Day07Scene: VisualizationScene {
     let bounds = SceneBounds(min: SIMD3(-60, 0, -42), max: SIMD3(60, 4, 42))
     var preferredView: CameraView { CameraView(yaw: 0, pitch: 0.95, distanceScale: 0.62) }
     var preferredStepsPerSecond: Double { 1 }
-    var stepCount: Int { stepCount(part: 1) }
+    var stepCount: Int { stepCount(part: .one) }
 
-    func stepCount(part: Int) -> Int { Int(maps[part - 1].timeline.end.rounded(.up)) }
+    func stepCount(part: PuzzlePart) -> Int {
+        Int(maps[part == .one ? 0 : 1].timeline.end.rounded(.up))
+    }
 
     /// One per part.
     let maps: [Day07Map]
@@ -94,8 +96,8 @@ final class Day07Scene: VisualizationScene {
         letters = gpu.buffer(tags[0] + tags[1], label: "letters")
 
         var params = [
-            Self.params(maps[0], part: 1, after: nil, label: shovel),
-            Self.params(maps[1], part: 2, after: maps[0], label: barrel),
+            Self.params(maps[0], part: .one, after: nil, label: shovel),
+            Self.params(maps[1], part: .two, after: maps[0], label: barrel),
         ]
 
         params[0].ranges.letterCount = UInt32(tags[0].count)
@@ -232,13 +234,13 @@ final class Day07Scene: VisualizationScene {
 
     nonisolated static func params(
         _ map: Day07Map,
-        part: UInt32,
+        part: PuzzlePart,
         after first: Day07Map?,
         label: String?
     ) -> Day07VizParams {
         var params = Day07VizParams()
 
-        params.goal.part = part
+        params.goal.part = UInt32(part.rawValue)
         params.ranges.nodeFirst = UInt32(first?.nodes.count ?? 0)
         params.ranges.nodeCount = UInt32(map.nodes.count)
         params.ranges.beadFirst = UInt32(first?.beads.count ?? 0)
@@ -254,7 +256,7 @@ final class Day07Scene: VisualizationScene {
     }
 
     func update(_ frame: FrameContext) throws {
-        var params = params[frame.part == 2 ? 1 : 0]
+        var params = params[frame.part == .two ? 1 : 0]
 
         params.timeline.time = Float(frame.step) + frame.progress
 
@@ -275,12 +277,12 @@ final class Day07Scene: VisualizationScene {
 
     // MARK: Captions
 
-    func caption(step: Int, part: Int) -> String {
-        let map = maps[part == 2 ? 1 : 0]
+    func caption(step: Int, part: PuzzlePart) -> String {
+        let map = maps[part == .two ? 1 : 0]
         let time = Float(step) + 0.5
         let vents = map.placedByRound.first?.count ?? 0
 
-        if part == 2, barrel == nil {
+        if part == .two, barrel == nil {
             return "this input does not say where X is"
         }
 
@@ -295,7 +297,7 @@ final class Day07Scene: VisualizationScene {
             return springCaption(map, time: time)
 
         default:
-            return part == 1
+            return part == .one
                 ? "the lava reaches the SHOVEL at \(shovel)"
                 : "X marks the spot: \(barrel ?? "")"
         }

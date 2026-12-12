@@ -23,15 +23,15 @@ public final class Example01: Solution, Sendable {
         7pqrstsixteen
         """
 
-    public static func algorithm(part: Int) -> String? {
+    public static func algorithm(part: PuzzlePart) -> String? {
         """
         **Each line's value is its first and last digit glued together; add up the values.**\
-        \(part == 2 ? " Spelled-out digits (one, two, ... nine) count too, and may overlap." : "")
+        \(part == .two ? " Spelled-out digits (one, two, ... nine) count too, and may overlap." : "")
 
         • **Flatten** the text into one byte buffer, with a table saying which line each byte \
         belongs to.
         • **One GPU thread per byte** (`example01_scan`) checks whether a digit starts there\
-        \(part == 2 ? " (a numeral or a spelled-out word)" : ""). If so, it does an atomic \
+        \(part == .two ? " (a numeral or a spelled-out word)" : ""). If so, it does an atomic \
         min on its line's "first" offset and an atomic max on its "last" offset.
         • **One thread per line** (`example01_combine`) reads the digits at those two offsets, \
         makes `10 × first + last` and adds it to a 64-bit total.
@@ -48,7 +48,7 @@ public final class Example01: Solution, Sendable {
     let lineStart: GPUBuffer<UInt32>
     let lines: [Substring]
     let longestLine: Int
-    /// Per-line results, one set per part (index `part - 1`) so the scene can keep both.
+    /// Per-line results in part order so the scene can keep both.
     private let scratch: [LineScratch]
 
     private let scan: any MTLComputePipelineState
@@ -222,7 +222,7 @@ final class Example01Scene: VisualizationScene {
     }
 
     func update(_ frame: FrameContext) throws {
-        let part = frame.part == 2 ? 1 : 0
+        let part = frame.part == .two ? 1 : 0
         let line = min(frame.step, max(solution.lines.count - 1, 0))
         let totalBefore = line < prefix[part].count ? prefix[part][line] : 0
         let totalAfter = line + 1 < prefix[part].count ? prefix[part][line + 1] : totalBefore
@@ -256,8 +256,8 @@ final class Example01Scene: VisualizationScene {
         }
     }
 
-    func caption(step: Int, part: Int) -> String {
-        let index = part == 2 ? 1 : 0
+    func caption(step: Int, part: PuzzlePart) -> String {
+        let index = part == .two ? 1 : 0
         let lines = solution.lines
 
         guard step < lines.count else {
@@ -266,7 +266,7 @@ final class Example01Scene: VisualizationScene {
 
         let sums = prefix[index]
         let value = sums[step + 1] - sums[step]
-        let tokens = Self.tokens(in: lines[step], spelled: part == 2)
+        let tokens = Self.tokens(in: lines[step], spelled: part == .two)
         let conversion =
             tokens.isEmpty
             ? "no digits"
