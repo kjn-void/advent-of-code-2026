@@ -283,8 +283,13 @@ void reduceGroupMin(uint laneBest, threadgroup atomic_uint* groupBest) {
             reduceGroupMin(laneBest, &groupBest);
         }
 
-        threadgroup_barrier(useLocal ? mem_flags::mem_threadgroup
-                                     : (mem_flags::mem_device | mem_flags::mem_threadgroup));
+        // Constant flags in each branch: the Metal compiler on CI's macOS 26 rejects a barrier whose
+        // flags are picked at run time.
+        if (useLocal) {
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        } else {
+            threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+        }
     }
 
     if (lane == 0) {

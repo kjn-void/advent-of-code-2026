@@ -494,7 +494,13 @@ inline bool sparseForwardStep(uint rowCount, uint goalColumn, uint emptyColumn, 
             setFirstColumn(pivotRow, kRetired, tgFirstColumn, deviceFirstColumn, useTg);
         }
 
-        simdgroup_barrier(useTg ? mem_flags::mem_threadgroup : mem_flags::mem_device);
+        // Constant flags in each branch, as in `day10_assign`.
+        if (useTg) {
+            simdgroup_barrier(mem_flags::mem_threadgroup);
+        } else {
+            simdgroup_barrier(mem_flags::mem_device);
+        }
+
         return true;
     }
 
